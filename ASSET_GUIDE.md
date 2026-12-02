@@ -14,7 +14,7 @@ The owner asks for 1–3 assets per session and approves each one before it ente
 
 1. **Read first.** Read this guide and the **Decisions Log** (section 13). Run `node cli.mjs list` to see every asset version and its status. If any approved assets exist in the same or a nearby type, review 2–3 of them so the new one matches. The v0 placeholders are **not** style references (section 9.4).
 2. **Start the asset:** `npm run new -- <type> <style> [variant]`, for example `npm run new -- mountain tall-peak`. This creates the next version folder as a `draft`. If the type is new, it also creates `type.json`; edit it (section 9.2). If an earlier real version exists, the new version starts as a copy of it.
-3. **Build** the SVGs and fill in `asset.json` (sections 9.3 and 9.5).
+3. **Build** the SVGs and fill in `asset.json` (sections 9.3 and 9.5). Draw them from code in `tools/assets/art/generate.mjs`, not by hand: every approved asset lives there as a drawing function, and `npm run art -- <asset>` writes its files into the asset's newest version folder. The script only writes to a draft and refuses an approved version. For a new asset, add a drawing function and register it in the script's `ASSETS` table. To revise an approved one, run `npm run new` first, then change its function. `--out <dir>` writes a throwaway copy for experiments, such as comparing options side by side.
 4. **Render and look at it yourself before showing it:** `npm run review -- <type>/<style>/<variant>/v<N>`. Add `--compare <key>` (repeatable) to put other assets beside it. The sheet is written to `tools/assets/out/<key>_review.png`. Open it (the Read tool shows images), then fix anything that's off: perspective, light direction, scale, blurry or muddy detail, values in the grayscale panel. The sheet contains everything the owner needs:
    - each LOD at the on-screen size where the app uses it, and all LODs side by side at one size
    - natural size next to a 1.8 m person, a meter ruler and the comparison assets
@@ -84,7 +84,7 @@ Every asset uses **one shared camera**. Assets that break it ruin the map when z
 
 - **Full color is the default.** Use color shading (lit, mid and shade tones). No ink hatching in the default style.
 - **The look to aim for:** a fantasy map that feels grounded and believable without trying to be photographic. Colors are natural and slightly muted: deep greens, slate-grey stone, warm earth browns, clay or slate roofs, blue-grey water. It should look illustrated and clean, never blurry or smudged.
-- **Outlines:** thin outlines in a darkened version of the fill color (not pure black). *Provisional: confirm with the first approved assets and record the answer in the Decisions Log.*
+- **Outlines:** thin outlines in a darkened version of the fill color (not pure black). Confirmed by the first approved assets; see the Decisions Log for widths and colors.
 - **Parchment check.** The app's Parchment map mode applies `sepia(50%) saturate(70%) brightness(110%) contrast(108%)` to the whole canvas and swaps the map background to `#d4bc8c` (`mapDemo.js`). Panel 6 of the review sheet reproduces this exactly and adds a pure grayscale panel. The owner's rule: assets must still read with no color at all, so lit, mid and shade areas need real lightness differences, not just different hues. The owner may later ask for dedicated parchment-style variants; until then, don't make them.
 - **No textures in the assets.** Assets are clean and flat. The app currently applies **no** paper grain or texture over the map; the map is drawn on flat color, with land filled by the land textures (section 9.6). Don't add grain to compensate.
 - **Level of detail:** detailed enough that it doesn't look crude when zoomed all the way in (64 px per meter, section 6). Detail drops at lower LOD tiers (section 8).
@@ -164,6 +164,7 @@ InkAndRealm.Client/wwwroot/assets/
   ui/                                app UI images
 tools/assets/
   cli.mjs, lib/registry.mjs, lib/review.mjs   the tool
+  art/generate.mjs                   drawing code for every asset (`npm run art`). Committed.
   approved.lock.json                 hashes of every approved file. Committed.
   out/                               review sheets (git-ignored; never shipped)
 ```
@@ -278,13 +279,24 @@ Not covered by this guide: map text labels already exist ("Titles", drawn in the
 Add an entry whenever the owner approves something that sets a rule (a palette value, outline thickness, a reference asset, a sizing convention). Newest first. Treat entries here as just as binding as the rest of this guide.
 
 **Still undecided (settle during early approvals):**
-- Outline thickness when zoomed out: scale with the asset, or stay constant on screen? (Show both when this first comes up.)
-- Final outline color rule (section 5 is provisional).
+- Outline thickness when zoomed out. Truly constant on-screen outlines are impossible, because each SVG is rasterized once at its canvas size. The choice is **A**, where outlines scale with the asset (the approved v1s), or **B**, which thickens outlines in LOD1 (about 3×) and LOD2 (about 5×) so silhouettes stay crisp at mid zoom. Both were shown on 2026-12-01; the owner approved the v1s as drawn (A) without choosing.
 - Number of styles per asset type (decide per type).
-- Exact base palette hex values (set from the first approved assets).
 - Elevation as one type with many styles or several types (section 7a); tree clumps as styles or a type (section 8).
 
 **Entries:**
+- *2026-12-01: `character/villager/default/v1` and `land/plains/default/v1` approved.* Every built-in feature type that has art now has a v1. Water is a flat color and Title is text, so neither has art.
+  - **Characters:** drawn at real scale, 1.8 m tall and fixed size, at 64 units per meter with 0.022 m outlines.
+  - **No faces:** characters on the map have no facial features, because at map scale eyes are only 1–2 px. Detail for a character belongs in the character menu art (owner's direction).
+  - **Hair:** characters get real hair shapes, with a domed top seen from above and a fringe of locks.
+  - **Ground textures:** a 24 m tile at 64 units per meter (a 1536 × 1536 canvas), so the texture stays sharp at the closest zoom and doesn't read as a grid. Seamless by drawing every element at its neighbouring tile offsets. Calm: soft mottling, small tufts, no single features. The plains base `#8c9b5f` is lighter and yellower than tree foliage, so trees stand out.
+  - **Art source:** `tools/assets/art/generate.mjs` reproduces every approved v1 byte for byte (section 1, step 3).
+- *2026-12-01: First approved assets: `tree/oak/default/v1` and `house/cottage/default/v1`.* These are the style references for everything that follows. Match them.
+  - **Outlines:** a darkened version of the fill color, never black (oak `#182616`, thatch `#4c3920`, plaster `#6e6351`, stone `#625e55`). About 0.045–0.05 m wide in LOD0, drawn per major form rather than around every small shape. This replaces the provisional rule in section 5.
+  - **Base palette (lit / mid / shade):** foliage `#86a44f` / `#59793a` / `#2c4426`, darkest canopy interior `#1a2818`; bark `#8d6f4f` / `#695036` / `#3c2d1f`; thatch `#c4a064` / `#a5824b` / `#735730`; plaster `#d3c6a8`, shaded `#a3957a`; stone `#a9a496` / `#8c877b`; wood `#6c4b2f`; shutters `#5c7355`; window glass `#2f3841`.
+  - **Shared sun for cast shadows:** a point at height *h* meters casts its shadow 0.5·*h* m right and 0.25·*h* m down on screen. Shadows stay off the lit (upper-left) side of an object. Soft edges are built from many faint layers (about 0.06 alpha each) so they don't band on light ground.
+  - **Upright projection:** heights are drawn at full scale and depth (northward) at half scale, straight up the screen: screen = (X, −Z − 0.5·Y).
+  - **Anchors:** for a tree, the trunk base. For a building, the center of the front (south) wall's base.
+  - **Art scale:** 64 units per meter for buildings. 48 for a 12–15 m tree, so its long shadow fits a reasonable canvas.
 - *2026-12-01: Biome and season versions of built-in types.* Trees, houses, characters and land draw only their `default` variant, so a snowy or autumn version of one of them is **its own style**, named `<style>-<variant>` (`pine-snow`, `cottage-autumn`). Generic assets (mountains and so on) use real variants (`mountain/tall-peak/snowcap`).
 - *2026-12-01: Asset system and scale.* The owner delegated the technical choices; the owner may revise any of these.
   - Assets live in a versioned registry: one folder per version, validated and built by `tools/assets`, frozen on approval by a hash lock.

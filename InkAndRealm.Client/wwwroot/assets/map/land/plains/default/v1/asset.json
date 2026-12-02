@@ -1,0 +1,11 @@
+{
+  "description": "Open grassland seen from directly above: soft mottled meadow with short grass tufts.",
+  "displayName": "Plains",
+  "kind": "texture",
+  "schema": 1,
+  "status": "approved",
+  "texture": {
+    "file": "texture.svg",
+    "tileMeters": 24
+  }
+}

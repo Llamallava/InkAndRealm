@@ -1,0 +1,37 @@
+{
+  "description": "Common villager: blue-grey wool tunic, brown hood, hose and boots. 1.8 m tall.",
+  "displayName": "Villager",
+  "generator": null,
+  "image": {
+    "anchor": [
+      26,
+      120
+    ],
+    "height": 164,
+    "unitsPerMeter": 64,
+    "width": 108
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 0.4,
+    "height": 1.8,
+    "width": 0.6
+  },
+  "status": "approved"
+}

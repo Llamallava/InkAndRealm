@@ -1,0 +1,37 @@
+{
+  "description": "Small thatched cottage with a hipped roof, plastered walls and a stone chimney.",
+  "displayName": "Cottage",
+  "generator": null,
+  "image": {
+    "anchor": [
+      304,
+      592
+    ],
+    "height": 696,
+    "unitsPerMeter": 64,
+    "width": 736
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 6,
+    "height": 7.4,
+    "width": 8
+  },
+  "status": "approved"
+}

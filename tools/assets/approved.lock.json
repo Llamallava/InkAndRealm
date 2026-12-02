@@ -1,1 +1,27 @@
-{}
+{
+  "character/villager/default/v1": {
+    "asset.json": "53c047416a9b8b93c4b2814ce57008825b6157c6838a6bd759b22ba8f1997e9b",
+    "lod0.svg": "5b2a3a8d95a7b7a8dab6c0d90e573b55ef0744d4f6d825db58f8f90d4b324acb",
+    "lod1.svg": "53dd6cfecc55fa9f0b9a1a476fb46d763e0fa37387e507610f95ccba4088088e",
+    "lod2.svg": "069ebaef0f3a93518e4a3b7d25fb9a98fd770c03212d9f95a4e7021b3c10ac3b",
+    "shadow.svg": "6ff235d41c5970b9cb6dc26c7a1d9e66d1ef5b64afe30cb7247da72e8f3123b6"
+  },
+  "house/cottage/default/v1": {
+    "asset.json": "804fe0f2790f34fedcb7d1b4d90ef78565fa7c650d8619055ae1b3fbc1307410",
+    "lod0.svg": "63cbe8796ab9c22bf42826cf3a7c05c4718685a1c1e6cba8d9afb152143e50ec",
+    "lod1.svg": "94f7f78c7882c3e0708c954bcbca5233eaf8e6b8ce4bf43515936db6c987fcf7",
+    "lod2.svg": "acd112be4f58292becbde2e67e55115137f1d5877738dce77dda35d35feed288",
+    "shadow.svg": "ce5972da976c38e2a3de8aad482f68de77f10b110fe2e15b4eb9a2a009427573"
+  },
+  "land/plains/default/v1": {
+    "asset.json": "dcc80dc3ca4d0d490944a040b916d436b283a7d961daa2e2ea224561887a88c1",
+    "texture.svg": "463472c10381a418c732246fbbe61749dceb98fc41309e6717842ccfead3365e"
+  },
+  "tree/oak/default/v1": {
+    "asset.json": "14df6e320616f015df670b363a5061339a407fac6de30149fdf5266ae7e4da44",
+    "lod0.svg": "e6af4d3c0b1ae7c6427fcd62695bfa9a5801b77b1e4599e6de1e5cf77ff12cff",
+    "lod1.svg": "f0a04c16fdb9faf44bdfd484989ae518bbeb5ba189f9705ebd730ba7b97fd85c",
+    "lod2.svg": "627514a2baf747409999ae4fb2aa26681e661a9513f77d3024972c2ab0feabb2",
+    "shadow.svg": "b5bbfd6f5e9a01199b574fd106ff8e0272d304008de24ffa4c860e7cac5de315"
+  }
+}

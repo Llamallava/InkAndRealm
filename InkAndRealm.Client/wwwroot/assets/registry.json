@@ -200,7 +200,7 @@
           "displayName": "Villager",
           "variants": {
             "default": {
-              "latest": 0,
+              "latest": 1,
               "versions": {
                 "0": {
                   "displayName": "Villager",
@@ -236,6 +236,42 @@
                   },
                   "status": "placeholder",
                   "version": 0
+                },
+                "1": {
+                  "displayName": "Villager",
+                  "generator": null,
+                  "id": "character/villager/default/v1",
+                  "image": {
+                    "anchor": [
+                      26,
+                      120
+                    ],
+                    "height": 164,
+                    "unitsPerMeter": 64,
+                    "width": 108
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/character/villager/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/character/villager/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/character/villager/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/character/villager/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 0.4,
+                    "height": 1.8,
+                    "width": 0.6
+                  },
+                  "status": "approved",
+                  "version": 1
                 }
               }
             }
@@ -344,7 +380,7 @@
           "displayName": "Cottage",
           "variants": {
             "default": {
-              "latest": 0,
+              "latest": 1,
               "versions": {
                 "0": {
                   "displayName": "Cottage",
@@ -373,6 +409,42 @@
                   },
                   "status": "placeholder",
                   "version": 0
+                },
+                "1": {
+                  "displayName": "Cottage",
+                  "generator": null,
+                  "id": "house/cottage/default/v1",
+                  "image": {
+                    "anchor": [
+                      304,
+                      592
+                    ],
+                    "height": 696,
+                    "unitsPerMeter": 64,
+                    "width": 736
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/house/cottage/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/house/cottage/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/house/cottage/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/house/cottage/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 6,
+                    "height": 7.4,
+                    "width": 8
+                  },
+                  "status": "approved",
+                  "version": 1
                 }
               }
             }
@@ -478,7 +550,7 @@
           "displayName": "Plains",
           "variants": {
             "default": {
-              "latest": 0,
+              "latest": 1,
               "versions": {
                 "0": {
                   "displayName": "Plains",
@@ -489,6 +561,16 @@
                     "url": "/assets/vendor/summer-set/land_6.png"
                   },
                   "version": 0
+                },
+                "1": {
+                  "displayName": "Plains",
+                  "id": "land/plains/default/v1",
+                  "status": "approved",
+                  "texture": {
+                    "tileMeters": 24,
+                    "url": "/assets/map/land/plains/default/v1/texture.svg"
+                  },
+                  "version": 1
                 }
               }
             }
@@ -551,7 +633,7 @@
           "displayName": "Oak",
           "variants": {
             "default": {
-              "latest": 0,
+              "latest": 1,
               "versions": {
                 "0": {
                   "displayName": "Oak",
@@ -580,6 +662,42 @@
                   },
                   "status": "placeholder",
                   "version": 0
+                },
+                "1": {
+                  "displayName": "Oak",
+                  "generator": null,
+                  "id": "tree/oak/default/v1",
+                  "image": {
+                    "anchor": [
+                      324,
+                      750
+                    ],
+                    "height": 1074,
+                    "unitsPerMeter": 48,
+                    "width": 864
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/tree/oak/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/tree/oak/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/tree/oak/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/tree/oak/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 12,
+                    "height": 15,
+                    "width": 12
+                  },
+                  "status": "approved",
+                  "version": 1
                 }
               }
             }

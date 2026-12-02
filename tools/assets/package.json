@@ -9,7 +9,8 @@
     "check": "node cli.mjs check",
     "approve": "node cli.mjs approve",
     "new": "node cli.mjs new",
-    "review": "node cli.mjs review"
+    "review": "node cli.mjs review",
+    "art": "node art/generate.mjs"
   },
   "dependencies": {
     "@resvg/resvg-js": "^2.6.2"

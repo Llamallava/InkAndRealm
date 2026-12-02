@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="736" height="696" viewBox="0 0 736 696">
+<defs>
+<linearGradient id="wg" gradientUnits="userSpaceOnUse" x1="0" y1="-2.27" x2="0" y2="-1.67"><stop offset="0" stop-color="#a3957a"/><stop offset="1" stop-color="#d3c6a8"/></linearGradient>
+<clipPath id="kf"><path d="M-4.5 -2.65L4.5 -2.65L1.8 -7.8L-1.8 -7.8Z"/></clipPath>
+<clipPath id="kl"><path d="M-4.5 -2.65C-4.62 -4.25 -4.25 -7.15 -1.8 -7.8Z"/></clipPath>
+<clipPath id="kr"><path d="M1.8 -7.8C4.25 -7.15 4.62 -4.25 4.5 -2.65Z"/></clipPath>
+<clipPath id="kroof"><path d="M-4.5 -2.65L4.5 -2.65L1.8 -7.8L-1.8 -7.8Z"/><path d="M1.8 -7.8C4.25 -7.15 4.62 -4.25 4.5 -2.65Z"/></clipPath>
+</defs>
+<g transform="translate(304 592) scale(64)" stroke-linejoin="round" stroke-linecap="round">
+<rect x="-4" y="-2.32" width="8" height="2.32" fill="#d3c6a8" stroke="#6e6351" stroke-width="0.045"/>
+<rect x="-4" y="-0.42" width="8" height="0.42" fill="#8c877b" stroke="#625e55" stroke-width="0.045"/>
+<path d="M-0.95 0V-1.55Q-0.95 -1.85 -0.45 -1.85Q0.05 -1.85 0.05 -1.55V0Z" fill="#47321f" stroke="#33241a" stroke-width="0.072"/>
+<path d="M-1.15 -0.12H0.25V0.2H-1.15Z" fill="#a9a496" stroke="#625e55" stroke-width="0.045"/>
+<rect x="-3.05" y="-1.75" width="0.85" height="0.9" fill="#2f3841" stroke="#6c4b2f" stroke-width="0.081"/>
+<rect x="1.55" y="-1.75" width="0.85" height="0.9" fill="#2f3841" stroke="#6c4b2f" stroke-width="0.081"/>
+<path d="M-4.5 -2.65C-4.62 -4.25 -4.25 -7.15 -1.8 -7.8Z" fill="#c4a064"/>
+<path d="M1.8 -7.8C4.25 -7.15 4.62 -4.25 4.5 -2.65Z" fill="#735730"/>
+<path d="M-4.5 -2.65L4.5 -2.65L1.8 -7.8L-1.8 -7.8Z" fill="#a5824b"/>
+<path d="M-4.5 -2.65L4.5 -2.65Q4.66 -2.422 4.35 -2.27L-4.35 -2.27Q-4.66 -2.422 -4.5 -2.65Z" fill="#735730"/>
+<path d="M-4.5 -2.65L-1.8 -7.8M4.5 -2.65L1.8 -7.8" stroke="#4c3920" stroke-width="0.045" fill="none" opacity="0.8"/>
+<path d="M-4.5 -2.65C-4.62 -4.25 -4.25 -7.15 -1.8 -7.8L1.8 -7.8C4.25 -7.15 4.62 -4.25 4.5 -2.65Q4.66 -2.422 4.35 -2.27L-4.35 -2.27Q-4.66 -2.422 -4.5 -2.65Z" fill="none" stroke="#4c3920" stroke-width="0.045"/>
+<path d="M-2.25 -7.97L2.25 -7.97L2.4 -7.45L-2.4 -7.4Z" fill="#8d6c3c" stroke="#4c3920" stroke-width="0.045"/>
+<rect x="1.3" y="-8.7" width="0.8" height="1.609" fill="#8c877b" stroke="#625e55" stroke-width="0.045"/>
+<rect x="1.3" y="-9.1" width="0.8" height="0.4" fill="#a9a496" stroke="#625e55" stroke-width="0.045"/>
+<rect x="1.44" y="-9.02" width="0.52" height="0.24" fill="#2a2420"/>
+<path d="M1.1 -7.051Q1.25 -7.151 1.3 -7.211H2.1Q2.15 -7.151 2.3 -7.051Q1.7 -6.971 1.1 -7.051Z" fill="#8b6c3d" stroke="#4c3920" stroke-width="0.045"/>
+
+</g>
+</svg>
