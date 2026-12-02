@@ -547,6 +547,7 @@ public sealed class MapController : ControllerBase
         CollectDeletedIds(request.DeletedTreeIds, deletedTargetIds);
         CollectDeletedIds(request.DeletedHouseIds, deletedTargetIds);
         CollectDeletedIds(request.DeletedCharacterIds, deletedTargetIds);
+        CollectDeletedIds(request.DeletedAssetIds, deletedTargetIds);
         CollectDeletedIds(request.DeletedTitleIds, deletedTargetIds);
         CollectDeletedIds(request.DeletedWaterPolygonIds, deletedTargetIds);
         CollectDeletedIds(request.DeletedLandPolygonIds, deletedTargetIds);
@@ -604,6 +605,21 @@ public sealed class MapController : ControllerBase
                 }
 
                 map.Features.Add(CreateCharacterFeature(character));
+            }
+
+            hasChanges = true;
+        }
+
+        if (request.AddedAssets is not null && request.AddedAssets.Count > 0)
+        {
+            foreach (var asset in request.AddedAssets)
+            {
+                if (asset is null || string.IsNullOrWhiteSpace(NormalizeAssetId(asset.AssetType, string.Empty)))
+                {
+                    continue;
+                }
+
+                map.Features.Add(CreateAssetFeature(asset));
             }
 
             hasChanges = true;
@@ -736,6 +752,39 @@ public sealed class MapController : ControllerBase
             }
         }
 
+        if (request.DeletedAssetIds is not null && request.DeletedAssetIds.Count > 0)
+        {
+            var deletedSet = request.DeletedAssetIds
+                .Where(id => id > 0)
+                .ToHashSet();
+            if (deletedSet.Count > 0)
+            {
+                var featuresToRemove = map.Features
+                    .OfType<AssetFeatureEntity>()
+                    .Where(feature => deletedSet.Contains(feature.Id))
+                    .ToList();
+                foreach (var feature in featuresToRemove)
+                {
+                    map.Features.Remove(feature);
+                }
+
+                if (featuresToRemove.Count > 0)
+                {
+                    var titleRemovals = map.Features
+                        .OfType<TitleFeatureEntity>()
+                        .Where(title => title.TargetFeatureId.HasValue
+                            && deletedSet.Contains(title.TargetFeatureId.Value))
+                        .ToList();
+                    foreach (var title in titleRemovals)
+                    {
+                        map.Features.Remove(title);
+                    }
+
+                    hasChanges = true;
+                }
+            }
+        }
+
         if (request.DeletedTitleIds is not null && request.DeletedTitleIds.Count > 0)
         {
             var deletedSet = request.DeletedTitleIds
@@ -833,9 +882,10 @@ public sealed class MapController : ControllerBase
                     continue;
                 }
 
-                feature.TreeType = Enum.TryParse<TreeType>(tree.TreeType, out var treeType) ? treeType : TreeType.Oak;
+                feature.TreeType = NormalizeAssetId(tree.TreeType, DefaultTreeStyle);
                 feature.ZIndex = tree.LayerIndex;
                 feature.Size = NormalizePointSize(tree.Size);
+                ApplyPlacement(feature, tree.AssetVersion, tree.Rotation, tree.MirrorX, tree.Seed);
                 feature.Points.Clear();
                 feature.Points.Add(new FeaturePointEntity
                 {
@@ -865,9 +915,10 @@ public sealed class MapController : ControllerBase
                     continue;
                 }
 
-                feature.HouseType = Enum.TryParse<HouseType>(house.HouseType, out var houseType) ? houseType : HouseType.Cottage;
+                feature.HouseType = NormalizeAssetId(house.HouseType, DefaultHouseStyle);
                 feature.ZIndex = house.LayerIndex;
                 feature.Size = NormalizePointSize(house.Size);
+                ApplyPlacement(feature, house.AssetVersion, house.Rotation, house.MirrorX, house.Seed);
                 feature.Points.Clear();
                 feature.Points.Add(new FeaturePointEntity
                 {
@@ -897,9 +948,8 @@ public sealed class MapController : ControllerBase
                     continue;
                 }
 
-                feature.CharacterType = Enum.TryParse<CharacterType>(character.CharacterType, out var characterType)
-                    ? characterType
-                    : CharacterType.Commoner;
+                feature.CharacterType = NormalizeAssetId(character.CharacterType, DefaultCharacterStyle);
+                feature.AssetVersion = Math.Max(0, character.AssetVersion);
                 feature.Name = NormalizeCharacterText(character.Name);
                 feature.Background = NormalizeCharacterText(character.Background);
                 feature.Occupation = NormalizeCharacterText(character.Occupation);
@@ -910,6 +960,41 @@ public sealed class MapController : ControllerBase
                 {
                     X = character.X,
                     Y = character.Y,
+                    SortOrder = 0
+                });
+
+                hasChanges = true;
+            }
+        }
+
+        if (request.UpdatedAssets is not null && request.UpdatedAssets.Count > 0)
+        {
+            foreach (var asset in request.UpdatedAssets)
+            {
+                if (asset is null || asset.Id <= 0)
+                {
+                    continue;
+                }
+
+                var feature = map.Features
+                    .OfType<AssetFeatureEntity>()
+                    .FirstOrDefault(existing => existing.Id == asset.Id);
+                if (feature is null)
+                {
+                    continue;
+                }
+
+                feature.AssetType = NormalizeAssetId(asset.AssetType, feature.AssetType);
+                feature.Style = NormalizeAssetId(asset.Style, feature.Style);
+                feature.Variant = NormalizeAssetId(asset.Variant, DefaultVariant);
+                feature.ZIndex = asset.LayerIndex;
+                feature.Size = NormalizePointSize(asset.Size);
+                ApplyPlacement(feature, asset.AssetVersion, asset.Rotation, asset.MirrorX, asset.Seed);
+                feature.Points.Clear();
+                feature.Points.Add(new FeaturePointEntity
+                {
+                    X = asset.X,
+                    Y = asset.Y,
                     SortOrder = 0
                 });
 
@@ -1079,18 +1164,17 @@ public sealed class MapController : ControllerBase
             hasChanges = true;
         }
 
-        const float minMapWidth = 800f;
-        const float maxMapWidth = 8000f;
-        const float minMapHeight = 600f;
-        const float maxMapHeight = 6000f;
+        // Map size is in meters (see MapScale).
+        const float minMapSize = MapScale.MinMapSizeMeters;
+        const float maxMapSize = MapScale.MaxMapSizeMeters;
 
-        if (request.Width.HasValue && request.Width.Value >= minMapWidth && request.Width.Value <= maxMapWidth && request.Width.Value != map.Width)
+        if (request.Width.HasValue && request.Width.Value >= minMapSize && request.Width.Value <= maxMapSize && request.Width.Value != map.Width)
         {
             map.Width = request.Width.Value;
             hasChanges = true;
         }
 
-        if (request.Height.HasValue && request.Height.Value >= minMapHeight && request.Height.Value <= maxMapHeight && request.Height.Value != map.Height)
+        if (request.Height.HasValue && request.Height.Value >= minMapSize && request.Height.Value <= maxMapSize && request.Height.Value != map.Height)
         {
             map.Height = request.Height.Value;
             hasChanges = true;
@@ -1254,9 +1338,9 @@ public sealed class MapController : ControllerBase
 
     private static TreeFeatureEntity CreateTreeFeature(TreeFeatureDto tree)
     {
-        return new TreeFeatureEntity
+        var feature = new TreeFeatureEntity
         {
-            TreeType = Enum.TryParse<TreeType>(tree.TreeType, out var treeType) ? treeType : TreeType.Oak,
+            TreeType = NormalizeAssetId(tree.TreeType, DefaultTreeStyle),
             ZIndex = tree.LayerIndex,
             Size = NormalizePointSize(tree.Size),
             Points =
@@ -1269,13 +1353,15 @@ public sealed class MapController : ControllerBase
                 }
             }
         };
+        ApplyPlacement(feature, tree.AssetVersion, tree.Rotation, tree.MirrorX, tree.Seed);
+        return feature;
     }
 
     private static HouseFeatureEntity CreateHouseFeature(HouseFeatureDto house)
     {
-        return new HouseFeatureEntity
+        var feature = new HouseFeatureEntity
         {
-            HouseType = Enum.TryParse<HouseType>(house.HouseType, out var houseType) ? houseType : HouseType.Cottage,
+            HouseType = NormalizeAssetId(house.HouseType, DefaultHouseStyle),
             ZIndex = house.LayerIndex,
             Size = NormalizePointSize(house.Size),
             Points =
@@ -1288,15 +1374,39 @@ public sealed class MapController : ControllerBase
                 }
             }
         };
+        ApplyPlacement(feature, house.AssetVersion, house.Rotation, house.MirrorX, house.Seed);
+        return feature;
+    }
+
+    private static AssetFeatureEntity CreateAssetFeature(AssetFeatureDto asset)
+    {
+        var feature = new AssetFeatureEntity
+        {
+            AssetType = NormalizeAssetId(asset.AssetType, string.Empty),
+            Style = NormalizeAssetId(asset.Style, string.Empty),
+            Variant = NormalizeAssetId(asset.Variant, DefaultVariant),
+            ZIndex = asset.LayerIndex,
+            Size = NormalizePointSize(asset.Size),
+            Points =
+            {
+                new FeaturePointEntity
+                {
+                    X = asset.X,
+                    Y = asset.Y,
+                    SortOrder = 0
+                }
+            }
+        };
+        ApplyPlacement(feature, asset.AssetVersion, asset.Rotation, asset.MirrorX, asset.Seed);
+        return feature;
     }
 
     private static CharacterFeatureEntity CreateCharacterFeature(CharacterFeatureDto character)
     {
         return new CharacterFeatureEntity
         {
-            CharacterType = Enum.TryParse<CharacterType>(character.CharacterType, out var characterType)
-                ? characterType
-                : CharacterType.Commoner,
+            CharacterType = NormalizeAssetId(character.CharacterType, DefaultCharacterStyle),
+            AssetVersion = Math.Max(0, character.AssetVersion),
             Name = NormalizeCharacterText(character.Name),
             Background = NormalizeCharacterText(character.Background),
             Occupation = NormalizeCharacterText(character.Occupation),
@@ -1384,13 +1494,7 @@ public sealed class MapController : ControllerBase
         return feature;
     }
 
-    private static LandType ParseLandStyle(string? style) =>
-        style switch
-        {
-            "Forest" => LandType.Forest,
-            "Desert" => LandType.Desert,
-            _ => LandType.Plains
-        };
+    private static string ParseLandStyle(string? style) => NormalizeAssetId(style, DefaultLandStyle);
 
     private static LandFeatureEntity CreateLandFeature(AreaPolygonDto polygon)
     {
@@ -1453,7 +1557,7 @@ public sealed class MapController : ControllerBase
                 Id = feature.Id,
                 FeatureType = "Land",
                 LayerIndex = feature.ZIndex,
-                Style = Enum.GetName(feature.LandType),
+                Style = feature.LandType,
                 Points = feature.Points
                     .OrderBy(point => point.SortOrder)
                     .Select(point => new MapPointDto
@@ -1536,8 +1640,8 @@ public sealed class MapController : ControllerBase
             BackgroundColor = map.BackgroundColor,
             ShowGrid = map.ShowGrid,
             MapStyle = map.MapStyle,
-            Width = map.Width > 0 ? map.Width : 2000f,
-            Height = map.Height > 0 ? map.Height : 1200f,
+            Width = map.Width > 0 ? map.Width : MapScale.DefaultMapWidthMeters,
+            Height = map.Height > 0 ? map.Height : MapScale.DefaultMapHeightMeters,
             Trees = map.Features
                 .OfType<TreeFeatureEntity>()
                 .Select(tree =>
@@ -1548,9 +1652,13 @@ public sealed class MapController : ControllerBase
                         Id = tree.Id,
                         X = point?.X ?? 0f,
                         Y = point?.Y ?? 0f,
-                        TreeType = tree.TreeType.ToString(),
+                        TreeType = tree.TreeType,
                         LayerIndex = tree.ZIndex,
-                        Size = NormalizePointSize(tree.Size)
+                        Size = NormalizePointSize(tree.Size),
+                        AssetVersion = tree.AssetVersion,
+                        Rotation = tree.Rotation,
+                        MirrorX = tree.MirrorX,
+                        Seed = tree.Seed
                     };
                 })
                 .ToList(),
@@ -1564,9 +1672,35 @@ public sealed class MapController : ControllerBase
                         Id = house.Id,
                         X = point?.X ?? 0f,
                         Y = point?.Y ?? 0f,
-                        HouseType = house.HouseType.ToString(),
+                        HouseType = house.HouseType,
                         LayerIndex = house.ZIndex,
-                        Size = NormalizePointSize(house.Size)
+                        Size = NormalizePointSize(house.Size),
+                        AssetVersion = house.AssetVersion,
+                        Rotation = house.Rotation,
+                        MirrorX = house.MirrorX,
+                        Seed = house.Seed
+                    };
+                })
+                .ToList(),
+            Assets = map.Features
+                .OfType<AssetFeatureEntity>()
+                .Select(asset =>
+                {
+                    var point = asset.Points.OrderBy(p => p.SortOrder).FirstOrDefault();
+                    return new AssetFeatureDto
+                    {
+                        Id = asset.Id,
+                        X = point?.X ?? 0f,
+                        Y = point?.Y ?? 0f,
+                        AssetType = asset.AssetType,
+                        Style = asset.Style,
+                        Variant = asset.Variant,
+                        AssetVersion = asset.AssetVersion,
+                        LayerIndex = asset.ZIndex,
+                        Size = NormalizePointSize(asset.Size),
+                        Rotation = asset.Rotation,
+                        MirrorX = asset.MirrorX,
+                        Seed = asset.Seed
                     };
                 })
                 .ToList(),
@@ -1610,7 +1744,8 @@ public sealed class MapController : ControllerBase
                         Id = character.Id,
                         X = point?.X ?? 0f,
                         Y = point?.Y ?? 0f,
-                        CharacterType = character.CharacterType.ToString(),
+                        CharacterType = character.CharacterType,
+                        AssetVersion = character.AssetVersion,
                         Name = character.Name,
                         Background = character.Background,
                         Occupation = character.Occupation,
@@ -1716,6 +1851,58 @@ public sealed class MapController : ControllerBase
 
         var factor = 1f / (6f * area);
         return new FeaturePointEntity { X = cx * factor, Y = cy * factor };
+    }
+
+    private const string DefaultTreeStyle = "oak";
+    private const string DefaultHouseStyle = "cottage";
+    private const string DefaultCharacterStyle = "villager";
+    private const string DefaultLandStyle = "plains";
+    private const string DefaultVariant = "default";
+    private const int AssetIdMaxLength = 64;
+
+    // Asset-registry ids are lowercase kebab-case ("Stone Farmhouse" -> "stone-farmhouse"). Any id is
+    // accepted: the registry, not the server, decides which styles exist, so new art needs no server change.
+    private static string NormalizeAssetId(string? value, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return fallback;
+        }
+
+        var builder = new System.Text.StringBuilder(value.Length);
+        var pendingDash = false;
+        foreach (var c in value.Trim().ToLowerInvariant())
+        {
+            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+            {
+                if (pendingDash && builder.Length > 0)
+                {
+                    builder.Append('-');
+                }
+                builder.Append(c);
+                pendingDash = false;
+            }
+            else
+            {
+                pendingDash = true;
+            }
+        }
+
+        var id = builder.ToString();
+        if (id.Length > AssetIdMaxLength)
+        {
+            id = id[..AssetIdMaxLength].TrimEnd('-');
+        }
+
+        return id.Length == 0 ? fallback : id;
+    }
+
+    private static void ApplyPlacement(PointFeatureEntity feature, int assetVersion, float rotation, bool mirrorX, int seed)
+    {
+        feature.AssetVersion = Math.Max(0, assetVersion);
+        feature.Rotation = float.IsFinite(rotation) ? ((rotation % 360f) + 360f) % 360f : 0f;
+        feature.MirrorX = mirrorX;
+        feature.Seed = seed;
     }
 
     private static float NormalizePointSize(float size)
@@ -2237,6 +2424,7 @@ public sealed class MapController : ControllerBase
             BridgeFeatureEntity => "Bridge",
             TownFeatureEntity => "Town",
             CharacterFeatureEntity => "Character",
+            AssetFeatureEntity => "Asset",
             TitleFeatureEntity => "Title",
             _ => "Unknown"
         };

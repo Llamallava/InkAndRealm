@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "kind": "texture",
+  "status": "placeholder",
+  "displayName": "Forest",
+  "description": "Third-party tile texture stand-in.",
+  "texture": {
+    "file": "/assets/vendor/summer-set/road_5.png",
+    "tileMeters": 10
+  },
+  "source": {
+    "author": "unknown (2D RPG Summer Tileset pack)",
+    "license": "unknown: confirm before public release"
+  }
+}

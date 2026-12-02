@@ -31,7 +31,8 @@ public sealed class AppDbContext : DbContext
             .HasValue<WaterFeatureEntity>("Water")
             .HasValue<BridgeFeatureEntity>("Bridge")
             .HasValue<TownFeatureEntity>("Town")
-            .HasValue<CharacterFeatureEntity>("Character");
+            .HasValue<CharacterFeatureEntity>("Character")
+            .HasValue<AssetFeatureEntity>("Asset");
 
         modelBuilder.Entity<MapEntity>()
             .HasMany(map => map.Features)
@@ -79,21 +80,23 @@ public sealed class AppDbContext : DbContext
             .HasForeignKey(structure => structure.TownFeatureId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        modelBuilder.Entity<TreeFeatureEntity>()
-            .Property(feature => feature.TreeType)
-            .HasConversion<string>();
-
-        modelBuilder.Entity<HouseFeatureEntity>()
-            .Property(feature => feature.HouseType)
-            .HasConversion<string>();
-
         modelBuilder.Entity<TitleFeatureEntity>()
             .Property(feature => feature.Size)
             .HasColumnName("TitleFeatureEntity_Size");
 
-        modelBuilder.Entity<LandFeatureEntity>()
-            .Property(feature => feature.LandType)
-            .HasConversion<string>();
+        // Several feature types have a Size; pin each to its column so adding a new type can't make
+        // EF rename an existing one (which would orphan saved sizes).
+        modelBuilder.Entity<HouseFeatureEntity>()
+            .Property(feature => feature.Size)
+            .HasColumnName("Size");
+
+        modelBuilder.Entity<TreeFeatureEntity>()
+            .Property(feature => feature.Size)
+            .HasColumnName("TreeFeatureEntity_Size");
+
+        modelBuilder.Entity<AssetFeatureEntity>()
+            .Property(feature => feature.Size)
+            .HasColumnName("AssetFeatureEntity_Size");
 
         modelBuilder.Entity<LandFeatureEntity>()
             .Property(feature => feature.ElevationType)
@@ -115,9 +118,13 @@ public sealed class AppDbContext : DbContext
             .Property(structure => structure.TownStructureType)
             .HasConversion<string>();
 
-        modelBuilder.Entity<CharacterFeatureEntity>()
-            .Property(character => character.CharacterType)
-            .HasConversion<string>();
+        // Generic placed assets: registry ids are short kebab-case strings.
+        modelBuilder.Entity<AssetFeatureEntity>(asset =>
+        {
+            asset.Property(a => a.AssetType).HasMaxLength(64);
+            asset.Property(a => a.Style).HasMaxLength(64);
+            asset.Property(a => a.Variant).HasMaxLength(64);
+        });
 
         modelBuilder.Entity<FeatureRelationshipEntity>()
             .HasOne(relationship => relationship.SourceCharacter)

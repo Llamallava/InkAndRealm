@@ -1,0 +1,17 @@
+{
+  "displayName": "Characters",
+  "kind": "object",
+  "tools": [
+    "point"
+  ],
+  "legacyFeature": "Character",
+  "fixedSize": true,
+  "styleOrder": [
+    "villager",
+    "noble",
+    "peasant",
+    "princess",
+    "worker",
+    "queen"
+  ]
+}

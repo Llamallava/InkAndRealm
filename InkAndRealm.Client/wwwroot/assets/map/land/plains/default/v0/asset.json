@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "kind": "texture",
+  "status": "placeholder",
+  "displayName": "Plains",
+  "description": "Third-party tile texture stand-in.",
+  "texture": {
+    "file": "/assets/vendor/summer-set/land_6.png",
+    "tileMeters": 20
+  },
+  "source": {
+    "author": "unknown (2D RPG Summer Tileset pack)",
+    "license": "unknown: confirm before public release"
+  }
+}

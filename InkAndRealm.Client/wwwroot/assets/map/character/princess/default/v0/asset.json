@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "kind": "object",
+  "status": "placeholder",
+  "displayName": "Princess",
+  "description": "Third-party pixel-art stand-in (first frame of a sprite sheet).",
+  "size": {
+    "width": 0.6,
+    "depth": 0.4,
+    "height": 1.8
+  },
+  "image": {
+    "width": 32,
+    "height": 32,
+    "unitsPerMeter": 6.667,
+    "anchor": [
+      16,
+      30
+    ],
+    "crop": [
+      0,
+      0,
+      32,
+      32
+    ],
+    "pixelArt": true
+  },
+  "lods": [
+    {
+      "file": "/assets/vendor/minifolks-villagers/outline/MiniPrincess.png",
+      "minScreenPx": 0
+    }
+  ],
+  "shadow": null,
+  "generator": null,
+  "source": {
+    "author": "unknown (Minifolks Villagers pack)",
+    "license": "unknown: confirm before public release"
+  }
+}

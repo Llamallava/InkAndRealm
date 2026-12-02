@@ -1,0 +1,673 @@
+{
+  "includesDrafts": false,
+  "schema": 1,
+  "types": {
+    "character": {
+      "displayName": "Characters",
+      "fixedSize": true,
+      "kind": "object",
+      "legacyFeature": "Character",
+      "styleOrder": [
+        "villager",
+        "noble",
+        "peasant",
+        "princess",
+        "worker",
+        "queen"
+      ],
+      "styles": {
+        "noble": {
+          "displayName": "Noble",
+          "variants": {
+            "default": {
+              "latest": 0,
+              "versions": {
+                "0": {
+                  "displayName": "Noble",
+                  "generator": null,
+                  "id": "character/noble/default/v0",
+                  "image": {
+                    "anchor": [
+                      16,
+                      30
+                    ],
+                    "crop": [
+                      0,
+                      0,
+                      32,
+                      32
+                    ],
+                    "height": 32,
+                    "pixelArt": true,
+                    "unitsPerMeter": 6.667,
+                    "width": 32
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/vendor/minifolks-villagers/outline/MiniNobleMan.png"
+                    }
+                  ],
+                  "shadowUrl": null,
+                  "size": {
+                    "depth": 0.4,
+                    "height": 1.8,
+                    "width": 0.6
+                  },
+                  "status": "placeholder",
+                  "version": 0
+                }
+              }
+            }
+          }
+        },
+        "peasant": {
+          "displayName": "Peasant",
+          "variants": {
+            "default": {
+              "latest": 0,
+              "versions": {
+                "0": {
+                  "displayName": "Peasant",
+                  "generator": null,
+                  "id": "character/peasant/default/v0",
+                  "image": {
+                    "anchor": [
+                      16,
+                      30
+                    ],
+                    "crop": [
+                      0,
+                      0,
+                      32,
+                      32
+                    ],
+                    "height": 32,
+                    "pixelArt": true,
+                    "unitsPerMeter": 6.667,
+                    "width": 32
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/vendor/minifolks-villagers/outline/MiniPeasant.png"
+                    }
+                  ],
+                  "shadowUrl": null,
+                  "size": {
+                    "depth": 0.4,
+                    "height": 1.8,
+                    "width": 0.6
+                  },
+                  "status": "placeholder",
+                  "version": 0
+                }
+              }
+            }
+          }
+        },
+        "princess": {
+          "displayName": "Princess",
+          "variants": {
+            "default": {
+              "latest": 0,
+              "versions": {
+                "0": {
+                  "displayName": "Princess",
+                  "generator": null,
+                  "id": "character/princess/default/v0",
+                  "image": {
+                    "anchor": [
+                      16,
+                      30
+                    ],
+                    "crop": [
+                      0,
+                      0,
+                      32,
+                      32
+                    ],
+                    "height": 32,
+                    "pixelArt": true,
+                    "unitsPerMeter": 6.667,
+                    "width": 32
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/vendor/minifolks-villagers/outline/MiniPrincess.png"
+                    }
+                  ],
+                  "shadowUrl": null,
+                  "size": {
+                    "depth": 0.4,
+                    "height": 1.8,
+                    "width": 0.6
+                  },
+                  "status": "placeholder",
+                  "version": 0
+                }
+              }
+            }
+          }
+        },
+        "queen": {
+          "displayName": "Queen",
+          "variants": {
+            "default": {
+              "latest": 0,
+              "versions": {
+                "0": {
+                  "displayName": "Queen",
+                  "generator": null,
+                  "id": "character/queen/default/v0",
+                  "image": {
+                    "anchor": [
+                      16,
+                      30
+                    ],
+                    "crop": [
+                      0,
+                      0,
+                      32,
+                      32
+                    ],
+                    "height": 32,
+                    "pixelArt": true,
+                    "unitsPerMeter": 6.667,
+                    "width": 32
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/vendor/minifolks-villagers/outline/MiniQueen.png"
+                    }
+                  ],
+                  "shadowUrl": null,
+                  "size": {
+                    "depth": 0.4,
+                    "height": 1.8,
+                    "width": 0.6
+                  },
+                  "status": "placeholder",
+                  "version": 0
+                }
+              }
+            }
+          }
+        },
+        "villager": {
+          "displayName": "Villager",
+          "variants": {
+            "default": {
+              "latest": 0,
+              "versions": {
+                "0": {
+                  "displayName": "Villager",
+                  "generator": null,
+                  "id": "character/villager/default/v0",
+                  "image": {
+                    "anchor": [
+                      16,
+                      30
+                    ],
+                    "crop": [
+                      0,
+                      0,
+                      32,
+                      32
+                    ],
+                    "height": 32,
+                    "pixelArt": true,
+                    "unitsPerMeter": 6.667,
+                    "width": 32
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/vendor/minifolks-villagers/outline/MiniVillagerMan.png"
+                    }
+                  ],
+                  "shadowUrl": null,
+                  "size": {
+                    "depth": 0.4,
+                    "height": 1.8,
+                    "width": 0.6
+                  },
+                  "status": "placeholder",
+                  "version": 0
+                }
+              }
+            }
+          }
+        },
+        "worker": {
+          "displayName": "Worker",
+          "variants": {
+            "default": {
+              "latest": 0,
+              "versions": {
+                "0": {
+                  "displayName": "Worker",
+                  "generator": null,
+                  "id": "character/worker/default/v0",
+                  "image": {
+                    "anchor": [
+                      16,
+                      30
+                    ],
+                    "crop": [
+                      0,
+                      0,
+                      32,
+                      32
+                    ],
+                    "height": 32,
+                    "pixelArt": true,
+                    "unitsPerMeter": 6.667,
+                    "width": 32
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/vendor/minifolks-villagers/outline/MiniWorker.png"
+                    }
+                  ],
+                  "shadowUrl": null,
+                  "size": {
+                    "depth": 0.4,
+                    "height": 1.8,
+                    "width": 0.6
+                  },
+                  "status": "placeholder",
+                  "version": 0
+                }
+              }
+            }
+          }
+        }
+      },
+      "tools": [
+        "point"
+      ]
+    },
+    "house": {
+      "displayName": "Buildings",
+      "fixedSize": false,
+      "kind": "object",
+      "legacyFeature": "House",
+      "styleOrder": [
+        "cottage",
+        "cabin",
+        "manor"
+      ],
+      "styles": {
+        "cabin": {
+          "displayName": "Cabin",
+          "variants": {
+            "default": {
+              "latest": 0,
+              "versions": {
+                "0": {
+                  "displayName": "Cabin",
+                  "generator": null,
+                  "id": "house/cabin/default/v0",
+                  "image": {
+                    "anchor": [
+                      267,
+                      561
+                    ],
+                    "height": 561,
+                    "unitsPerMeter": 62.333,
+                    "width": 534
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/vendor/summer-set/building_3.png"
+                    }
+                  ],
+                  "shadowUrl": null,
+                  "size": {
+                    "depth": 7,
+                    "height": 6,
+                    "width": 9
+                  },
+                  "status": "placeholder",
+                  "version": 0
+                }
+              }
+            }
+          }
+        },
+        "cottage": {
+          "displayName": "Cottage",
+          "variants": {
+            "default": {
+              "latest": 0,
+              "versions": {
+                "0": {
+                  "displayName": "Cottage",
+                  "generator": null,
+                  "id": "house/cottage/default/v0",
+                  "image": {
+                    "anchor": [
+                      158.5,
+                      536
+                    ],
+                    "height": 536,
+                    "unitsPerMeter": 53.6,
+                    "width": 317
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/vendor/summer-set/building_2.png"
+                    }
+                  ],
+                  "shadowUrl": null,
+                  "size": {
+                    "depth": 6,
+                    "height": 7,
+                    "width": 8
+                  },
+                  "status": "placeholder",
+                  "version": 0
+                }
+              }
+            }
+          }
+        },
+        "manor": {
+          "displayName": "Manor",
+          "variants": {
+            "default": {
+              "latest": 0,
+              "versions": {
+                "0": {
+                  "displayName": "Manor",
+                  "generator": null,
+                  "id": "house/manor/default/v0",
+                  "image": {
+                    "anchor": [
+                      109,
+                      304
+                    ],
+                    "height": 304,
+                    "unitsPerMeter": 21.714,
+                    "width": 218
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/vendor/summer-set/building_7.png"
+                    }
+                  ],
+                  "shadowUrl": null,
+                  "size": {
+                    "depth": 12,
+                    "height": 12,
+                    "width": 16
+                  },
+                  "status": "placeholder",
+                  "version": 0
+                }
+              }
+            }
+          }
+        }
+      },
+      "tools": [
+        "point",
+        "brush",
+        "polygon"
+      ]
+    },
+    "land": {
+      "displayName": "Land",
+      "fixedSize": false,
+      "kind": "texture",
+      "legacyFeature": "Land",
+      "styleOrder": [
+        "plains",
+        "forest",
+        "desert"
+      ],
+      "styles": {
+        "desert": {
+          "displayName": "Desert",
+          "variants": {
+            "default": {
+              "latest": 0,
+              "versions": {
+                "0": {
+                  "displayName": "Desert",
+                  "id": "land/desert/default/v0",
+                  "status": "placeholder",
+                  "texture": {
+                    "tileMeters": 10,
+                    "url": "/assets/vendor/summer-set/road_18.png"
+                  },
+                  "version": 0
+                }
+              }
+            }
+          }
+        },
+        "forest": {
+          "displayName": "Forest",
+          "variants": {
+            "default": {
+              "latest": 0,
+              "versions": {
+                "0": {
+                  "displayName": "Forest",
+                  "id": "land/forest/default/v0",
+                  "status": "placeholder",
+                  "texture": {
+                    "tileMeters": 10,
+                    "url": "/assets/vendor/summer-set/road_5.png"
+                  },
+                  "version": 0
+                }
+              }
+            }
+          }
+        },
+        "plains": {
+          "displayName": "Plains",
+          "variants": {
+            "default": {
+              "latest": 0,
+              "versions": {
+                "0": {
+                  "displayName": "Plains",
+                  "id": "land/plains/default/v0",
+                  "status": "placeholder",
+                  "texture": {
+                    "tileMeters": 20,
+                    "url": "/assets/vendor/summer-set/land_6.png"
+                  },
+                  "version": 0
+                }
+              }
+            }
+          }
+        }
+      },
+      "tools": []
+    },
+    "tree": {
+      "displayName": "Trees",
+      "fixedSize": false,
+      "kind": "object",
+      "legacyFeature": "Tree",
+      "styleOrder": [
+        "oak",
+        "pine",
+        "birch",
+        "palm"
+      ],
+      "styles": {
+        "birch": {
+          "displayName": "Birch",
+          "variants": {
+            "default": {
+              "latest": 0,
+              "versions": {
+                "0": {
+                  "displayName": "Birch",
+                  "generator": null,
+                  "id": "tree/birch/default/v0",
+                  "image": {
+                    "anchor": [
+                      74,
+                      248
+                    ],
+                    "height": 248,
+                    "unitsPerMeter": 17.714,
+                    "width": 148
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/vendor/summer-set/tree_7.png"
+                    }
+                  ],
+                  "shadowUrl": null,
+                  "size": {
+                    "depth": 7,
+                    "height": 14,
+                    "width": 7
+                  },
+                  "status": "placeholder",
+                  "version": 0
+                }
+              }
+            }
+          }
+        },
+        "oak": {
+          "displayName": "Oak",
+          "variants": {
+            "default": {
+              "latest": 0,
+              "versions": {
+                "0": {
+                  "displayName": "Oak",
+                  "generator": null,
+                  "id": "tree/oak/default/v0",
+                  "image": {
+                    "anchor": [
+                      76,
+                      248
+                    ],
+                    "height": 248,
+                    "unitsPerMeter": 16.533,
+                    "width": 152
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/vendor/summer-set/tree_1.png"
+                    }
+                  ],
+                  "shadowUrl": null,
+                  "size": {
+                    "depth": 12,
+                    "height": 15,
+                    "width": 12
+                  },
+                  "status": "placeholder",
+                  "version": 0
+                }
+              }
+            }
+          }
+        },
+        "palm": {
+          "displayName": "Palm",
+          "variants": {
+            "default": {
+              "latest": 0,
+              "versions": {
+                "0": {
+                  "displayName": "Palm",
+                  "generator": null,
+                  "id": "tree/palm/default/v0",
+                  "image": {
+                    "anchor": [
+                      67,
+                      90
+                    ],
+                    "height": 90,
+                    "unitsPerMeter": 10,
+                    "width": 134
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/vendor/summer-set/tree_14.png"
+                    }
+                  ],
+                  "shadowUrl": null,
+                  "size": {
+                    "depth": 6,
+                    "height": 9,
+                    "width": 6
+                  },
+                  "status": "placeholder",
+                  "version": 0
+                }
+              }
+            }
+          }
+        },
+        "pine": {
+          "displayName": "Pine",
+          "variants": {
+            "default": {
+              "latest": 0,
+              "versions": {
+                "0": {
+                  "displayName": "Pine",
+                  "generator": null,
+                  "id": "tree/pine/default/v0",
+                  "image": {
+                    "anchor": [
+                      87,
+                      254
+                    ],
+                    "height": 254,
+                    "unitsPerMeter": 14.111,
+                    "width": 174
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/vendor/summer-set/tree_4.png"
+                    }
+                  ],
+                  "shadowUrl": null,
+                  "size": {
+                    "depth": 7,
+                    "height": 18,
+                    "width": 7
+                  },
+                  "status": "placeholder",
+                  "version": 0
+                }
+              }
+            }
+          }
+        }
+      },
+      "tools": [
+        "point",
+        "brush",
+        "polygon"
+      ]
+    }
+  },
+  "units": "meters"
+}

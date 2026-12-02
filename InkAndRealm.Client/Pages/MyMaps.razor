@@ -10,100 +10,204 @@
 @inject IJSRuntime JS
 @implements IDisposable
 
-<PageTitle>My Maps – Ink & Realm</PageTitle>
+<PageTitle>My Maps · Ink & Realm</PageTitle>
 
-<div class="container py-4 home-page" @onclick="CloseMenu">
-    <div class="d-flex align-items-center gap-3 mb-4">
-        <button class="btn btn-outline-secondary btn-sm" @onclick='() => Navigation.NavigateTo("/")'>&larr; Back</button>
-        <h2 class="mb-0">My Maps</h2>
-    </div>
+<div class="page home-page" @onclick="CloseMenu">
+    <header class="page-head">
+        <div>
+            <div class="eyebrow">Your atlas</div>
+            <h1 class="page-title">My Maps</h1>
+            <p class="page-sub">
+                @if (_isLoading)
+                {
+                    <span>Gathering your realms…</span>
+                }
+                else if (_maps.Count == 0)
+                {
+                    <span>Every world starts with a blank sheet.</span>
+                }
+                else
+                {
+                    <span>@_maps.Count @(_maps.Count == 1 ? "realm" : "realms") in your atlas</span>
+                }
+            </p>
+        </div>
+
+        @if (!_isLoading && _maps.Count > 0)
+        {
+            <div class="page-toolbar">
+                <div class="search-field">
+                    <Icon Name="search" Size="16" />
+                    <input class="form-control" type="search" placeholder="Search your maps"
+                           aria-label="Search your maps"
+                           @bind="_search" @bind:event="oninput" />
+                </div>
+                <select class="form-select" aria-label="Sort maps" @bind="_sort">
+                    <option value="newest">Newest first</option>
+                    <option value="oldest">Oldest first</option>
+                    <option value="name">Name A–Z</option>
+                </select>
+                <button class="btn btn-primary" disabled="@(_isCreating)" @onclick="OpenNewMapModal">
+                    <Icon Name="plus" Size="17" /> New map
+                </button>
+            </div>
+        }
+    </header>
 
     @if (!string.IsNullOrWhiteSpace(_statusMessage))
     {
-        <div class="alert alert-info mb-3">@_statusMessage</div>
+        <div class="alert alert-info mb-4">@_statusMessage</div>
     }
-
-    <div class="d-flex gap-2 mb-4 align-items-center">
-        <button class="btn btn-primary"
-                disabled="@(_isCreating)"
-                @onclick="OpenNewMapModal">
-            New Map
-        </button>
-    </div>
 
     @if (_isLoading)
     {
-        <p class="text-muted">Loading maps…</p>
+        <div class="realm-grid" aria-busy="true">
+            @for (var i = 0; i < 6; i++)
+            {
+                <div class="realm-card" style="--i:@i">
+                    <div class="realm-card-media"><div class="skeleton"></div></div>
+                    <div class="realm-card-body">
+                        <div class="realm-card-text">
+                            <div class="skeleton-line" style="width:60%"></div>
+                            <div class="skeleton-line skeleton-line--sm" style="width:40%"></div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
     }
     else if (_maps.Count == 0)
     {
-        <p class="text-muted">No maps yet. Create one above to get started.</p>
+        <div class="empty-state">
+            <svg class="empty-state-art" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 30 L44 22 L76 32 L102 24 L102 90 L76 98 L44 88 L18 96 Z" fill="rgba(216,173,92,0.06)" />
+                <path d="M44 22 V88 M76 32 V98" opacity="0.5" />
+                <path d="M30 70 C 36 58, 50 60, 54 50 S 70 40, 66 56 S 84 66, 90 56" stroke-dasharray="2 4" />
+                <path d="M86 44 l4 -6 l4 6 M84 50 l6 -9 l6 9" opacity="0.8" />
+                <circle cx="30" cy="70" r="2.5" fill="currentColor" />
+            </svg>
+            <h2 class="empty-state-title">Your atlas is empty</h2>
+            <p class="empty-state-text">Create your first map and start shaping coastlines, forests and the people who call them home.</p>
+            <button class="btn btn-primary btn-lg" disabled="@(_isCreating)" @onclick="OpenNewMapModal">
+                <Icon Name="plus" Size="18" /> Create your first map
+            </button>
+        </div>
     }
     else
     {
-        @if (_isRenderingThumbnails)
+        var visibleCount = _maps.Count(IsVisible);
+        @if (!string.IsNullOrWhiteSpace(_search))
         {
-            <div class="d-flex justify-content-center py-5">
-                <div class="spinner-border text-secondary" role="status">
-                    <span class="visually-hidden">Loading previews…</span>
-                </div>
+            <div class="page-subbar">
+                <span class="result-count">
+                    @(visibleCount == 0 ? "No maps match" : $"{visibleCount} of {_maps.Count} maps match") “@_search.Trim()”
+                </span>
+                <button class="btn btn-ghost btn-sm" @onclick='() => _search = string.Empty'><Icon Name="x" Size="15" /> Clear search</button>
             </div>
         }
-        <div style="@(_isRenderingThumbnails ? "display:none" : "")">
-            <div class="row row-cols-1 row-cols-md-3 row-cols-xl-4 g-3">
-                @foreach (var map in _maps)
-                {
-                    <div class="col" @key="map.Id">
-                        <div class="card map-card">
-                            <div class="map-card-title-row">
-                                <span class="map-card-name">@map.Name</span>
-                                <div class="map-card-actions">
-                                    <div class="map-menu-wrapper">
-                                        <button class="map-menu-btn"
-                                                title="Map options"
-                                                @onclick="(e) => ToggleMenu(map.Id, e)"
-                                                @onclick:stopPropagation="true">
-                                            &#8942;
-                                        </button>
-                                        @if (_openMenuMapId == map.Id)
-                                        {
-                                            <div class="map-dropdown-menu" @onclick:stopPropagation="true">
-                                                <button class="map-dropdown-item" @onclick="() => StartRename(map)">Rename</button>
-                                                <button class="map-dropdown-item map-dropdown-item-danger" @onclick="() => StartDelete(map)">Delete</button>
-                                            </div>
-                                        }
-                                    </div>
-                                </div>
+
+        <div class="realm-grid" aria-busy="@(_isRenderingThumbnails ? "true" : "false")">
+            @if (string.IsNullOrWhiteSpace(_search))
+            {
+                <button class="new-realm-card" disabled="@(_isCreating)" @onclick="OpenNewMapModal">
+                    <span class="new-realm-plus"><Icon Name="plus" Size="24" /></span>
+                    <span class="new-realm-title">New map</span>
+                    <span class="new-realm-sub">Begin another realm</span>
+                </button>
+            }
+
+            @{ var index = 0; }
+            @foreach (var map in SortedMaps)
+            {
+                var visible = IsVisible(map);
+                var ready = _thumbReady.Contains(map.Id);
+                var menuOpen = _openMenuMapId == map.Id;
+                _mapStats.TryGetValue(map.Id, out var stats);
+                <div class="realm-card map-card @(visible ? "" : "is-hidden")" @key="map.Id" style="--i:@(index++)">
+                    <button class="realm-card-media map-card-clickable @(ready ? "is-ready" : "")" @onclick="() => OpenMap(map.Id)" title="Open @map.Name" aria-label="Open @map.Name">
+                        <div class="skeleton"></div>
+                        <div class="skeleton-compass"><Icon Name="compass" Size="34" Stroke="1.2" /></div>
+                        <canvas id="thumb-@map.Id" class="map-thumbnail-canvas" width="500" height="300"></canvas>
+                        <span class="realm-card-open">Open <Icon Name="arrow-right" Size="15" /></span>
+                    </button>
+                    <div class="realm-card-body map-card-title-row">
+                        <div class="realm-card-text">
+                            <span class="realm-card-title map-card-name" title="@map.Name">@map.Name</span>
+                            <div class="realm-card-meta">
+                                @if (map.IsPublished)
+                                {
+                                    <span class="chip chip--live">Published</span>
+                                }
+                                @if (stats is not null)
+                                {
+                                    <span class="meta-item" title="Characters"><Icon Name="users" Size="14" /> @stats.Characters</span>
+                                    <span class="meta-item" title="Trees and buildings"><Icon Name="pin" Size="14" /> @stats.Features</span>
+                                }
+                                else if (!map.IsPublished)
+                                {
+                                    <span>Private</span>
+                                }
                             </div>
-                            <div class="map-card-clickable" @onclick="() => OpenMap(map.Id)" title="Open @map.Name">
-                                <canvas id="thumb-@map.Id" class="map-thumbnail-canvas" width="500" height="300"></canvas>
+                        </div>
+                        <div class="map-card-actions">
+                            <div class="map-menu-wrapper">
+                                <button class="map-menu-btn @(menuOpen ? "is-open" : "")"
+                                        title="Map options"
+                                        aria-label="Options for @map.Name"
+                                        aria-haspopup="menu"
+                                        aria-expanded="@menuOpen"
+                                        @onclick="(e) => ToggleMenu(map.Id, e)"
+                                        @onclick:stopPropagation="true">
+                                    <Icon Name="more" Size="18" />
+                                </button>
+                                @if (menuOpen)
+                                {
+                                    <div class="map-dropdown-menu" role="menu" @onclick:stopPropagation="true">
+                                        <button class="map-dropdown-item" role="menuitem" @onclick="() => OpenMap(map.Id)"><Icon Name="pencil" Size="16" /> Open in editor</button>
+                                        <button class="map-dropdown-item" role="menuitem" @onclick="() => StartRename(map)"><Icon Name="type" Size="16" /> Rename</button>
+                                        <div class="map-dropdown-sep"></div>
+                                        <button class="map-dropdown-item map-dropdown-item-danger" role="menuitem" @onclick="() => StartDelete(map)"><Icon Name="trash" Size="16" /> Delete</button>
+                                    </div>
+                                }
                             </div>
                         </div>
                     </div>
-                }
-            </div>
+                </div>
+            }
         </div>
+
+        @if (visibleCount == 0)
+        {
+            <div class="empty-state empty-state--compact mt-3">
+                <h2 class="empty-state-title">No maps by that name</h2>
+                <p class="empty-state-text">Try a different search, or clear it to see your whole atlas.</p>
+                <button class="btn btn-outline-primary" @onclick='() => _search = string.Empty'>Clear search</button>
+            </div>
+        }
     }
 </div>
 
 @if (_renameMap is not null)
 {
     <div class="modal-backdrop-custom" @onclick="CloseModals"></div>
-    <div class="modal-custom">
+    <div class="modal-custom" role="dialog" aria-modal="true" aria-label="Rename map">
         <div class="modal-custom-header">
-            <span>Rename Map</span>
-            <button class="modal-close-btn" @onclick="CloseModals">&times;</button>
+            <span>Rename map</span>
+            <button class="modal-close-btn" @onclick="CloseModals" aria-label="Close"><Icon Name="x" Size="18" /></button>
         </div>
         <div class="modal-custom-body">
-            <input class="form-control"
+            <label class="form-label" for="rename-input">Map name</label>
+            <input id="rename-input"
+                   class="form-control"
                    placeholder="New name"
+                   autofocus
                    @bind="_renameValue"
                    @bind:event="oninput"
                    @onkeydown="OnRenameKeyDown" />
         </div>
         <div class="modal-custom-footer">
-            <button class="btn btn-secondary btn-sm" @onclick="CloseModals">Cancel</button>
-            <button class="btn btn-primary btn-sm"
+            <button class="btn btn-secondary" @onclick="CloseModals">Cancel</button>
+            <button class="btn btn-primary"
                     disabled="@(string.IsNullOrWhiteSpace(_renameValue))"
                     @onclick="ConfirmRenameAsync">
                 Rename
@@ -115,24 +219,26 @@
 @if (_showNewMapModal)
 {
     <div class="modal-backdrop-custom" @onclick="CloseModals"></div>
-    <div class="modal-custom">
+    <div class="modal-custom" role="dialog" aria-modal="true" aria-label="New map">
         <div class="modal-custom-header">
-            <span>New Map</span>
-            <button class="modal-close-btn" @onclick="CloseModals">&times;</button>
+            <span>Name your realm</span>
+            <button class="modal-close-btn" @onclick="CloseModals" aria-label="Close"><Icon Name="x" Size="18" /></button>
         </div>
         <div class="modal-custom-body">
+            <p class="dialog-lede">You can always rename it later.</p>
             <input class="form-control"
-                   placeholder="Map name (optional)"
+                   placeholder="e.g. The Shattered Isles"
+                   autofocus
                    @bind="_newMapName"
                    @bind:event="oninput"
                    @onkeydown="OnNewMapKeyDown" />
         </div>
         <div class="modal-custom-footer">
-            <button class="btn btn-secondary btn-sm" @onclick="CreateMapAsync">Skip</button>
-            <button class="btn btn-primary btn-sm"
+            <button class="btn btn-secondary" @onclick="CreateMapAsync">Skip for now</button>
+            <button class="btn btn-primary"
                     disabled="@(string.IsNullOrWhiteSpace(_newMapName))"
                     @onclick="CreateMapAsync">
-                Create
+                Create map <Icon Name="arrow-right" Size="16" />
             </button>
         </div>
     </div>
@@ -141,25 +247,28 @@
 @if (_deleteMap is not null)
 {
     <div class="modal-backdrop-custom" @onclick="CloseModals"></div>
-    <div class="modal-custom">
+    <div class="modal-custom" role="alertdialog" aria-modal="true" aria-label="Delete map">
         <div class="modal-custom-header">
-            <span>Delete Map</span>
-            <button class="modal-close-btn" @onclick="CloseModals">&times;</button>
+            <span>Delete “@_deleteMap.Name”?</span>
+            <button class="modal-close-btn" @onclick="CloseModals" aria-label="Close"><Icon Name="x" Size="18" /></button>
         </div>
         <div class="modal-custom-body">
-            <p class="mb-2">Enter the map name to confirm.</p>
-            <input class="form-control"
+            <p class="dialog-lede">This permanently removes the map, its characters and their stories. It can't be undone.</p>
+            <label class="form-label" for="delete-confirm">Type <strong class="text-light">@_deleteMap.Name</strong> to confirm</label>
+            <input id="delete-confirm"
+                   class="form-control"
                    placeholder="@_deleteMap.Name"
+                   autofocus
                    @bind="_deleteConfirmValue"
                    @bind:event="oninput"
                    @onkeydown="OnDeleteKeyDown" />
         </div>
         <div class="modal-custom-footer">
-            <button class="btn btn-secondary btn-sm" @onclick="CloseModals">Cancel</button>
-            <button class="btn btn-danger btn-sm"
+            <button class="btn btn-secondary" @onclick="CloseModals">Cancel</button>
+            <button class="btn btn-danger"
                     disabled="@(!string.Equals(_deleteConfirmValue, _deleteMap.Name, StringComparison.OrdinalIgnoreCase))"
                     @onclick="ConfirmDeleteAsync">
-                I'm Sure
+                <Icon Name="trash" Size="16" /> Delete forever
             </button>
         </div>
     </div>
@@ -168,8 +277,11 @@
 @code {
     private const float ThumbnailWidth = 500f;
     private const float ThumbnailHeight = 300f;
-    private const float MapWidth = 2000f;
-    private const float MapHeight = 1200f;
+    private const float MapWidth = MapScale.DefaultMapWidthMeters;
+    private const float MapHeight = MapScale.DefaultMapHeightMeters;
+    // Thumbnails need the full map; fetch a few at a time instead of all at once so
+    // large atlases don't flood the server and cards appear progressively.
+    private const int ThumbnailConcurrency = 6;
 
     private bool _isCreating;
     private bool _isLoading;
@@ -185,9 +297,33 @@
     private MapSummaryDto? _deleteMap;
     private string _deleteConfirmValue = string.Empty;
 
+    private string _search = string.Empty;
+    private string _sort = "newest";
+    private int? _loadedForUserId;
+    private readonly HashSet<int> _thumbReady = new();
+    private readonly Dictionary<int, MapStats> _mapStats = new();
+
+    private sealed record MapStats(int Characters, int Features);
+
+    // Filtering hides cards (rather than removing them) so their drawn canvases survive.
+    private bool IsVisible(MapSummaryDto map) =>
+        string.IsNullOrWhiteSpace(_search)
+        || map.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private IEnumerable<MapSummaryDto> SortedMaps => _sort switch
+    {
+        "oldest" => _maps.OrderBy(m => m.Id),
+        "name" => _maps.OrderBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase),
+        _ => _maps.OrderByDescending(m => m.Id)
+    };
+
     protected override async Task OnInitializedAsync()
     {
         UserState.Changed += OnUserChanged;
+
+        // On a hard refresh this page can initialise before the layout has restored the
+        // saved session; wait for it so signed-in users aren't bounced to the home page.
+        await UserState.InitializeAsync();
 
         if (UserState.CurrentUser is null)
         {
@@ -211,18 +347,27 @@
 
     private async Task RenderThumbnailsAsync()
     {
+        using var gate = new SemaphoreSlim(ThumbnailConcurrency);
         var tasks = _maps.Select(async map =>
         {
+            await gate.WaitAsync();
             try
             {
                 var dto = await Http.GetFromJsonAsync<MapDto>(GetMapUrl(map.Id));
                 if (dto is not null)
                 {
+                    _mapStats[map.Id] = new MapStats(dto.Characters.Count, dto.Trees.Count + dto.Houses.Count + dto.Assets.Count);
                     var renderState = BuildThumbnailRenderState(dto);
                     await JS.InvokeVoidAsync("inkAndRealmDemo.drawMap", $"thumb-{map.Id}", renderState);
+                    _thumbReady.Add(map.Id);
+                    StateHasChanged();
                 }
             }
             catch { /* thumbnail failure is non-critical */ }
+            finally
+            {
+                gate.Release();
+            }
         }).ToList();
 
         await Task.WhenAll(tasks);
@@ -230,15 +375,14 @@
 
     private static MapRenderStateDto BuildThumbnailRenderState(MapDto map)
     {
-        var zoom = ThumbnailWidth / MapWidth;
+        // Fit the whole map into the thumbnail (maps can be resized) and centre it.
+        var mapWidth = map.Width > 0 ? map.Width : MapWidth;
+        var mapHeight = map.Height > 0 ? map.Height : MapHeight;
+        var zoom = Math.Min(ThumbnailWidth / mapWidth, ThumbnailHeight / mapHeight);
+        var viewX = -((ThumbnailWidth / zoom) - mapWidth) / 2f;
+        var viewY = -((ThumbnailHeight / zoom) - mapHeight) / 2f;
 
-        var pointFeatures = new List<MapPointFeatureDto>();
-        foreach (var tree in map.Trees)
-            pointFeatures.Add(new MapPointFeatureDto { FeatureType = "Tree", X = tree.X, Y = tree.Y, StyleKey = tree.TreeType, Size = tree.Size });
-        foreach (var house in map.Houses)
-            pointFeatures.Add(new MapPointFeatureDto { FeatureType = "House", X = house.X, Y = house.Y, StyleKey = house.HouseType, Size = house.Size });
-        foreach (var character in map.Characters)
-            pointFeatures.Add(new MapPointFeatureDto { FeatureType = "Character", X = character.X, Y = character.Y, Size = 1f });
+        var pointFeatures = MapRenderFeatures.FromMap(map);
 
         var titleFeatures = map.Titles.Select(t => new MapTitleFeatureDto
         {
@@ -261,11 +405,11 @@
             MapStyle = map.MapStyle,
             ViewState = new MapViewStateDto
             {
-                ViewX = 0,
-                ViewY = 0,
+                ViewX = viewX,
+                ViewY = viewY,
                 Zoom = zoom,
-                MapWidth = MapWidth,
-                MapHeight = MapHeight
+                MapWidth = mapWidth,
+                MapHeight = mapHeight
             }
         };
     }
@@ -325,9 +469,11 @@
 
     private async Task LoadMapsAsync()
     {
+        _loadedForUserId = UserState.CurrentUser?.UserId;
         _isLoading = true;
         _thumbnailsRendered = false;
         _isRenderingThumbnails = false;
+        _thumbReady.Clear();
         _statusMessage = string.Empty;
 
         using var response = await Http.GetAsync(GetMapsUrl());
@@ -503,6 +649,12 @@
             if (UserState.CurrentUser is null)
             {
                 Navigation.NavigateTo("/");
+                return;
+            }
+            // Session restore re-announces the same user; don't reload the atlas for that.
+            if (_loadedForUserId == UserState.CurrentUser.UserId)
+            {
+                StateHasChanged();
                 return;
             }
             await LoadMapsAsync();

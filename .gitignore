@@ -28,3 +28,7 @@ appsettings.Development.json
 # Blazor/Static web assets
 wwwroot/_framework/
 wwwroot/_content/
+
+# Asset tooling (tools/assets): dependencies and review-sheet output
+tools/assets/node_modules/
+tools/assets/out/

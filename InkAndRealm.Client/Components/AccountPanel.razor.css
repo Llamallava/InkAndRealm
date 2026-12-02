@@ -1,42 +1,102 @@
 .account-panel {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-}
-
-.account-panel-compact {
-    font-size: 0.95rem;
+    gap: 0.9rem;
 }
 
 .account-panel-page {
-    max-width: 520px;
+    padding: 1.2rem 1.35rem 1.35rem;
+}
+
+.account-panel-intro {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
 }
 
 .account-panel-title {
-    font-size: 1.1rem;
-    margin: 0 0 0.25rem 0;
-    color: var(--inkr-gold-400);
+    font-family: var(--font-display);
+    font-size: 1.5rem;
+    font-weight: 600;
+    line-height: 1.15;
+    color: var(--text-1);
 }
 
-.account-panel-status {
+.account-panel-sub {
     font-size: 0.9rem;
-    color: var(--inkr-paper-300);
+    color: var(--text-3);
 }
 
-.account-panel :deep .form-label {
-    color: var(--inkr-paper-200);
+.account-panel-switcher {
+    display: flex;
+}
+
+.account-panel-switcher .segmented-btn {
+    flex: 1;
+    justify-content: center;
+}
+
+/* <form> is rendered by EditForm, so it needs ::deep to receive these styles. */
+.account-panel ::deep .account-panel-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
 }
 
 .account-panel-switch {
-    padding-left: 0;
-    text-align: left;
-    color: var(--inkr-gold-500);
-}
-
-.account-panel-switch:hover {
-    color: var(--inkr-gold-400);
+    align-self: center;
+    font-size: 0.88rem;
+    margin-top: -0.3rem;
 }
 
 .account-panel-message {
-    color: var(--inkr-paper-200);
+    display: flex;
+    align-items: flex-start;
+    gap: 0.45rem;
+    padding: 0.55rem 0.7rem;
+    font-size: 0.88rem;
+    color: #f4b6a6;
+    background: var(--vermilion-tint);
+    border: 1px solid rgba(229, 118, 92, 0.35);
+    border-radius: var(--radius-sm);
+}
+
+.account-panel-profile {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    padding: 0.15rem 0.2rem 0.85rem;
+    border-bottom: 1px solid var(--line);
+}
+
+.account-avatar--lg {
+    width: 44px;
+    height: 44px;
+    font-size: 1.45rem;
+}
+
+.account-panel-status {
+    font-size: 0.8rem;
+    color: var(--text-3);
+}
+
+.account-panel-username {
+    font-family: var(--font-display);
+    font-size: 1.35rem;
+    font-weight: 600;
+    line-height: 1.1;
+    color: var(--text-1);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.account-panel-menu {
+    display: flex;
+    flex-direction: column;
+    margin: -0.35rem -0.4rem -0.4rem;
+}
+
+.account-panel-compact .account-panel-menu a {
+    text-decoration: none;
 }

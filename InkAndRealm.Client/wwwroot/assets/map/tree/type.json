@@ -1,0 +1,16 @@
+{
+  "displayName": "Trees",
+  "kind": "object",
+  "tools": [
+    "point",
+    "brush",
+    "polygon"
+  ],
+  "legacyFeature": "Tree",
+  "styleOrder": [
+    "oak",
+    "pine",
+    "birch",
+    "palm"
+  ]
+}

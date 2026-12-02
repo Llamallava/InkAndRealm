@@ -1,0 +1,15 @@
+{
+  "displayName": "Buildings",
+  "kind": "object",
+  "tools": [
+    "point",
+    "brush",
+    "polygon"
+  ],
+  "legacyFeature": "House",
+  "styleOrder": [
+    "cottage",
+    "cabin",
+    "manor"
+  ]
+}

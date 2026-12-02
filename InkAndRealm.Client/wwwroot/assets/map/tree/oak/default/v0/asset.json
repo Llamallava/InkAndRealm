@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "kind": "object",
+  "status": "placeholder",
+  "displayName": "Oak",
+  "description": "Third-party stand-in until real art is approved.",
+  "size": {
+    "width": 12,
+    "depth": 12,
+    "height": 15
+  },
+  "image": {
+    "width": 152,
+    "height": 248,
+    "unitsPerMeter": 16.533,
+    "anchor": [
+      76,
+      248
+    ]
+  },
+  "lods": [
+    {
+      "file": "/assets/vendor/summer-set/tree_1.png",
+      "minScreenPx": 0
+    }
+  ],
+  "shadow": null,
+  "generator": null,
+  "source": {
+    "author": "unknown (2D RPG Summer Tileset pack)",
+    "license": "unknown: confirm before public release"
+  }
+}

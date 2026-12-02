@@ -6,22 +6,36 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
-<PageTitle>Explore – Ink & Realm</PageTitle>
+<PageTitle>Explore · Ink & Realm</PageTitle>
 
-<div class="container py-4">
-    <div class="d-flex align-items-center gap-3 mb-4">
-        <button class="btn btn-outline-secondary btn-sm" @onclick="GoHome">&#8592; Back</button>
-        <h2 class="mb-0">Explore</h2>
-        <button class="btn btn-outline-primary btn-sm ms-auto" @onclick="OpenCodeModal">Enter a map code</button>
-    </div>
+<div class="page">
+    <header class="page-head">
+        <div>
+            <div class="eyebrow">The gallery</div>
+            <h1 class="page-title">Explore realms</h1>
+            <p class="page-sub">Worlds charted by fellow cartographers. Open one to meet the people who live there.</p>
+        </div>
+        <div class="page-toolbar">
+            <button class="btn btn-outline-primary" @onclick="OpenCodeModal">
+                <Icon Name="hash" Size="16" /> Enter a share code
+            </button>
+        </div>
+    </header>
 
     @if (_showCodeModal)
     {
         <div class="code-modal-backdrop" @onclick="CloseCodeModal">
-            <div class="code-modal-box" @onclick:stopPropagation="true">
-                <h5 class="mb-3">Enter a map code</h5>
-                <input class="form-control mb-3"
-                       placeholder="Map code"
+            <div class="code-modal-box" @onclick:stopPropagation="true" role="dialog" aria-modal="true" aria-label="Enter a share code">
+                <div class="d-flex align-items-start justify-content-between gap-3 mb-1">
+                    <div>
+                        <div class="dialog-title">Open a shared map</div>
+                        <p class="dialog-lede mt-1 mb-3">Paste the code a map's author gave you.</p>
+                    </div>
+                    <button class="dialog-close" @onclick="CloseCodeModal" aria-label="Close"><Icon Name="x" Size="18" /></button>
+                </div>
+                <input class="form-control code-input mb-3"
+                       placeholder="XXXXXXXXXXXX"
+                       aria-label="Share code"
                        @bind="_codeInput"
                        @bind:event="oninput"
                        @onkeydown="OnCodeKeyDown"
@@ -32,76 +46,124 @@
                     <p class="text-danger small mb-2">@_codeError</p>
                 }
                 <div class="d-flex gap-2 justify-content-end">
-                    <button class="btn btn-outline-secondary btn-sm" @onclick="CloseCodeModal">Cancel</button>
-                    <button class="btn btn-primary btn-sm" @onclick="OpenByCode" disabled="@string.IsNullOrWhiteSpace(_codeInput)">Open</button>
+                    <button class="btn btn-secondary" @onclick="CloseCodeModal">Cancel</button>
+                    <button class="btn btn-primary" @onclick="OpenByCode" disabled="@string.IsNullOrWhiteSpace(_codeInput)">
+                        Open map <Icon Name="arrow-right" Size="16" />
+                    </button>
                 </div>
             </div>
         </div>
     }
 
-    <div class="explore-tab-bar mb-4">
-        <button class="explore-tab-btn @(_activeTab == ExploreTab.All ? "explore-tab-btn--active" : "")"
-                @onclick="() => _activeTab = ExploreTab.All">
-            All Maps
-        </button>
-        <button class="explore-tab-btn @(_activeTab == ExploreTab.Liked ? "explore-tab-btn--active" : "")"
-                @onclick="() => _activeTab = ExploreTab.Liked">
-            Liked
-        </button>
+    <div class="page-subbar explore-controls">
+        <div class="segmented explore-tab-bar" role="tablist" aria-label="Gallery filter">
+            <button class="segmented-btn explore-tab-btn @(_activeTab == ExploreTab.All ? "is-active explore-tab-btn--active" : "")"
+                    role="tab" aria-selected="@(_activeTab == ExploreTab.All)"
+                    @onclick="() => _activeTab = ExploreTab.All">
+                <Icon Name="globe" Size="15" /> All realms
+                @if (!_isLoading) { <span class="segmented-count">@_maps.Count</span> }
+            </button>
+            <button class="segmented-btn explore-tab-btn @(_activeTab == ExploreTab.Liked ? "is-active explore-tab-btn--active" : "")"
+                    role="tab" aria-selected="@(_activeTab == ExploreTab.Liked)"
+                    @onclick="() => _activeTab = ExploreTab.Liked">
+                <Icon Name="heart" Size="15" /> Liked
+                @if (!_isLoading) { <span class="segmented-count">@LikedMaps.Count</span> }
+            </button>
+        </div>
+
+        @if (!_isLoading && _maps.Count > 0)
+        {
+            <div class="page-toolbar">
+                <div class="search-field">
+                    <Icon Name="search" Size="16" />
+                    <input class="form-control" type="search" placeholder="Search by name or author"
+                           aria-label="Search realms"
+                           @bind="_search" @bind:event="oninput" />
+                </div>
+                <select class="form-select" aria-label="Sort realms" @bind="_sort">
+                    <option value="popular">Most liked</option>
+                    <option value="views">Most viewed</option>
+                    <option value="newest">Newest</option>
+                    <option value="name">Name A–Z</option>
+                </select>
+            </div>
+        }
     </div>
 
     @* All Maps tab — always in DOM so canvas content is preserved on tab switch *@
     <div style="@(_activeTab != ExploreTab.All ? "display:none" : "")">
         @if (_isLoading)
         {
-            <p class="text-muted">Loading maps…</p>
+            <div class="realm-grid" aria-busy="true">
+                @for (var i = 0; i < 8; i++)
+                {
+                    <div class="realm-card" style="--i:@i">
+                        <div class="realm-card-media"><div class="skeleton"></div></div>
+                        <div class="realm-card-body">
+                            <div class="realm-card-text">
+                                <div class="skeleton-line" style="width:65%"></div>
+                                <div class="skeleton-line skeleton-line--sm" style="width:35%"></div>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
         }
         else if (_maps.Count == 0)
         {
-            <p class="text-muted">No maps have been published yet.</p>
+            <div class="empty-state">
+                <Icon Name="compass" Size="64" Stroke="1" Class="empty-state-art" />
+                <h2 class="empty-state-title">The gallery awaits its first realm</h2>
+                <p class="empty-state-text">No maps have been published yet. Publish one of yours from the editor's Share menu and it will appear here.</p>
+            </div>
         }
         else
         {
-            @if (_isRenderingThumbnails)
-            {
-                <div class="d-flex justify-content-center py-5">
-                    <div class="spinner-border text-secondary" role="status">
-                        <span class="visually-hidden">Loading previews…</span>
-                    </div>
-                </div>
-            }
-            <div style="@(_isRenderingThumbnails ? "display:none" : "")">
-                <div class="row row-cols-1 row-cols-md-3 row-cols-xl-4 g-3">
-                    @foreach (var map in _maps)
-                    {
-                        var liked = _likedMapIds.Contains(map.Id);
-                        var liveLikes = _liveLikeCounts.TryGetValue(map.Id, out var ll) ? ll : map.LikeCount;
-                        <div class="col" @key="map.Id">
-                            <div class="card explore-card">
-                                <div class="explore-card-title-row">
-                                    <span class="explore-card-name">@map.Name</span>
-                                </div>
-                                <div class="explore-card-clickable" @onclick="() => ViewMap(map.Id)" title="View @map.Name">
-                                    <canvas id="explore-thumb-@map.Id" class="explore-thumb-canvas" width="500" height="300"></canvas>
-                                </div>
-                                <div class="explore-card-footer">
-                                    <span class="explore-author-label">by</span>
-                                    <span class="explore-author-name">@map.AuthorName</span>
-                                    <div class="explore-engagement">
-                                        <span class="explore-stat" title="Views">&#128065; @map.ViewCount</span>
-                                        <button class="explore-like-btn @(liked ? "explore-like-btn--liked" : "")"
-                                                title="@(liked ? "Liked" : "Like")"
-                                                @onclick="() => ToggleLikeAsync(map.Id)"
-                                                @onclick:stopPropagation="true">
-                                            @(liked ? "❤️" : "🤍") @liveLikes
-                                        </button>
-                                    </div>
+            var visibleAll = _maps.Count(IsVisible);
+            <div class="realm-grid" aria-busy="@(_isRenderingThumbnails ? "true" : "false")">
+                @{ var index = 0; }
+                @foreach (var map in Sorted(_maps))
+                {
+                    var liked = _likedMapIds.Contains(map.Id);
+                    var liveLikes = _liveLikeCounts.TryGetValue(map.Id, out var ll) ? ll : map.LikeCount;
+                    var ready = _thumbReady.Contains($"explore-thumb-{map.Id}");
+                    <div class="realm-card explore-card @(IsVisible(map) ? "" : "is-hidden")" @key="map.Id" style="--i:@(index++)">
+                        <button class="realm-card-media explore-card-clickable @(ready ? "is-ready" : "")" @onclick="() => ViewMap(map.Id)" title="View @map.Name" aria-label="View @map.Name">
+                            <div class="skeleton"></div>
+                            <div class="skeleton-compass"><Icon Name="compass" Size="34" Stroke="1.2" /></div>
+                            <canvas id="explore-thumb-@map.Id" class="explore-thumb-canvas" width="500" height="300"></canvas>
+                            <span class="realm-card-open">View <Icon Name="arrow-right" Size="15" /></span>
+                        </button>
+                        <div class="realm-card-body">
+                            <div class="realm-card-text">
+                                <span class="realm-card-title explore-card-name" title="@map.Name">@map.Name</span>
+                                <div class="realm-card-meta">
+                                    <span>by <strong class="explore-author-name">@map.AuthorName</strong></span>
+                                    <span title="@map.PublishedUtc.ToLocalTime().ToString("MMMM d, yyyy")">@FormatRelative(map.PublishedUtc)</span>
                                 </div>
                             </div>
                         </div>
-                    }
-                </div>
+                        <div class="realm-card-footer explore-card-footer">
+                            <span class="stat explore-stat" title="Views"><Icon Name="eye" Size="15" /> @map.ViewCount</span>
+                            <button class="like-btn explore-like-btn ms-auto @(liked ? "is-liked explore-like-btn--liked" : "")"
+                                    title="@(liked ? "You liked this realm" : "Like this realm")"
+                                    aria-pressed="@liked"
+                                    @onclick="() => ToggleLikeAsync(map.Id)"
+                                    @onclick:stopPropagation="true">
+                                <Icon Name="heart" Size="15" /> @liveLikes
+                            </button>
+                        </div>
+                    </div>
+                }
             </div>
+            @if (visibleAll == 0)
+            {
+                <div class="empty-state empty-state--compact mt-3">
+                    <h2 class="empty-state-title">No realms match “@_search.Trim()”</h2>
+                    <p class="empty-state-text">Try a different name or author.</p>
+                    <button class="btn btn-outline-primary" @onclick='() => _search = string.Empty'>Clear search</button>
+                </div>
+            }
         }
     </div>
 
@@ -109,34 +171,45 @@
     <div style="@(_activeTab != ExploreTab.Liked ? "display:none" : "")">
         @if (LikedMaps.Count == 0 && _likedThumbnailsRendered)
         {
-            <p class="text-muted">You haven't liked any maps yet.</p>
+            <div class="empty-state">
+                <Icon Name="heart" Size="56" Stroke="1.1" Class="empty-state-art" />
+                <h2 class="empty-state-title">Nothing liked yet</h2>
+                <p class="empty-state-text">Tap the heart on any realm and it will be kept here for you to return to.</p>
+                <button class="btn btn-outline-primary" @onclick="() => _activeTab = ExploreTab.All">Browse all realms</button>
+            </div>
         }
         else if (LikedMaps.Count > 0)
         {
-            <div class="row row-cols-1 row-cols-md-3 row-cols-xl-4 g-3">
-                @foreach (var map in LikedMaps)
+            <div class="realm-grid">
+                @{ var likedIndex = 0; }
+                @foreach (var map in Sorted(LikedMaps))
                 {
                     var liveLikes = _liveLikeCounts.TryGetValue(map.Id, out var ll) ? ll : map.LikeCount;
-                    <div class="col" @key="map.Id">
-                        <div class="card explore-card">
-                            <div class="explore-card-title-row">
-                                <span class="explore-card-name">@map.Name</span>
-                            </div>
-                            <div class="explore-card-clickable" @onclick="() => ViewMap(map.Id)" title="View @map.Name">
-                                <canvas id="liked-thumb-@map.Id" class="explore-thumb-canvas" width="500" height="300"></canvas>
-                            </div>
-                            <div class="explore-card-footer">
-                                <span class="explore-author-label">by</span>
-                                <span class="explore-author-name">@map.AuthorName</span>
-                                <div class="explore-engagement">
-                                    <span class="explore-stat" title="Views">&#128065; @map.ViewCount</span>
-                                    <button class="explore-like-btn explore-like-btn--liked"
-                                            title="Liked"
-                                            @onclick:stopPropagation="true">
-                                        ❤️ @liveLikes
-                                    </button>
+                    var ready = _thumbReady.Contains($"liked-thumb-{map.Id}");
+                    <div class="realm-card explore-card @(IsVisible(map) ? "" : "is-hidden")" @key="map.Id" style="--i:@(likedIndex++)">
+                        <button class="realm-card-media explore-card-clickable @(ready ? "is-ready" : "")" @onclick="() => ViewMap(map.Id)" title="View @map.Name" aria-label="View @map.Name">
+                            <div class="skeleton"></div>
+                            <div class="skeleton-compass"><Icon Name="compass" Size="34" Stroke="1.2" /></div>
+                            <canvas id="liked-thumb-@map.Id" class="explore-thumb-canvas" width="500" height="300"></canvas>
+                            <span class="realm-card-open">View <Icon Name="arrow-right" Size="15" /></span>
+                        </button>
+                        <div class="realm-card-body">
+                            <div class="realm-card-text">
+                                <span class="realm-card-title explore-card-name" title="@map.Name">@map.Name</span>
+                                <div class="realm-card-meta">
+                                    <span>by <strong class="explore-author-name">@map.AuthorName</strong></span>
+                                    <span>@FormatRelative(map.PublishedUtc)</span>
                                 </div>
                             </div>
+                        </div>
+                        <div class="realm-card-footer explore-card-footer">
+                            <span class="stat explore-stat" title="Views"><Icon Name="eye" Size="15" /> @map.ViewCount</span>
+                            <button class="like-btn explore-like-btn is-liked explore-like-btn--liked ms-auto"
+                                    title="You liked this realm"
+                                    aria-pressed="true"
+                                    @onclick:stopPropagation="true">
+                                <Icon Name="heart" Size="15" /> @liveLikes
+                            </button>
                         </div>
                     </div>
                 }
@@ -147,9 +220,11 @@
 
 @code {
     private const float ThumbnailWidth = 500f;
-    private const float MapWidth = 2000f;
-    private const float MapHeight = 1200f;
+    private const float ThumbnailHeight = 300f;
+    private const float MapWidth = MapScale.DefaultMapWidthMeters;
+    private const float MapHeight = MapScale.DefaultMapHeightMeters;
     private const string LikedMapsKey = "ink_liked_maps";
+    private const int ThumbnailConcurrency = 6;
 
     private enum ExploreTab { All, Liked }
     private ExploreTab _activeTab = ExploreTab.All;
@@ -165,6 +240,40 @@
     private HashSet<int> _likedMapIds = new();
     private Dictionary<int, int> _liveLikeCounts = new();
     private Dictionary<int, MapDto> _fetchedMapDtos = new();
+    private readonly HashSet<string> _thumbReady = new();
+
+    private string _search = string.Empty;
+    private string _sort = "popular";
+
+    // Filtering hides cards (rather than removing them) so their drawn canvases survive.
+    private bool IsVisible(PublishedMapSummaryDto map)
+    {
+        if (string.IsNullOrWhiteSpace(_search)) return true;
+        var q = _search.Trim();
+        return map.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+            || map.AuthorName.Contains(q, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Sorts use the counts loaded with the page (not live like counts) so a card never
+    // jumps out from under the cursor right after you like it.
+    private IEnumerable<PublishedMapSummaryDto> Sorted(IEnumerable<PublishedMapSummaryDto> maps) => _sort switch
+    {
+        "views" => maps.OrderByDescending(m => m.ViewCount).ThenByDescending(m => m.PublishedUtc),
+        "newest" => maps.OrderByDescending(m => m.PublishedUtc),
+        "name" => maps.OrderBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase),
+        _ => maps.OrderByDescending(m => m.LikeCount).ThenByDescending(m => m.ViewCount)
+    };
+
+    private static string FormatRelative(DateTime utc)
+    {
+        var span = DateTime.UtcNow - DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+        if (span.TotalMinutes < 1) return "just now";
+        if (span.TotalHours < 1) return $"{(int)span.TotalMinutes}m ago";
+        if (span.TotalDays < 1) return $"{(int)span.TotalHours}h ago";
+        if (span.TotalDays < 7) return $"{(int)span.TotalDays}d ago";
+        if (span.TotalDays < 365) return utc.ToLocalTime().ToString("MMM d");
+        return utc.ToLocalTime().ToString("MMM yyyy");
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -267,8 +376,10 @@
 
     private async Task RenderThumbnailsAsync()
     {
+        using var gate = new SemaphoreSlim(ThumbnailConcurrency);
         var tasks = _maps.Select(async map =>
         {
+            await gate.WaitAsync();
             try
             {
                 var dto = await Http.GetFromJsonAsync<MapDto>($"api/map/published/{map.Id}");
@@ -277,9 +388,15 @@
                     _fetchedMapDtos[map.Id] = dto;
                     var renderState = BuildThumbnailRenderState(dto);
                     await JS.InvokeVoidAsync("inkAndRealmDemo.drawMap", $"explore-thumb-{map.Id}", renderState);
+                    _thumbReady.Add($"explore-thumb-{map.Id}");
+                    StateHasChanged();
                 }
             }
             catch { /* thumbnail failure is non-critical */ }
+            finally
+            {
+                gate.Release();
+            }
         }).ToList();
 
         await Task.WhenAll(tasks);
@@ -301,25 +418,26 @@
                 {
                     var renderState = BuildThumbnailRenderState(dto);
                     await JS.InvokeVoidAsync("inkAndRealmDemo.drawMap", $"liked-thumb-{map.Id}", renderState);
+                    _thumbReady.Add($"liked-thumb-{map.Id}");
                 }
             }
             catch { /* thumbnail failure is non-critical */ }
         }).ToList();
 
         await Task.WhenAll(tasks);
+        StateHasChanged();
     }
 
     private static MapRenderStateDto BuildThumbnailRenderState(MapDto map)
     {
-        var zoom = ThumbnailWidth / MapWidth;
+        // Fit the whole map into the thumbnail (maps can be resized) and centre it.
+        var mapWidth = map.Width > 0 ? map.Width : MapWidth;
+        var mapHeight = map.Height > 0 ? map.Height : MapHeight;
+        var zoom = Math.Min(ThumbnailWidth / mapWidth, ThumbnailHeight / mapHeight);
+        var viewX = -((ThumbnailWidth / zoom) - mapWidth) / 2f;
+        var viewY = -((ThumbnailHeight / zoom) - mapHeight) / 2f;
 
-        var pointFeatures = new List<MapPointFeatureDto>();
-        foreach (var tree in map.Trees)
-            pointFeatures.Add(new MapPointFeatureDto { FeatureType = "Tree", X = tree.X, Y = tree.Y, StyleKey = tree.TreeType, Size = tree.Size });
-        foreach (var house in map.Houses)
-            pointFeatures.Add(new MapPointFeatureDto { FeatureType = "House", X = house.X, Y = house.Y, StyleKey = house.HouseType, Size = house.Size });
-        foreach (var character in map.Characters)
-            pointFeatures.Add(new MapPointFeatureDto { FeatureType = "Character", X = character.X, Y = character.Y, Size = 1f });
+        var pointFeatures = MapRenderFeatures.FromMap(map);
 
         var titleFeatures = map.Titles.Select(t => new MapTitleFeatureDto
         {
@@ -342,11 +460,11 @@
             MapStyle = map.MapStyle,
             ViewState = new MapViewStateDto
             {
-                ViewX = 0,
-                ViewY = 0,
+                ViewX = viewX,
+                ViewY = viewY,
                 Zoom = zoom,
-                MapWidth = MapWidth,
-                MapHeight = MapHeight
+                MapWidth = mapWidth,
+                MapHeight = mapHeight
             }
         };
     }

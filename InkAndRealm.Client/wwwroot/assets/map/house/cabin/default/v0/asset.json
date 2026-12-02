@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "kind": "object",
+  "status": "placeholder",
+  "displayName": "Cabin",
+  "description": "Third-party stand-in until real art is approved.",
+  "size": {
+    "width": 9,
+    "depth": 7,
+    "height": 6
+  },
+  "image": {
+    "width": 534,
+    "height": 561,
+    "unitsPerMeter": 62.333,
+    "anchor": [
+      267,
+      561
+    ]
+  },
+  "lods": [
+    {
+      "file": "/assets/vendor/summer-set/building_3.png",
+      "minScreenPx": 0
+    }
+  ],
+  "shadow": null,
+  "generator": null,
+  "source": {
+    "author": "unknown (2D RPG Summer Tileset pack)",
+    "license": "unknown: confirm before public release"
+  }
+}

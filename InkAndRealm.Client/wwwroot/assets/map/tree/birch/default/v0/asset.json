@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "kind": "object",
+  "status": "placeholder",
+  "displayName": "Birch",
+  "description": "Third-party stand-in until real art is approved.",
+  "size": {
+    "width": 7,
+    "depth": 7,
+    "height": 14
+  },
+  "image": {
+    "width": 148,
+    "height": 248,
+    "unitsPerMeter": 17.714,
+    "anchor": [
+      74,
+      248
+    ]
+  },
+  "lods": [
+    {
+      "file": "/assets/vendor/summer-set/tree_7.png",
+      "minScreenPx": 0
+    }
+  ],
+  "shadow": null,
+  "generator": null,
+  "source": {
+    "author": "unknown (2D RPG Summer Tileset pack)",
+    "license": "unknown: confirm before public release"
+  }
+}

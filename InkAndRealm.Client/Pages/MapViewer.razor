@@ -8,43 +8,61 @@
 @inject HttpClient Http
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
+@inject AssetCatalog AssetCatalog
+@implements IDisposable
 
-<PageTitle>Ink & Realm Map Viewer</PageTitle>
+<PageTitle>@(_map is null ? "Map viewer" : _map.Name) · Ink & Realm</PageTitle>
 
 <SectionContent SectionName="top-bar-left">
     <div class="map-ribbon">
-        <div class="map-ribbon-top-row">
-            <button class="map-ribbon-back" @onclick="GoHome" aria-label="Back" title="Back">
-                &#8592;
-            </button>
-            <div class="map-ribbon-tabs">
-                <button class="map-ribbon-tab @(_isRelationshipTreeOpen ? "map-ribbon-tab--active" : "")"
-                        @onclick="OpenRelationshipTree"
-                        disabled="@(_map is null || _isLoading)">Character Tree</button>
-                <div class="map-ribbon-tab-wrapper">
-                    <button class="map-ribbon-tab @(_isExportMenuOpen ? "map-ribbon-tab--active" : "")"
-                            @onclick="ToggleExportMenu"
-                            disabled="@(_map is null || _isLoading)">Export</button>
-                    @if (_isExportMenuOpen)
-                    {
-                        <div class="map-export-dropdown">
-                            <div class="map-export-dropdown-header">
-                                <span class="map-export-dropdown-title">Export Map</span>
-                                <button class="map-export-dropdown-close" @onclick="ToggleExportMenu">&times;</button>
-                            </div>
-                            <div class="map-export-dropdown-body">
-                                <label class="map-export-label">Suggested name</label>
-                                <div class="map-export-filename-row">
-                                    <input class="map-export-input" type="text" @bind="_exportFileName" @bind:event="oninput" placeholder="my-map" />
-                                    <span class="map-export-ext">.png</span>
-                                </div>
-                                <button class="map-export-btn" @onclick="PerformExportAsync">Export PNG</button>
-                            </div>
-                        </div>
-                    }
-                </div>
-            </div>
+        <button class="map-ribbon-back" @onclick="GoHome" aria-label="Back" title="Back to Explore">
+            <Icon Name="arrow-left" Size="18" />
+        </button>
+        <div class="editor-title">
+            <span class="editor-title-name" title="@_map?.Name">@(_map is null ? (_isLoading ? "Opening map…" : "Map viewer") : _map.Name)</span>
+            @if (_map is not null)
+            {
+                <span class="chip map-ribbon-readonly" title="You're viewing someone's map; it can't be edited here."><Icon Name="eye" Size="13" /> View only</span>
+            }
         </div>
+        <nav class="map-ribbon-tabs" aria-label="Map menus">
+            <button class="map-ribbon-tab @(_isRelationshipTreeOpen ? "map-ribbon-tab--active" : "")"
+                    @onclick="OpenRelationshipTree"
+                    disabled="@(_map is null || _isLoading)"
+                    title="Character tree: who knows whom">
+                <Icon Name="users" Size="17" /> <span class="map-ribbon-tab-label">Characters</span>
+                @if (_map is not null && _map.Characters.Count > 0)
+                {
+                    <span class="segmented-count">@_map.Characters.Count</span>
+                }
+            </button>
+            <div class="map-ribbon-tab-wrapper">
+                <button class="map-ribbon-tab @(_isExportMenuOpen ? "map-ribbon-tab--active" : "")"
+                        @onclick="ToggleExportMenu"
+                        disabled="@(_map is null || _isLoading)"
+                        title="Export as an image">
+                    <Icon Name="download" Size="17" /> <span class="map-ribbon-tab-label">Export</span>
+                </button>
+                @if (_isExportMenuOpen)
+                {
+                    <div class="map-export-dropdown">
+                        <div class="map-export-dropdown-header">
+                            <span class="map-export-dropdown-title">Export map</span>
+                            <button class="map-export-dropdown-close" @onclick="ToggleExportMenu" aria-label="Close"><Icon Name="x" Size="16" /></button>
+                        </div>
+                        <div class="map-export-dropdown-body">
+                            <label class="map-export-label" for="viewer-export-name">File name</label>
+                            <div class="map-export-filename-row">
+                                <input id="viewer-export-name" class="map-export-input" type="text" @bind="_exportFileName" @bind:event="oninput" placeholder="my-map" />
+                                <span class="map-export-ext">.png</span>
+                            </div>
+                            <span class="map-export-note">The whole map · 4,096 px on its longest side</span>
+                            <button class="map-export-btn" @onclick="PerformExportAsync"><Icon Name="image" Size="16" /> Export PNG</button>
+                        </div>
+                    </div>
+                }
+            </div>
+        </nav>
     </div>
 </SectionContent>
 
@@ -53,9 +71,9 @@
         <section class="map-editor-main">
             <div class="map-editor-canvas-card">
                 <div class="map-editor-canvas-shell">
+                    @* Backing-store size is managed by inkAndRealmDemo.syncCanvasSize (tracks CSS size × DPR). *@
                     <canvas id="@CanvasId"
-                            width="1000"
-                            height="600"
+                            data-highlight-characters="1"
                             class="map-editor-canvas @(_isPanning ? "map-viewer-grabbing" : "map-viewer-grab") @(_map?.MapStyle == "Parchment" ? "map-canvas--parchment" : "")"
                             style="touch-action:none;"
                             @onmousedown="HandleMouseDown"
@@ -67,63 +85,114 @@
                     </canvas>
                 </div>
 
+                @if (_isLoading)
+                {
+                    <div class="viewer-state">
+                        <div class="viewer-loading"><Icon Name="compass" Size="40" Stroke="1.3" /> Unrolling the map</div>
+                    </div>
+                }
+                else if (_map is null)
+                {
+                    <div class="viewer-state">
+                        <div class="empty-state">
+                            <Icon Name="map" Size="56" Stroke="1.1" Class="empty-state-art" />
+                            <h2 class="empty-state-title">This realm couldn't be found</h2>
+                            <p class="empty-state-text">
+                                @(string.IsNullOrWhiteSpace(ShareCode)
+                                    ? "It may have been unpublished or deleted by its author."
+                                    : "The share code may be mistyped, expired, or closed by the map's author.")
+                            </p>
+                            <button class="btn btn-primary" @onclick='() => Navigation.NavigateTo("/explore")'><Icon Name="compass" Size="16" /> Explore other realms</button>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    @if (!_hasOpenedCharacter && _map.Characters.Count > 0 && _selectedCharacter is null)
+                    {
+                        <div class="stage-hint stage-hint--sticky float-surface" role="note">
+                            <Icon Name="scroll" Size="15" />
+                            <span class="stage-hint-text">Click any character to read their story · drag to explore · scroll to zoom</span>
+                        </div>
+                    }
+                    <div class="zoom-controls float-surface" role="group" aria-label="Zoom">
+                        <button class="zoom-btn" @onclick="() => ZoomByAsync(1f / 1.2f)" title="Zoom out" aria-label="Zoom out"><Icon Name="minus" Size="16" /></button>
+                        <button class="zoom-value" @onclick="FitViewAsync" title="Width of the map in view. Click to see the whole map.">@MapScale.FormatDistance(CanvasWidth / Math.Max(1e-7f, _zoom))</button>
+                        <button class="zoom-btn" @onclick="() => ZoomByAsync(1.2f)" title="Zoom in" aria-label="Zoom in"><Icon Name="plus" Size="16" /></button>
+                        <span class="zoom-sep"></span>
+                        <button class="zoom-btn" @onclick="FitViewAsync" title="Fit map to screen" aria-label="Fit map to screen"><Icon Name="fit" Size="16" /></button>
+                    </div>
+                }
+
                 @if (_selectedCharacter is not null)
                 {
-                    <div class="point-feature-editor-panel">
+                    <div class="point-feature-editor-panel" role="dialog" aria-label="@GetCharacterLabel(_selectedCharacter)">
                         <div class="point-feature-editor-header">
-                            <div class="fw-semibold">@GetCharacterLabel(_selectedCharacter)</div>
-                            <button class="btn btn-primary btn-sm" @onclick="() => _selectedCharacter = null">
-                                Close
-                            </button>
+                            <div class="inspector-identity">
+                                <span class="inspector-portrait">
+                                    <span class="sprite-frame sprite-frame--lg"><img src="@GetCharacterSpriteUrl(_selectedCharacter.CharacterType)" alt="" /></span>
+                                </span>
+                                <div style="min-width:0">
+                                    <div class="inspector-kicker">@(AssetCatalog.GetStyleDisplayName("character", _selectedCharacter.CharacterType) ?? _selectedCharacter.CharacterType ?? "Character")</div>
+                                    <div class="inspector-name fw-semibold">@GetCharacterLabel(_selectedCharacter)</div>
+                                </div>
+                            </div>
+                            <button class="dialog-close" @onclick="() => _selectedCharacter = null" aria-label="Close"><Icon Name="x" Size="18" /></button>
                         </div>
-                        <div class="point-feature-editor-tab-bar">
+                        <div class="point-feature-editor-tab-bar" role="tablist">
                             <button class="point-feature-editor-tab @(_viewerActiveTab == ViewerCharacterTab.Character ? "point-feature-editor-tab--active" : "")"
+                                    role="tab" aria-selected="@(_viewerActiveTab == ViewerCharacterTab.Character)"
                                     @onclick="() => _viewerActiveTab = ViewerCharacterTab.Character">
-                                Character
+                                <Icon Name="scroll" Size="15" /> Story
                             </button>
                             <button class="point-feature-editor-tab @(_viewerActiveTab == ViewerCharacterTab.Relationships ? "point-feature-editor-tab--active" : "")"
+                                    role="tab" aria-selected="@(_viewerActiveTab == ViewerCharacterTab.Relationships)"
                                     @onclick="() => _viewerActiveTab = ViewerCharacterTab.Relationships">
-                                Relationships
+                                <Icon Name="users" Size="15" /> Relationships
+                                @if (_selectedCharacter.Relationships is { Count: > 0 })
+                                {
+                                    <span class="segmented-count">@_selectedCharacter.Relationships.Count</span>
+                                }
                             </button>
                         </div>
                         <div class="point-feature-editor-body">
                             @if (_viewerActiveTab == ViewerCharacterTab.Character)
                             {
-                                <div class="point-feature-editor-section">
-                                    <label class="form-label">Name</label>
-                                    <input class="form-control" value="@GetCharacterLabel(_selectedCharacter)" readonly />
-                                </div>
-                                <div class="point-feature-editor-section">
-                                    <label class="form-label">Type</label>
-                                    <input class="form-control" value="@_selectedCharacter.CharacterType" readonly />
-                                </div>
-                                @if (!string.IsNullOrWhiteSpace(_selectedCharacter.Background))
-                                {
-                                    <div class="point-feature-editor-section">
-                                        <label class="form-label">Background</label>
-                                        <textarea class="form-control" rows="3" readonly>@_selectedCharacter.Background</textarea>
-                                    </div>
-                                }
-                                @if (!string.IsNullOrWhiteSpace(_selectedCharacter.Occupation))
-                                {
-                                    <div class="point-feature-editor-section">
-                                        <label class="form-label">Occupation</label>
-                                        <textarea class="form-control" rows="2" readonly>@_selectedCharacter.Occupation</textarea>
-                                    </div>
-                                }
-                                @if (!string.IsNullOrWhiteSpace(_selectedCharacter.Personality))
-                                {
-                                    <div class="point-feature-editor-section">
-                                        <label class="form-label">Personality</label>
-                                        <textarea class="form-control" rows="2" readonly>@_selectedCharacter.Personality</textarea>
-                                    </div>
-                                }
+                                @* Read as prose, not as a form: viewers read stories, they don't edit them. *@
+                                <article class="story">
+                                    @if (!string.IsNullOrWhiteSpace(_selectedCharacter.Occupation))
+                                    {
+                                        <p class="story-occupation">@_selectedCharacter.Occupation</p>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(_selectedCharacter.Background))
+                                    {
+                                        <h3 class="story-heading">Background</h3>
+                                        <p class="story-text">@_selectedCharacter.Background</p>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(_selectedCharacter.Personality))
+                                    {
+                                        <h3 class="story-heading">Personality</h3>
+                                        <p class="story-text">@_selectedCharacter.Personality</p>
+                                    }
+                                    @if (string.IsNullOrWhiteSpace(_selectedCharacter.Occupation)
+                                         && string.IsNullOrWhiteSpace(_selectedCharacter.Background)
+                                         && string.IsNullOrWhiteSpace(_selectedCharacter.Personality))
+                                    {
+                                        <div class="empty-hint">
+                                            <Icon Name="feather" Size="24" Stroke="1.4" />
+                                            Their story hasn't been written yet.
+                                        </div>
+                                    }
+                                </article>
                             }
                             else
                             {
                                 @if (_selectedCharacter.Relationships is not { Count: > 0 })
                                 {
-                                    <div class="small text-muted">No relationships yet.</div>
+                                    <div class="empty-hint">
+                                        <Icon Name="users" Size="24" Stroke="1.4" />
+                                        No known relationships.
+                                    </div>
                                 }
                                 else
                                 {
@@ -162,19 +231,24 @@
 @if (_isRelationshipTreeOpen)
 {
     <div class="relationship-tree-overlay">
-        <div class="relationship-tree-card">
+        <div class="relationship-tree-card" role="dialog" aria-modal="true" aria-label="Character tree">
             <div class="relationship-tree-header">
-                <div class="fw-semibold">Character Tree</div>
+                <div>
+                    <div class="tree-title">Character tree</div>
+                    <span class="tree-subtitle">Drag to pan · scroll to zoom · click someone to read their story</span>
+                </div>
                 <div class="relationship-tree-header-actions">
-                    <button class="btn btn-outline-secondary btn-sm" @onclick="CloseRelationshipTree">
-                        Close
-                    </button>
+                    <button class="dialog-close" @onclick="CloseRelationshipTree" aria-label="Close"><Icon Name="x" Size="18" /></button>
                 </div>
             </div>
             <div class="relationship-tree-body">
                 @if (_relationshipTreeNodes.Count == 0)
                 {
-                    <div class="text-muted">No characters found for this map.</div>
+                    <div class="empty-state empty-state--compact" style="margin:1.5rem">
+                        <Icon Name="users" Size="48" Stroke="1.2" Class="empty-state-art" />
+                        <h2 class="empty-state-title">No characters in this realm</h2>
+                        <p class="empty-state-text">The author hasn't placed any characters yet.</p>
+                    </div>
                 }
                 else
                 {
@@ -255,23 +329,30 @@
 
                             @foreach (var node in _relationshipTreeNodes)
                             {
+                                var nodeRadius = GetRelationshipTreeNodeRadius(node);
+                                var nodeLabel = GetRelationshipTreeNodeShortLabel(node);
                                 <g class="@GetRelationshipTreeNodeClass(node)"
                                    @onclick="() => SelectRelationshipTreeNode(node)">
                                     <circle cx="@node.X"
                                             cy="@node.Y"
-                                            r="@GetRelationshipTreeNodeRadius(node)">
+                                            r="@nodeRadius">
                                         <title>@GetRelationshipTreeNodeTooltip(node)</title>
                                     </circle>
+                                    <text x="@node.X" y="@node.Y" class="relationship-tree-node-initial" font-size="@(nodeRadius * 0.95f)">@(string.IsNullOrWhiteSpace(nodeLabel) ? "?" : nodeLabel.Trim()[0].ToString().ToUpperInvariant())</text>
                                     <foreignObject x="@(node.X - 65f)"
-                                                   y="@(node.Y + GetRelationshipTreeNodeRadius(node) + 4f)"
+                                                   y="@(node.Y + nodeRadius + 4f)"
                                                    width="130"
                                                    height="28">
                                         <div xmlns="http://www.w3.org/1999/xhtml"
-                                             class="relationship-tree-node-label">@GetRelationshipTreeNodeShortLabel(node)</div>
+                                             class="relationship-tree-node-label">@nodeLabel</div>
                                     </foreignObject>
                                 </g>
                             }
                         </svg>
+                        <div class="tree-legend float-surface">
+                            <span class="tree-legend-item"><span class="tree-legend-dot"></span> Character</span>
+                            <span class="tree-legend-item"><span class="tree-legend-dot tree-legend-dot--feature"></span> Place or feature</span>
+                        </div>
                     </div>
                 }
             </div>
@@ -283,12 +364,18 @@
     private enum ViewerCharacterTab { Character, Relationships }
 
     private const string CanvasId = "map-viewer-canvas";
-    private const float CanvasWidth = 1000f;
-    private const float CanvasHeight = 600f;
-    private const float MapWidth = 2000f;
-    private const float MapHeight = 1200f;
-    private const float MinZoom = 0.5f;
-    private const float MaxZoom = 3f;
+    // The canvas backing store tracks its on-screen size (see syncCanvasSize in mapDemo.js), so
+    // canvas pixels == CSS pixels. Map size comes from the map itself (maps can be resized).
+    private const float DefaultCanvasWidth = 1000f;
+    private const float DefaultCanvasHeight = 600f;
+    private float CanvasWidth => _canvasClientWidth;
+    private float CanvasHeight => _canvasClientHeight;
+    // Meters and pixels-per-meter, as in the editor (see InkAndRealm.Shared/MapScale.cs).
+    private float MapWidth => _map is { Width: > 0 } ? _map.Width : MapScale.DefaultMapWidthMeters;
+    private float MapHeight => _map is { Height: > 0 } ? _map.Height : MapScale.DefaultMapHeightMeters;
+    private float FitZoom => Math.Min(CanvasWidth / MapWidth, CanvasHeight / MapHeight);
+    private float MinZoom => MathF.Min(FitZoom * 0.9f, MaxZoom);
+    private const float MaxZoom = MapScale.MaxZoomPixelsPerMeter;
     private const float PanDragThreshold = 6f;
     private const float RelationshipTreeCanvasWidth = 1400f;
     private const float RelationshipTreeCanvasHeight = 900f;
@@ -312,8 +399,11 @@
     private float _zoom = 1f;
     private float _viewX;
     private float _viewY;
-    private float _canvasClientWidth = CanvasWidth;
-    private float _canvasClientHeight = CanvasHeight;
+    private float _canvasClientWidth = DefaultCanvasWidth;
+    private float _canvasClientHeight = DefaultCanvasHeight;
+    private bool _needsFit = true;
+    private bool _hasOpenedCharacter;
+    private DotNetObjectReference<MapViewer>? _selfRef;
 
     // Pan / click candidate state
     private bool _isPanning;
@@ -350,6 +440,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        await AssetCatalog.EnsureLoadedAsync();
         if (PublishedMapId > 0)
         {
             _isLoading = true;
@@ -403,13 +494,104 @@
         if (firstRender)
         {
             await UpdateCanvasClientSizeAsync();
+            _selfRef ??= DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("inkAndRealmDemo.observeCanvasResize", CanvasId, _selfRef);
+            await FitIfNeededAsync();
             await DrawAsync();
         }
         else if (_mapJustLoaded)
         {
             _mapJustLoaded = false;
             await UpdateCanvasClientSizeAsync();
+            await FitIfNeededAsync();
             await DrawAsync();
+        }
+    }
+
+    // Open on the whole realm rather than its top-left corner.
+    private Task FitIfNeededAsync()
+    {
+        if (_map is null || !_needsFit)
+        {
+            return Task.CompletedTask;
+        }
+
+        _needsFit = false;
+        FitView();
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    private void FitView()
+    {
+        _zoom = Math.Clamp(FitZoom * 0.94f, MinZoom, MaxZoom);
+        ClampView();
+    }
+
+    private async Task FitViewAsync()
+    {
+        FitView();
+        await DrawAsync();
+    }
+
+    private async Task ZoomByAsync(float factor)
+    {
+        if (_map is null)
+        {
+            return;
+        }
+
+        var newZoom = Math.Clamp(_zoom * factor, MinZoom, MaxZoom);
+        // Relative: zoom (px per meter) can be as small as ~0.0005 on a continent map.
+        if (Math.Abs(newZoom - _zoom) <= _zoom * 1e-4f)
+        {
+            return;
+        }
+
+        var centerX = _viewX + (CanvasWidth / 2f) / _zoom;
+        var centerY = _viewY + (CanvasHeight / 2f) / _zoom;
+        _zoom = newZoom;
+        _viewX = centerX - (CanvasWidth / 2f) / _zoom;
+        _viewY = centerY - (CanvasHeight / 2f) / _zoom;
+        ClampView();
+        await DrawAsync();
+    }
+
+    [JSInvokable]
+    public async Task HandleCanvasResized(float width, float height)
+    {
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
+        _canvasClientWidth = width;
+        _canvasClientHeight = height;
+        ClampView();
+        await DrawAsync();
+    }
+
+    // Registry first; the fixed list below is the fallback if the registry can't load.
+    private string GetCharacterSpriteUrl(string? characterType)
+        => AssetCatalog.GetPreviewUrl("character", characterType) ?? GetFallbackCharacterSpriteUrl(characterType);
+
+    private static string GetFallbackCharacterSpriteUrl(string? characterType) => (characterType ?? string.Empty).ToLowerInvariant() switch
+    {
+        "noble" => "/assets/vendor/minifolks-villagers/outline/MiniNobleMan.png",
+        "peasant" => "/assets/vendor/minifolks-villagers/outline/MiniPeasant.png",
+        "princess" => "/assets/vendor/minifolks-villagers/outline/MiniPrincess.png",
+        "worker" => "/assets/vendor/minifolks-villagers/outline/MiniWorker.png",
+        "queen" => "/assets/vendor/minifolks-villagers/outline/MiniQueen.png",
+        _ => "/assets/vendor/minifolks-villagers/outline/MiniVillagerMan.png"
+    };
+
+    public void Dispose()
+    {
+        if (_selfRef is not null)
+        {
+            _ = JS.InvokeVoidAsync("inkAndRealmDemo.unobserveCanvasResize", CanvasId);
+            _selfRef.Dispose();
+            _selfRef = null;
         }
     }
 
@@ -500,6 +682,7 @@
         if (character is not null)
         {
             _selectedCharacter = character;
+            _hasOpenedCharacter = true;
             _viewerActiveTab = ViewerCharacterTab.Character;
             await DrawAsync();
         }
@@ -513,10 +696,12 @@
         }
 
         await UpdateCanvasClientSizeAsync();
-        var delta = args.DeltaY < 0 ? 1f : -1f;
+        // Multiplicative steps, like the editor: zoom is pixels per meter and spans about 0.0005 to 64,
+        // so a fixed additive step would jump hundreds of times on a continent map.
+        var zoomFactor = args.DeltaY < 0 ? 1.1f : 0.9f;
         var oldZoom = _zoom;
-        _zoom = Math.Clamp(_zoom + (delta * 0.1f), MinZoom, MaxZoom);
-        if (Math.Abs(_zoom - oldZoom) < 0.0001f)
+        _zoom = Math.Clamp(_zoom * zoomFactor, MinZoom, MaxZoom);
+        if (Math.Abs(_zoom - oldZoom) <= oldZoom * 1e-4f)
         {
             return;
         }
@@ -559,8 +744,8 @@
         var bestDist = float.MaxValue;
         foreach (var character in _map.Characters)
         {
-            // Character is drawn from Y (feet) to Y-24 (head top); shift check to visual center
-            const float characterCenterOffsetY = 12f;
+            // Feet at Y; test against the middle of the 1.8 m figure.
+            const float characterCenterOffsetY = 0.9f;
             var dx = character.X - mapX;
             var dy = (character.Y - characterCenterOffsetY) - mapY;
             var dist = (dx * dx) + (dy * dy);
@@ -590,41 +775,7 @@
 
         if (map is not null)
         {
-            foreach (var tree in map.Trees)
-            {
-                pointFeatures.Add(new MapPointFeatureDto
-                {
-                    FeatureType = "Tree",
-                    X = tree.X,
-                    Y = tree.Y,
-                    StyleKey = tree.TreeType,
-                    Size = NormalizePointSize(tree.Size)
-                });
-            }
-
-            foreach (var house in map.Houses)
-            {
-                pointFeatures.Add(new MapPointFeatureDto
-                {
-                    FeatureType = "House",
-                    X = house.X,
-                    Y = house.Y,
-                    StyleKey = house.HouseType,
-                    Size = NormalizePointSize(house.Size)
-                });
-            }
-
-            foreach (var character in map.Characters)
-            {
-                pointFeatures.Add(new MapPointFeatureDto
-                {
-                    FeatureType = "Character",
-                    X = character.X,
-                    Y = character.Y,
-                    StyleKey = character.CharacterType,
-                    Size = 1f
-                });
-            }
+            pointFeatures.AddRange(MapRenderFeatures.FromMap(map));
 
             foreach (var title in map.Titles)
             {
@@ -673,10 +824,15 @@
 
     private void ClampView()
     {
-        var maxX = Math.Max(0f, MapWidth - (CanvasWidth / _zoom));
-        var maxY = Math.Max(0f, MapHeight - (CanvasHeight / _zoom));
-        _viewX = Math.Clamp(_viewX, 0f, maxX);
-        _viewY = Math.Clamp(_viewY, 0f, maxY);
+        // Centre the map on an axis where it's smaller than the viewport.
+        var visibleWidth = CanvasWidth / _zoom;
+        var visibleHeight = CanvasHeight / _zoom;
+        _viewX = visibleWidth >= MapWidth
+            ? -(visibleWidth - MapWidth) / 2f
+            : Math.Clamp(_viewX, 0f, MapWidth - visibleWidth);
+        _viewY = visibleHeight >= MapHeight
+            ? -(visibleHeight - MapHeight) / 2f
+            : Math.Clamp(_viewY, 0f, MapHeight - visibleHeight);
     }
 
     private void ResetView()
@@ -690,11 +846,11 @@
 
     private async Task UpdateCanvasClientSizeAsync()
     {
-        var size = await JS.InvokeAsync<CanvasClientSize?>("inkAndRealmDemo.getCanvasClientSize", CanvasId);
+        var size = await JS.InvokeAsync<CanvasClientSize?>("inkAndRealmDemo.syncCanvasSize", CanvasId);
         if (size is null || size.Width <= 0 || size.Height <= 0)
         {
-            _canvasClientWidth = CanvasWidth;
-            _canvasClientHeight = CanvasHeight;
+            _canvasClientWidth = DefaultCanvasWidth;
+            _canvasClientHeight = DefaultCanvasHeight;
             return;
         }
 
@@ -877,6 +1033,9 @@
             .Where(house => house is not null && house.Id > 0)
             .Select(house => house.Id)
             .ToHashSet();
+        var assetLabels = (map.Assets ?? new List<AssetFeatureDto>())
+            .Where(asset => asset is not null && asset.Id > 0)
+            .ToDictionary(asset => asset.Id, asset => AssetCatalog.GetStyleDisplayName(asset.AssetType, asset.Style) ?? asset.AssetType);
         var landIds = (map.AreaPolygons ?? new List<AreaPolygonDto>())
             .Where(polygon => polygon is not null && polygon.Id > 0 && IsLandFeatureType(polygon.FeatureType))
             .Select(polygon => polygon.Id)
@@ -919,6 +1078,7 @@
                         characterById,
                         treeIds,
                         houseIds,
+                        assetLabels,
                         landIds,
                         waterIds,
                         out var targetNode))
@@ -1053,6 +1213,7 @@
         IReadOnlyDictionary<int, CharacterFeatureDto> characterById,
         IReadOnlySet<int> treeIds,
         IReadOnlySet<int> houseIds,
+        IReadOnlyDictionary<int, string> assetLabels,
         IReadOnlySet<int> landIds,
         IReadOnlySet<int> waterIds,
         out RelationshipTreeNode node)
@@ -1097,6 +1258,18 @@
                 FeatureId = targetId,
                 FeatureType = "House",
                 Label = $"House #{targetId}",
+                IsCharacter = false
+            };
+            return true;
+        }
+
+        if (assetLabels.TryGetValue(targetId, out var assetLabel))
+        {
+            node = new RelationshipTreeNode
+            {
+                FeatureId = targetId,
+                FeatureType = "Asset",
+                Label = $"{assetLabel} #{targetId}",
                 IsCharacter = false
             };
             return true;
@@ -1707,6 +1880,12 @@
             return $"House #{targetId}";
         }
 
+        var targetAsset = _map.Assets.FirstOrDefault(item => item.Id == targetId);
+        if (targetAsset is not null)
+        {
+            return $"{AssetCatalog.GetStyleDisplayName(targetAsset.AssetType, targetAsset.Style) ?? targetAsset.AssetType} #{targetId}";
+        }
+
         if (_map.AreaPolygons.Any(item => item.Id == targetId && IsLandFeatureType(item.FeatureType)))
         {
             return $"Land #{targetId}";
@@ -1778,6 +1957,12 @@
             if (house is not null)
             {
                 return new MapPointDto { X = house.X, Y = house.Y };
+            }
+
+            var asset = _map.Assets.FirstOrDefault(candidate => candidate.Id == targetId);
+            if (asset is not null)
+            {
+                return new MapPointDto { X = asset.X, Y = asset.Y };
             }
         }
 

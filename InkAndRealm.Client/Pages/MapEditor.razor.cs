@@ -28,25 +28,34 @@ public partial class MapEditor
     private readonly List<AddCharacterRelationshipDto> _stagedRelationships = new();
     private readonly Dictionary<int, UpdateCharacterRelationshipDto> _updatedRelationships = new();
     private readonly Dictionary<int, (int SourceCharacterId, int TargetFeatureId)> _deletedRelationships = new();
-    private const float MinMapWidth = 800f;
-    private const float MaxMapWidth = 8000f;
-    private const float MinMapHeight = 600f;
-    private const float MaxMapHeight = 6000f;
-    private float _mapWidth = 2000f;
-    private float _mapHeight = 1200f;
+    // World units are meters; zoom is CSS pixels per meter (see InkAndRealm.Shared/MapScale.cs).
+    private const float MinMapWidth = MapScale.MinMapSizeMeters;
+    private const float MaxMapWidth = MapScale.MaxMapSizeMeters;
+    private const float MinMapHeight = MapScale.MinMapSizeMeters;
+    private const float MaxMapHeight = MapScale.MaxMapSizeMeters;
+    private float _mapWidth = MapScale.DefaultMapWidthMeters;
+    private float _mapHeight = MapScale.DefaultMapHeightMeters;
     private float MapWidth => _mapWidth;
     private float MapHeight => _mapHeight;
-    private const float MinZoom = 0.5f;
-    private const float MaxZoom = 3f;
-    private const float CanvasWidth = 1000f;
-    private const float CanvasHeight = 600f;
+    // Lower zoom bound adapts so large maps can always be zoomed out to fit the screen.
+    // Furthest out: the whole map fits (with a margin). Closest in: one house fills the view.
+    private float MinZoom => MathF.Min(FitZoom * 0.9f, MaxZoom);
+    private const float MaxZoom = MapScale.MaxZoomPixelsPerMeter;
+    // The canvas backing store now tracks its on-screen size (see syncCanvasSize in mapDemo.js),
+    // so "canvas pixels" and CSS pixels are the same unit. The old fixed 1000×600 store was
+    // stretched to fill the stage, which distorted sprites and blurred them.
+    private const float DefaultCanvasWidth = 1000f;
+    private const float DefaultCanvasHeight = 600f;
+    private float CanvasWidth => _canvasClientWidth;
+    private float CanvasHeight => _canvasClientHeight;
+    private float FitZoom => Math.Min(CanvasWidth / Math.Max(1f, MapWidth), CanvasHeight / Math.Max(1f, MapHeight));
     private const float RelationshipTreeCanvasWidth = 1400f;
     private const float RelationshipTreeCanvasHeight = 900f;
     private const float RelationshipTreeMinZoom = 1f;
     private const float RelationshipTreeMaxZoom = 4f;
     private const float RelationshipTreeZoomStep = 1.12f;
-    private float _canvasClientWidth = CanvasWidth;
-    private float _canvasClientHeight = CanvasHeight;
+    private float _canvasClientWidth = DefaultCanvasWidth;
+    private float _canvasClientHeight = DefaultCanvasHeight;
     private float _lastX;
     private float _lastY;
     private bool _hasLastPlacement;
@@ -68,7 +77,30 @@ public partial class MapEditor
     private bool _mapJustLoaded;
     private bool _isSaving;
     private bool _hasMap;
-    private string _statusMessage = string.Empty;
+    // Status text guides the user ("Land can only be placed with the Polygon tool", "Changes saved"…).
+    // It is now shown in the stage's hint pill; the version counter lets the pill re-animate
+    // even when the same message is set twice in a row.
+    private string _statusText = string.Empty;
+    private int _statusVersion;
+    private DateTime _statusSetAtUtc = DateTime.MinValue;
+    private string _statusMessage
+    {
+        get => _statusText;
+        set
+        {
+            var next = value ?? string.Empty;
+            var now = DateTime.UtcNow;
+            // Re-show the hint for new text, or for repeated text after a pause; messages set
+            // continuously during a drag/brush stroke don't restart the animation.
+            if (!string.Equals(next, _statusText, StringComparison.Ordinal) || (now - _statusSetAtUtc).TotalSeconds > 1.5)
+            {
+                _statusVersion++;
+            }
+
+            _statusText = next;
+            _statusSetAtUtc = now;
+        }
+    }
     private bool _isRelationshipTreeOpen;
     // Set when navigating to a character editor from the Character Tree; causes DoneEditing to
     // reopen the tree instead of returning to the normal editor state.
@@ -113,11 +145,11 @@ public partial class MapEditor
     private PlacementType? _styleMenuOpenFor = null;
     private readonly Dictionary<PlacementType, string> _selectedStyleByPlacement = new()
     {
-        { PlacementType.Tree, "Oak" },
-        { PlacementType.House, "Cottage" },
-        { PlacementType.Character, "Villager" },
+        { PlacementType.Tree, "oak" },
+        { PlacementType.House, "cottage" },
+        { PlacementType.Character, "villager" },
         { PlacementType.Water, "Water" },
-        { PlacementType.Land, "Plains" },
+        { PlacementType.Land, "plains" },
         { PlacementType.Title, "Title" }
     };
     private MapToolType _activeTool = MapToolType.Point;
@@ -135,10 +167,13 @@ public partial class MapEditor
     private float _eraseLastX;
     private float _eraseLastY;
     private int _eraseCount;
-    private const float BrushMinSpacing = 16f;
-    private const float BrushMaxSpacing = 90f;
-    private const float BrushMinRadius = 2f;
-    private const float BrushMaxRadius = 24f;
+    // Brush radius is in screen pixels (divided by zoom), so the brush feels the same at any zoom.
+    // Item spacing is a multiple of the selected asset's footprint width (meters, from the registry),
+    // so trees pack by tree size and houses by house size.
+    private const float BrushMinSpacing = 0.5f;
+    private const float BrushMaxSpacing = 3f;
+    private const float BrushMinRadius = 4f;
+    private const float BrushMaxRadius = 48f;
     private const int BrushMaxPointsPerStamp = 220;
     private const float PointSizeMin = 0.1f;
     private const float PointSizeMax = 5f;
@@ -148,10 +183,11 @@ public partial class MapEditor
     private const float TitleSizeMin = 0.5f;
     private const float TitleSizeMax = 3f;
     private const float TitleSizeStep = 0.1f;
-    private const float EraseMinSpacing = 8f;
-    private const float PolygonMinSpacing = 18f;
-    private const float PolygonMaxSpacing = 120f;
+    private const float EraseMinSpacing = 8f;          // screen pixels
+    private const float PolygonMinSpacing = 0.6f;      // x asset footprint width
+    private const float PolygonMaxSpacing = 4f;        // x asset footprint width
     private const int PolygonMaxPoints = 1600;
+    // Coastline roughness, in screen pixels at the zoom the coast is drawn (then stored in meters).
     private const float LandChaosSegmentLengthMin = 10f;
     private const float LandChaosSegmentLengthMax = 42f;
     private const float LandChaosAmplitudeMin = 3f;
@@ -163,7 +199,11 @@ public partial class MapEditor
     private readonly List<MapPointDto> _activePolygonPoints = new();
     private List<TreeFeatureDto> _liveTrees = new();
     private List<HouseFeatureDto> _liveHouses = new();
+    private List<AssetFeatureDto> _liveAssets = new();
     private List<CharacterFeatureDto> _liveCharacters = new();
+    // Registry asset type chosen in the library when placing a generic asset (PlacementType.Asset).
+    // Its style lives in _selectedStyleByPlacement[PlacementType.Asset] like every other placement.
+    private string _selectedAssetTypeId = string.Empty;
     private List<TitleFeatureDto> _liveTitles = new();
     private List<AreaPolygonDto> _liveWaterPolygons = new();
     private List<AreaPolygonDto> _liveLandPolygons = new();
@@ -235,8 +275,8 @@ public partial class MapEditor
     private PromptDialogState _promptDialog = new();
     private ElementReference _promptDialogInputRef;
     private string _mapStyle = "FullColor";
-    private int _mapSettingsWidthInput = 2000;
-    private int _mapSettingsHeightInput = 1200;
+    private int _mapSettingsWidthInput = (int)MapScale.DefaultMapWidthMeters;
+    private int _mapSettingsHeightInput = (int)MapScale.DefaultMapHeightMeters;
     private bool _isPointFeatureEditorOpen;
     private bool _isRepositioning;
     private MapPointDto? _repositionOriginalPosition;
@@ -286,51 +326,51 @@ public partial class MapEditor
     };
     private static readonly IReadOnlyList<PlacementDefinition> PlacementDefinitions = new List<PlacementDefinition>
     {
-        new(PlacementType.Tree, "Tree", "/assets/Summer%20Set/tree_1.png"),
-        new(PlacementType.House, "House", "/assets/Summer%20Set/building_2.png"),
-        new(PlacementType.Character, "Character", "/assets/MinifolksVillagers/Outline/MiniVillagerMan.png"),
-        new(PlacementType.Title, "Title", "/assets/Summer%20Set/decor_1.png"),
-        new(PlacementType.Land, "Land", "/assets/Summer%20Set/land_1.png"),
-        new(PlacementType.Water, "Water", "/assets/Summer%20Set/river.png")
+        new(PlacementType.Tree, "Tree", "/assets/vendor/summer-set/tree_1.png"),
+        new(PlacementType.House, "House", "/assets/vendor/summer-set/building_2.png"),
+        new(PlacementType.Character, "Character", "/assets/vendor/minifolks-villagers/outline/MiniVillagerMan.png"),
+        new(PlacementType.Title, "Title", "/assets/vendor/summer-set/decor_1.png"),
+        new(PlacementType.Land, "Land", "/assets/vendor/summer-set/land_1.png"),
+        new(PlacementType.Water, "Water", "/assets/vendor/summer-set/river.png")
     };
     private static readonly IReadOnlyDictionary<PlacementType, IReadOnlyDictionary<string, string>> StylePreviewImagesByPlacement
         = new Dictionary<PlacementType, IReadOnlyDictionary<string, string>>
         {
             [PlacementType.Tree] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
-                ["Oak"] = "/assets/Summer%20Set/tree_1.png",
-                ["Pine"] = "/assets/Summer%20Set/tree_4.png",
-                ["Birch"] = "/assets/Summer%20Set/tree_7.png",
-                ["Palm"] = "/assets/Summer%20Set/tree_14.png"
+                ["Oak"] = "/assets/vendor/summer-set/tree_1.png",
+                ["Pine"] = "/assets/vendor/summer-set/tree_4.png",
+                ["Birch"] = "/assets/vendor/summer-set/tree_7.png",
+                ["Palm"] = "/assets/vendor/summer-set/tree_14.png"
             },
             [PlacementType.House] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
-                ["Cottage"] = "/assets/Summer%20Set/building_2.png",
-                ["Cabin"] = "/assets/Summer%20Set/building_3.png",
-                ["Manor"] = "/assets/Summer%20Set/building_7.png"
+                ["Cottage"] = "/assets/vendor/summer-set/building_2.png",
+                ["Cabin"] = "/assets/vendor/summer-set/building_3.png",
+                ["Manor"] = "/assets/vendor/summer-set/building_7.png"
             },
             [PlacementType.Character] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
-                ["Villager"]  = "/assets/MinifolksVillagers/Outline/MiniVillagerMan.png",
-                ["Noble"]     = "/assets/MinifolksVillagers/Outline/MiniNobleMan.png",
-                ["Peasant"]   = "/assets/MinifolksVillagers/Outline/MiniPeasant.png",
-                ["Princess"]  = "/assets/MinifolksVillagers/Outline/MiniPrincess.png",
-                ["Worker"]    = "/assets/MinifolksVillagers/Outline/MiniWorker.png",
-                ["Queen"]     = "/assets/MinifolksVillagers/Outline/MiniQueen.png"
+                ["Villager"]  = "/assets/vendor/minifolks-villagers/outline/MiniVillagerMan.png",
+                ["Noble"]     = "/assets/vendor/minifolks-villagers/outline/MiniNobleMan.png",
+                ["Peasant"]   = "/assets/vendor/minifolks-villagers/outline/MiniPeasant.png",
+                ["Princess"]  = "/assets/vendor/minifolks-villagers/outline/MiniPrincess.png",
+                ["Worker"]    = "/assets/vendor/minifolks-villagers/outline/MiniWorker.png",
+                ["Queen"]     = "/assets/vendor/minifolks-villagers/outline/MiniQueen.png"
             },
             [PlacementType.Title] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
-                ["Title"] = "/assets/Summer%20Set/decor_1.png"
+                ["Title"] = "/assets/vendor/summer-set/decor_1.png"
             },
             [PlacementType.Land] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
-                ["Plains"] = "/assets/Summer%20Set/land_6.png",
-                ["Forest"] = "/assets/Summer%20Set/road_5.png",
-                ["Desert"] = "/assets/Summer%20Set/road_18.png"
+                ["Plains"] = "/assets/vendor/summer-set/land_6.png",
+                ["Forest"] = "/assets/vendor/summer-set/road_5.png",
+                ["Desert"] = "/assets/vendor/summer-set/road_18.png"
             },
             [PlacementType.Water] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
-                ["Water"] = "/assets/Summer%20Set/river.png"
+                ["Water"] = "/assets/vendor/summer-set/river.png"
             }
         };
     private static readonly IReadOnlyList<EraserTargetDefinition> EraserTargetDefinitions = new List<EraserTargetDefinition>
@@ -338,6 +378,7 @@ public partial class MapEditor
         new(EraserTarget.All, "All"),
         new(EraserTarget.Tree, "Trees"),
         new(EraserTarget.House, "Houses"),
+        new(EraserTarget.Asset, "Other assets"),
         new(EraserTarget.Character, "Characters"),
         new(EraserTarget.Land, "Land"),
         new(EraserTarget.Water, "Water")
@@ -349,13 +390,16 @@ public partial class MapEditor
         new(PlacementType.Character, "Character Style", CharacterStyles),
         new(PlacementType.Title, "Title", TitleStyles),
         new(PlacementType.Land, "Land Type", LandStyles),
-        new(PlacementType.Water, "Water Type", WaterStyles)
+        new(PlacementType.Water, "Water Type", WaterStyles),
+        // Generic assets: styles come only from the registry (per asset type).
+        new(PlacementType.Asset, "Asset Style", Array.Empty<string>())
     };
     private readonly Dictionary<PlacementType, float> _pointSizeByPlacement = new()
     {
         { PlacementType.Tree, 1f },
         { PlacementType.House, 1f },
-        { PlacementType.Character, 1f }
+        { PlacementType.Character, 1f },
+        { PlacementType.Asset, 1f }
     };
     private static readonly IReadOnlyList<ToolDefinition> ToolDefinitions = new List<ToolDefinition>
     {
@@ -463,15 +507,16 @@ public partial class MapEditor
         }
     }
     private float LandChaosSegmentLength =>
-        LandChaosSegmentLengthMax - ((_landChaosIntensity - 1) / 9f) * (LandChaosSegmentLengthMax - LandChaosSegmentLengthMin);
+        (LandChaosSegmentLengthMax - ((_landChaosIntensity - 1) / 9f) * (LandChaosSegmentLengthMax - LandChaosSegmentLengthMin)) / _zoom;
     private float LandChaosAmplitude =>
-        LandChaosAmplitudeMin + ((_landChaosIntensity - 1) / 9f) * (LandChaosAmplitudeMax - LandChaosAmplitudeMin);
+        (LandChaosAmplitudeMin + ((_landChaosIntensity - 1) / 9f) * (LandChaosAmplitudeMax - LandChaosAmplitudeMin)) / _zoom;
     private bool ShowGrid
     {
         get => _showGrid;
         set
         {
             _showGrid = value;
+            _dirtyHint = true;
             _ = InvokeAsync(DrawAsync);
         }
     }
@@ -481,6 +526,7 @@ public partial class MapEditor
         set
         {
             _backgroundColor = value;
+            _dirtyHint = true;
             _ = InvokeAsync(DrawAsync);
         }
     }
@@ -490,6 +536,7 @@ public partial class MapEditor
         set
         {
             _mapStyle = value;
+            _dirtyHint = true;
             _ = InvokeAsync(DrawAsync);
         }
     }
@@ -504,6 +551,9 @@ public partial class MapEditor
     }
     private void SelectFullColorStyle(ChangeEventArgs _) => MapStyleValue = "FullColor";
     private void SelectParchmentStyle(ChangeEventArgs _) => MapStyleValue = "Parchment";
+    // Map distances are meters: "800 m", "2 km", "1,250 km".
+    private static string FormatDistance(float meters) => MapScale.FormatDistance(meters);
+
     private static string FormatAspectRatio(float w, float h)
     {
         if (w <= 0 || h <= 0) return "—";
@@ -755,6 +805,7 @@ public partial class MapEditor
         _mapSettingsHeightInput = newHeight;
         _mapWidth = newWidth;
         _mapHeight = newHeight;
+        _dirtyHint = true;
         ClampView();
         _ = InvokeAsync(DrawAsync);
     }
@@ -766,6 +817,7 @@ public partial class MapEditor
         UserState.Changed += OnUserChanged;
         _locationChangingRegistration = Navigation.RegisterLocationChangingHandler(OnLocationChanging);
         EnsureAreaLayers();
+        await AssetCatalog.EnsureLoadedAsync();
         await LoadMapAsync();
         _autoSaveTimer = new System.Threading.Timer(_ =>
         {
@@ -786,12 +838,26 @@ public partial class MapEditor
             await UpdateCanvasClientSizeAsync();
             _undoShortcutRef ??= DotNetObjectReference.Create(this);
             await JS.InvokeVoidAsync("inkAndRealmDemo.registerUndoShortcut", CanvasId, _undoShortcutRef);
+            // Keep the canvas backing store in step with the stage when panels open/close or the window resizes.
+            await JS.InvokeVoidAsync("inkAndRealmDemo.observeCanvasResize", CanvasId, _undoShortcutRef);
+            if (_fitViewPending && _hasMap)
+            {
+                _fitViewPending = false;
+                FitView();
+                StateHasChanged(); // refresh the zoom % readout
+            }
             await DrawAsync();
         }
         else if (_mapJustLoaded)
         {
             _mapJustLoaded = false;
             await UpdateCanvasClientSizeAsync();
+            if (_fitViewPending)
+            {
+                _fitViewPending = false;
+                FitView();
+                StateHasChanged(); // refresh the zoom % readout
+            }
             await DrawAsync();
         }
     }
@@ -870,6 +936,12 @@ public partial class MapEditor
                 return;
             }
 
+            if (!IsToolCompatible(MapToolType.Brush, _placementType))
+            {
+                _statusMessage = GetToolIncompatibilityReason(MapToolType.Brush);
+                return;
+            }
+
             await StartBrushAsync(args);
             return;
         }
@@ -884,6 +956,12 @@ public partial class MapEditor
             if (_placementType == PlacementType.Character)
             {
                 _statusMessage = "Characters can only be placed with the Point tool.";
+                return;
+            }
+
+            if (!IsToolCompatible(MapToolType.Polygon, _placementType))
+            {
+                _statusMessage = GetToolIncompatibilityReason(MapToolType.Polygon);
                 return;
             }
 
@@ -1580,7 +1658,12 @@ public partial class MapEditor
             PushUndoState();
             var placedCount = PlacePolygonPointFeatures(_activePolygonPoints);
             _activePolygonPoints.Clear();
-            var label = _placementType == PlacementType.House ? "house" : "tree";
+            var label = _placementType switch
+            {
+                PlacementType.House => "house",
+                PlacementType.Asset => GetStyleLabel(PlacementType.Asset, GetStyleForPlacement(PlacementType.Asset)).ToLowerInvariant(),
+                _ => "tree"
+            };
             _statusMessage = placedCount == 0
                 ? "Polygon placed with no points (adjust density)."
                 : $"Polygon filled with {placedCount} {label} item{(placedCount == 1 ? string.Empty : "s")} (unsaved).";
@@ -1711,7 +1794,8 @@ public partial class MapEditor
 
         var zoomFactor = args.DeltaY < 0 ? 1.1f : 0.9f;
         var newZoom = Math.Clamp(_zoom * zoomFactor, MinZoom, MaxZoom);
-        if (Math.Abs(newZoom - _zoom) < 0.001f)
+        // Relative: zoom (px per meter) can be as small as ~0.0005 on a continent map.
+        if (Math.Abs(newZoom - _zoom) <= _zoom * 1e-4f)
         {
             return;
         }
@@ -1797,10 +1881,16 @@ public partial class MapEditor
 
     private void ClampView()
     {
-        var maxX = Math.Max(0f, MapWidth - (CanvasWidth / _zoom));
-        var maxY = Math.Max(0f, MapHeight - (CanvasHeight / _zoom));
-        _viewX = Math.Clamp(_viewX, 0f, maxX);
-        _viewY = Math.Clamp(_viewY, 0f, maxY);
+        // When the map is smaller than the viewport on an axis, centre it on the "desk"
+        // instead of pinning it to the top-left corner.
+        var visibleWidth = CanvasWidth / _zoom;
+        var visibleHeight = CanvasHeight / _zoom;
+        _viewX = visibleWidth >= MapWidth
+            ? -(visibleWidth - MapWidth) / 2f
+            : Math.Clamp(_viewX, 0f, MapWidth - visibleWidth);
+        _viewY = visibleHeight >= MapHeight
+            ? -(visibleHeight - MapHeight) / 2f
+            : Math.Clamp(_viewY, 0f, MapHeight - visibleHeight);
     }
 
     private async Task HandlePointToolAsync(MouseEventArgs args)
@@ -1829,6 +1919,12 @@ public partial class MapEditor
             return;
         }
 
+        if (!IsToolCompatible(MapToolType.Point, _placementType))
+        {
+            _statusMessage = GetToolIncompatibilityReason(MapToolType.Point);
+            return;
+        }
+
         if (!TryGetMapPoint(args, out var mapX, out var mapY))
         {
             return;
@@ -1839,6 +1935,10 @@ public partial class MapEditor
         if (_placementType == PlacementType.House)
         {
             _statusMessage = $"Placed house at {_lastX:0}, {_lastY:0} (unsaved).";
+        }
+        else if (_placementType == PlacementType.Asset)
+        {
+            _statusMessage = $"Placed {GetStyleLabel(PlacementType.Asset, GetStyleForPlacement(PlacementType.Asset))} at {_lastX:0}, {_lastY:0} (unsaved).";
         }
         else if (_placementType == PlacementType.Character)
         {
@@ -1938,7 +2038,7 @@ public partial class MapEditor
         var dx = mapX - _eraseLastX;
         var dy = mapY - _eraseLastY;
         var distance = MathF.Sqrt((dx * dx) + (dy * dy));
-        if (distance < EraseMinSpacing)
+        if (distance < EraseMinSpacing / _zoom)
         {
             return;
         }
@@ -1991,6 +2091,7 @@ public partial class MapEditor
             : null;
         var editingWasTree = _editingPointFeature?.Tree is not null;
         var editingWasHouse = _editingPointFeature?.House is not null;
+        var editingWasAsset = _editingPointFeature?.Asset is not null;
 
         _isSaving = true;
         _statusMessage = "Saving changes...";
@@ -2004,6 +2105,7 @@ public partial class MapEditor
             var map = await response.Content.ReadFromJsonAsync<MapDto>();
             _liveTrees = CloneList(map?.Trees ?? new List<TreeFeatureDto>());
             _liveHouses = CloneList(map?.Houses ?? new List<HouseFeatureDto>());
+            _liveAssets = CloneList(map?.Assets ?? new List<AssetFeatureDto>());
             _liveCharacters = CloneList(map?.Characters ?? new List<CharacterFeatureDto>());
             _liveTitles = CloneList(map?.Titles ?? new List<TitleFeatureDto>());
             _liveWaterPolygons.Clear();
@@ -2013,6 +2115,8 @@ public partial class MapEditor
             ClearStaged();
             _lastSavedSnapshot = CaptureLiveSnapshot();
             CancelRelationshipEdit();
+            _dirtyHint = false;
+            _lastSavedAt = DateTime.Now;
             _statusMessage = "Changes saved.";
 
             // Attempt to reopen the editor on the same feature in the fresh lists.
@@ -2022,6 +2126,7 @@ public partial class MapEditor
             {
                 TreeFeatureDto? matchTree = null;
                 HouseFeatureDto? matchHouse = null;
+                AssetFeatureDto? matchAsset = null;
 
                 if (editingWasTree)
                 {
@@ -2033,10 +2138,15 @@ public partial class MapEditor
                     matchHouse = _liveHouses.FirstOrDefault(h =>
                         MathF.Abs(h.X - editingPos.X) < 1f && MathF.Abs(h.Y - editingPos.Y) < 1f);
                 }
-
-                if (matchTree is not null || matchHouse is not null)
+                else if (editingWasAsset)
                 {
-                    _editingPointFeature = new EditingPointFeature { Tree = matchTree, House = matchHouse };
+                    matchAsset = _liveAssets.FirstOrDefault(a =>
+                        MathF.Abs(a.X - editingPos.X) < 1f && MathF.Abs(a.Y - editingPos.Y) < 1f);
+                }
+
+                if (matchTree is not null || matchHouse is not null || matchAsset is not null)
+                {
+                    _editingPointFeature = new EditingPointFeature { Tree = matchTree, House = matchHouse, Asset = matchAsset };
                     _editingPointOriginalPosition = GetPointFeaturePosition(_editingPointFeature);
                     BeginUndoBatch(UndoBatchKind.Edit);
                     _isPointFeatureEditorOpen = true;
@@ -2109,6 +2219,7 @@ public partial class MapEditor
         _undoStack.RemoveAt(_undoStack.Count - 1);
         ApplyUndoState(state);
         ClearEditSelection(true);
+        _dirtyHint = true;
         _statusMessage = "Undo complete.";
         _isUndoing = false;
         await DrawAsync();
@@ -2131,6 +2242,7 @@ public partial class MapEditor
         _redoStack.RemoveAt(_redoStack.Count - 1);
         ApplyUndoState(state);
         ClearEditSelection(true);
+        _dirtyHint = true;
         _statusMessage = "Redo complete.";
         _isRedoing = false;
         await DrawAsync();
@@ -2150,6 +2262,7 @@ public partial class MapEditor
             ClearUndoHistory();
             _liveTrees = new List<TreeFeatureDto>();
             _liveHouses = new List<HouseFeatureDto>();
+            _liveAssets = new List<AssetFeatureDto>();
             _liveCharacters = new List<CharacterFeatureDto>();
             _liveTitles = new List<TitleFeatureDto>();
             _liveWaterPolygons.Clear();
@@ -2168,6 +2281,7 @@ public partial class MapEditor
             ClearUndoHistory();
             _liveTrees = new List<TreeFeatureDto>();
             _liveHouses = new List<HouseFeatureDto>();
+            _liveAssets = new List<AssetFeatureDto>();
             _liveCharacters = new List<CharacterFeatureDto>();
             _liveTitles = new List<TitleFeatureDto>();
             _liveWaterPolygons.Clear();
@@ -2200,6 +2314,7 @@ public partial class MapEditor
         var map = await response.Content.ReadFromJsonAsync<MapDto>();
         _liveTrees = CloneList(map?.Trees ?? new List<TreeFeatureDto>());
         _liveHouses = CloneList(map?.Houses ?? new List<HouseFeatureDto>());
+        _liveAssets = CloneList(map?.Assets ?? new List<AssetFeatureDto>());
         _liveCharacters = CloneList(map?.Characters ?? new List<CharacterFeatureDto>());
         _liveTitles = CloneList(map?.Titles ?? new List<TitleFeatureDto>());
         _liveWaterPolygons.Clear();
@@ -2210,26 +2325,31 @@ public partial class MapEditor
         _backgroundColor = map?.BackgroundColor ?? "#b8d4e8";
         _showGrid = map?.ShowGrid ?? true;
         _mapStyle = map?.MapStyle ?? "FullColor";
-        _mapWidth = (map?.Width > 0) ? map.Width : 2000f;
-        _mapHeight = (map?.Height > 0) ? map.Height : 1200f;
+        _mapWidth = (map?.Width > 0) ? map.Width : MapScale.DefaultMapWidthMeters;
+        _mapHeight = (map?.Height > 0) ? map.Height : MapScale.DefaultMapHeightMeters;
         _mapSettingsWidthInput = (int)_mapWidth;
         _mapSettingsHeightInput = (int)_mapHeight;
         _exportFileName = string.IsNullOrWhiteSpace(map?.Name) ? $"map-{MapId}" : map.Name;
+        _mapName = map?.Name ?? string.Empty;
         ClearStaged();
         ClearUndoHistory();
         _lastSavedSnapshot = CaptureLiveSnapshot();
+        _dirtyHint = false;
+        _fitViewPending = true;
 
         _statusMessage = _hasMap
-            ? "Map loaded from the database."
-            : "No map found. Return to Start and click New Map.";
+            ? "Pick something from the library, then click the map to place it."
+            : "No map found. Return to My Maps and create a new one.";
         _isLoading = false;
         _mapJustLoaded = true;
     }
 
     [JSInvokable]
-    public Task HandleUndoShortcut()
+    public async Task HandleUndoShortcut()
     {
-        return PerformUndoAsync();
+        await PerformUndoAsync();
+        // Invoked from JS, so Blazor won't re-render on its own (undo/redo buttons, hint).
+        StateHasChanged();
     }
 
     private async Task DrawAsync()
@@ -2290,8 +2410,75 @@ public partial class MapEditor
         _styleMenuOpenFor = null;
     }
 
+    // Registry asset type behind each built-in placement (null = not a registry asset).
+    private string? GetAssetTypeId(PlacementType placementType) => placementType switch
+    {
+        PlacementType.Tree => "tree",
+        PlacementType.House => "house",
+        PlacementType.Character => "character",
+        PlacementType.Land => "land",
+        PlacementType.Asset => string.IsNullOrEmpty(_selectedAssetTypeId) ? null : _selectedAssetTypeId,
+        _ => null
+    };
+
+    // Library click on a generic asset type (one whose registry type has no built-in feature).
+    private async Task SelectGenericAssetAsync(string assetTypeId, string style)
+    {
+        _selectedAssetTypeId = assetTypeId;
+        await SelectLibraryItemAsync(PlacementType.Asset, style);
+    }
+
+    // New placements record which registry version draws them (frozen once approved) and a seed.
+    private int GetLatestAssetVersion(string typeId, string? style) => AssetCatalog.GetLatestVersion(typeId, style);
+
+    private static int NewSeed() => Random.Shared.Next(1, int.MaxValue);
+
+    // Style label / preview for the object open in the point-feature editor (which may be a generic
+    // asset of a different type than the one selected in the library).
+    private string GetEditingStyleLabel(string style)
+    {
+        if (_editingPointFeature?.Asset is { } asset)
+        {
+            return AssetCatalog.GetStyleDisplayName(asset.AssetType, style) ?? style;
+        }
+
+        return GetEditingPointFeaturePlacementType() is { } placement ? GetStyleLabel(placement, style) : style;
+    }
+
+    private string GetEditingStyleImageUrl(string style)
+    {
+        if (_editingPointFeature?.Asset is { } asset)
+        {
+            return AssetCatalog.GetPreviewUrl(asset.AssetType, style) ?? string.Empty;
+        }
+
+        return GetEditingPointFeaturePlacementType() is { } placement ? GetStyleImageUrl(placement, style) : string.Empty;
+    }
+
+    // Style ids come from the asset registry; the static lists above are the fallback when it can't load.
     private IReadOnlyList<string> GetStylesForPlacement(PlacementType placementType)
-        => FeatureStyleDefinitions.First(d => d.PlacementType == placementType).Styles;
+    {
+        var typeId = GetAssetTypeId(placementType);
+        if (typeId is not null)
+        {
+            var fromRegistry = AssetCatalog.GetStyleIds(typeId);
+            if (fromRegistry.Count > 0)
+            {
+                return fromRegistry;
+            }
+        }
+
+        return FeatureStyleDefinitions.First(d => d.PlacementType == placementType).Styles;
+    }
+
+    // What the user sees for a style id ("oak" -> "Oak").
+    private string GetStyleLabel(PlacementType placementType, string? style)
+    {
+        var typeId = GetAssetTypeId(placementType);
+        return (typeId is null ? null : AssetCatalog.GetStyleDisplayName(typeId, style))
+            ?? style
+            ?? string.Empty;
+    }
 
     private async Task SelectTool(MapToolType tool)
     {
@@ -2538,6 +2725,7 @@ public partial class MapEditor
         {
             var epfLayer = _editingPointFeature.Tree?.LayerIndex
                 ?? _editingPointFeature.House?.LayerIndex
+                ?? _editingPointFeature.Asset?.LayerIndex
                 ?? _editingPointFeature.Character?.LayerIndex;
             if (epfLayer == layerIndex)
             {
@@ -2556,6 +2744,12 @@ public partial class MapEditor
             RemoveTitlesForTargetFeature(house.Id);
         }
         _liveHouses.RemoveAll(h => h.LayerIndex == layerIndex);
+
+        foreach (var asset in _liveAssets.Where(a => a.LayerIndex == layerIndex && a.Id > 0).ToList())
+        {
+            RemoveTitlesForTargetFeature(asset.Id);
+        }
+        _liveAssets.RemoveAll(a => a.LayerIndex == layerIndex);
 
         foreach (var character in _liveCharacters.Where(c => c.LayerIndex == layerIndex).ToList())
         {
@@ -3005,6 +3199,9 @@ public partial class MapEditor
             .Where(house => house is not null && house.Id > 0)
             .Select(house => house.Id)
             .ToHashSet();
+        var assetLabels = (map.Assets ?? new List<AssetFeatureDto>())
+            .Where(asset => asset is not null && asset.Id > 0)
+            .ToDictionary(asset => asset.Id, asset => AssetCatalog.GetStyleDisplayName(asset.AssetType, asset.Style) ?? asset.AssetType);
         var landIds = (map.AreaPolygons ?? new List<AreaPolygonDto>())
             .Where(polygon => polygon is not null && polygon.Id > 0 && IsLandFeatureType(polygon.FeatureType))
             .Select(polygon => polygon.Id)
@@ -3049,6 +3246,7 @@ public partial class MapEditor
                         characterById,
                         treeIds,
                         houseIds,
+                        assetLabels,
                         landIds,
                         waterIds,
                         out var targetNode))
@@ -3199,6 +3397,7 @@ public partial class MapEditor
         IReadOnlyDictionary<int, CharacterFeatureDto> characterById,
         IReadOnlySet<int> treeIds,
         IReadOnlySet<int> houseIds,
+        IReadOnlyDictionary<int, string> assetLabels,
         IReadOnlySet<int> landIds,
         IReadOnlySet<int> waterIds,
         out RelationshipTreeNode node)
@@ -3243,6 +3442,18 @@ public partial class MapEditor
                 FeatureId = targetId,
                 FeatureType = "House",
                 Label = $"House #{targetId}",
+                IsCharacter = false
+            };
+            return true;
+        }
+
+        if (assetLabels.TryGetValue(targetId, out var assetLabel))
+        {
+            node = new RelationshipTreeNode
+            {
+                FeatureId = targetId,
+                FeatureType = "Asset",
+                Label = $"{assetLabel} #{targetId}",
                 IsCharacter = false
             };
             return true;
@@ -3928,6 +4139,7 @@ public partial class MapEditor
         if (_undoShortcutRef is not null)
         {
             _ = JS.InvokeVoidAsync("inkAndRealmDemo.unregisterUndoShortcut", CanvasId);
+            _ = JS.InvokeVoidAsync("inkAndRealmDemo.unobserveCanvasResize", CanvasId);
             _undoShortcutRef.Dispose();
             _undoShortcutRef = null;
         }
@@ -3967,6 +4179,7 @@ public partial class MapEditor
     {
         Trees = CloneList(_liveTrees),
         Houses = CloneList(_liveHouses),
+        Assets = CloneList(_liveAssets),
         Characters = CloneList(_liveCharacters),
         Titles = CloneList(_liveTitles),
         WaterPolygons = CloneList(_liveWaterPolygons),
@@ -4001,6 +4214,17 @@ public partial class MapEditor
         var deletedHouseIds = saved.Houses
             .Where(h => h.Id > 0 && !liveHouseIds.Contains(h.Id))
             .Select(h => h.Id).ToList();
+
+        // Generic assets
+        var savedAssetMap = saved.Assets.Where(a => a.Id > 0).ToDictionary(a => a.Id);
+        var liveAssetIds = _liveAssets.Where(a => a.Id > 0).Select(a => a.Id).ToHashSet();
+        var addedAssets = _liveAssets.Where(a => a.Id == 0).ToList();
+        var updatedAssets = _liveAssets
+            .Where(a => a.Id > 0 && savedAssetMap.TryGetValue(a.Id, out var s) && !AreEqualByJson(a, s))
+            .ToList();
+        var deletedAssetIds = saved.Assets
+            .Where(a => a.Id > 0 && !liveAssetIds.Contains(a.Id))
+            .Select(a => a.Id).ToList();
 
         // Titles
         var savedTitleMap = saved.Titles.Where(t => t.Id > 0).ToDictionary(t => t.Id);
@@ -4052,13 +4276,13 @@ public partial class MapEditor
             // Compare character fields only (relationships handled separately below)
             var liveJson = JsonSerializer.Serialize(new
             {
-                liveChar.Id, liveChar.X, liveChar.Y, liveChar.CharacterType,
+                liveChar.Id, liveChar.X, liveChar.Y, liveChar.CharacterType, liveChar.AssetVersion,
                 liveChar.Name, liveChar.Background, liveChar.Occupation,
                 liveChar.Personality, liveChar.LayerIndex
             });
             var savedJson = JsonSerializer.Serialize(new
             {
-                savedChar.Id, savedChar.X, savedChar.Y, savedChar.CharacterType,
+                savedChar.Id, savedChar.X, savedChar.Y, savedChar.CharacterType, savedChar.AssetVersion,
                 savedChar.Name, savedChar.Background, savedChar.Occupation,
                 savedChar.Personality, savedChar.LayerIndex
             });
@@ -4128,6 +4352,9 @@ public partial class MapEditor
             AddedHouses = addedHouses,
             UpdatedHouses = updatedHouses,
             DeletedHouseIds = deletedHouseIds,
+            AddedAssets = addedAssets,
+            UpdatedAssets = updatedAssets,
+            DeletedAssetIds = deletedAssetIds,
             AddedCharacters = addedCharacters,
             UpdatedCharacters = updatedCharacters,
             DeletedCharacterIds = deletedCharacterIds,
@@ -4149,6 +4376,7 @@ public partial class MapEditor
     private static bool DiffHasChanges(MapEditsRequest diff) =>
         diff.AddedTrees.Count > 0 || diff.UpdatedTrees.Count > 0 || diff.DeletedTreeIds.Count > 0
         || diff.AddedHouses.Count > 0 || diff.UpdatedHouses.Count > 0 || diff.DeletedHouseIds.Count > 0
+        || diff.AddedAssets.Count > 0 || diff.UpdatedAssets.Count > 0 || diff.DeletedAssetIds.Count > 0
         || diff.AddedCharacters.Count > 0 || diff.UpdatedCharacters.Count > 0 || diff.DeletedCharacterIds.Count > 0
         || diff.AddedTitles.Count > 0 || diff.UpdatedTitles.Count > 0 || diff.DeletedTitleIds.Count > 0
         || diff.AddedRelationships.Count > 0 || diff.UpdatedRelationships.Count > 0 || diff.DeletedRelationshipIds.Count > 0
@@ -4181,7 +4409,15 @@ public partial class MapEditor
     private async Task AutoSaveFiredAsync()
     {
         if (!HasUnsavedChanges || !IsLoggedIn || !_hasMap)
+        {
+            // Reconcile the cheap dirty flag with the real diff (e.g. a change that was undone).
+            if (_dirtyHint && _lastSavedSnapshot is not null && !HasUnsavedChanges)
+            {
+                _dirtyHint = false;
+                StateHasChanged();
+            }
             return;
+        }
         await SaveEditsAsync();
         StateHasChanged();
     }
@@ -4214,6 +4450,9 @@ public partial class MapEditor
 
     private void PushUndoState()
     {
+        // Every undoable change is also an unsaved change (drives the header's save indicator).
+        _dirtyHint = true;
+
         if (_isUndoing)
         {
             return;
@@ -4244,6 +4483,7 @@ public partial class MapEditor
         {
             Trees = CloneList(_liveTrees),
             Houses = CloneList(_liveHouses),
+            Assets = CloneList(_liveAssets),
             Titles = CloneList(_liveTitles),
             WaterPolygons = CloneList(_liveWaterPolygons),
             LandPolygons = CloneList(_liveLandPolygons),
@@ -4260,6 +4500,7 @@ public partial class MapEditor
     {
         ReplaceListContents(_liveTrees, state.Trees);
         ReplaceListContents(_liveHouses, state.Houses);
+        ReplaceListContents(_liveAssets, state.Assets);
         ReplaceListContents(_liveTitles, state.Titles);
         ReplaceListContents(_liveWaterPolygons, state.WaterPolygons);
         ReplaceListContents(_liveLandPolygons, state.LandPolygons);
@@ -4333,11 +4574,11 @@ public partial class MapEditor
 
     private async Task UpdateCanvasClientSizeAsync()
     {
-        var size = await JS.InvokeAsync<CanvasClientSize?>("inkAndRealmDemo.getCanvasClientSize", CanvasId);
+        var size = await JS.InvokeAsync<CanvasClientSize?>("inkAndRealmDemo.syncCanvasSize", CanvasId);
         if (size is null || size.Width <= 0 || size.Height <= 0)
         {
-            _canvasClientWidth = CanvasWidth;
-            _canvasClientHeight = CanvasHeight;
+            _canvasClientWidth = DefaultCanvasWidth;
+            _canvasClientHeight = DefaultCanvasHeight;
             return;
         }
 
@@ -4363,6 +4604,13 @@ public partial class MapEditor
 
     private string GetStyleImageUrl(PlacementType placementType, string style)
     {
+        var typeId = GetAssetTypeId(placementType);
+        var registryUrl = typeId is null ? null : AssetCatalog.GetPreviewUrl(typeId, style);
+        if (!string.IsNullOrWhiteSpace(registryUrl))
+        {
+            return registryUrl;
+        }
+
         if (StylePreviewImagesByPlacement.TryGetValue(placementType, out var stylePreviewMap)
             && stylePreviewMap.TryGetValue(style, out var imageUrl)
             && !string.IsNullOrWhiteSpace(imageUrl))
@@ -4374,7 +4622,7 @@ public partial class MapEditor
             .FirstOrDefault(definition => definition.PlacementType == placementType)?
             .ImageUrl;
 
-        return placementImage ?? "/assets/MinifolksVillagers/Outline/MiniVillagerMan.png";
+        return placementImage ?? "/assets/vendor/minifolks-villagers/outline/MiniVillagerMan.png";
     }
 
     private float GetPointSizeForPlacement(PlacementType placementType)
@@ -4403,7 +4651,8 @@ public partial class MapEditor
     {
         return placementType == PlacementType.Tree
             || placementType == PlacementType.House
-            || placementType == PlacementType.Character;
+            || placementType == PlacementType.Character
+            || placementType == PlacementType.Asset;
     }
 
     private static bool IsTitlePlacement(PlacementType placementType)
@@ -4586,7 +4835,7 @@ public partial class MapEditor
 
     // When the panel is visible it covers the right 40% of the canvas.
     // Centre the feature in the remaining left 60% so it isn't hidden behind the panel.
-    private const float EditFocusZoom = 2.0f;
+    private const float EditFocusZoom = MapScale.FocusZoomPixelsPerMeter;
     private void CenterViewOnPointInEditor(float mapX, float mapY)
     {
         // Snap to a comfortable editing zoom level.
@@ -4677,6 +4926,12 @@ public partial class MapEditor
         }
 
         _statusMessage = "Feature updated.";
+        // Opening the inspector snapshots undo state (which marks the map dirty); if nothing
+        // actually changed, don't claim there are unsaved changes.
+        if (_dirtyHint && !HasUnsavedChanges)
+        {
+            _dirtyHint = false;
+        }
         TryReturnToIdle();
         await DrawAsync();
     }
@@ -4727,6 +4982,8 @@ public partial class MapEditor
             _editingPointFeature.Tree.LayerIndex = layer.LayerIndex;
         else if (_editingPointFeature.House is not null)
             _editingPointFeature.House.LayerIndex = layer.LayerIndex;
+        else if (_editingPointFeature.Asset is not null)
+            _editingPointFeature.Asset.LayerIndex = layer.LayerIndex;
         else if (_editingPointFeature.Character is not null)
             _editingPointFeature.Character.LayerIndex = layer.LayerIndex;
         _statusMessage = $"Moved to {GetLayerLabel(layer)} (unsaved).";
@@ -4738,6 +4995,7 @@ public partial class MapEditor
         {
             if (_editingPointFeature?.Tree is not null) return _editingPointFeature.Tree.Size;
             if (_editingPointFeature?.House is not null) return _editingPointFeature.House.Size;
+            if (_editingPointFeature?.Asset is not null) return _editingPointFeature.Asset.Size;
             return 1f;
         }
         set
@@ -4753,6 +5011,11 @@ public partial class MapEditor
                 _editingPointFeature.House.Size = normalized;
                 _ = InvokeAsync(DrawAsync);
             }
+            else if (_editingPointFeature?.Asset is not null)
+            {
+                _editingPointFeature.Asset.Size = normalized;
+                _ = InvokeAsync(DrawAsync);
+            }
         }
     }
 
@@ -4762,21 +5025,32 @@ public partial class MapEditor
         {
             if (_editingPointFeature?.Tree is not null) return _editingPointFeature.Tree.TreeType ?? string.Empty;
             if (_editingPointFeature?.House is not null) return _editingPointFeature.House.HouseType ?? string.Empty;
+            if (_editingPointFeature?.Asset is not null) return _editingPointFeature.Asset.Style ?? string.Empty;
             return string.Empty;
         }
     }
 
     private void SetEditingPointFeatureStyle(string style)
     {
+        // A new style starts at that style's current version.
         if (_editingPointFeature?.Tree is not null)
         {
             _editingPointFeature.Tree.TreeType = style;
+            _editingPointFeature.Tree.AssetVersion = GetLatestAssetVersion("tree", style);
             TrackEditedPointFeature(_editingPointFeature);
             _ = InvokeAsync(DrawAsync);
         }
         else if (_editingPointFeature?.House is not null)
         {
             _editingPointFeature.House.HouseType = style;
+            _editingPointFeature.House.AssetVersion = GetLatestAssetVersion("house", style);
+            TrackEditedPointFeature(_editingPointFeature);
+            _ = InvokeAsync(DrawAsync);
+        }
+        else if (_editingPointFeature?.Asset is not null)
+        {
+            _editingPointFeature.Asset.Style = style;
+            _editingPointFeature.Asset.AssetVersion = GetLatestAssetVersion(_editingPointFeature.Asset.AssetType, style);
             TrackEditedPointFeature(_editingPointFeature);
             _ = InvokeAsync(DrawAsync);
         }
@@ -4786,8 +5060,9 @@ public partial class MapEditor
     {
         get
         {
-            if (_editingPointFeature?.Tree is not null) return TreeStyles;
-            if (_editingPointFeature?.House is not null) return HouseStyles;
+            if (_editingPointFeature?.Tree is not null) return GetStylesForPlacement(PlacementType.Tree);
+            if (_editingPointFeature?.House is not null) return GetStylesForPlacement(PlacementType.House);
+            if (_editingPointFeature?.Asset is not null) return AssetCatalog.GetStyleIds(_editingPointFeature.Asset.AssetType);
             return Array.Empty<string>();
         }
     }
@@ -4796,6 +5071,7 @@ public partial class MapEditor
     {
         if (_editingPointFeature?.Tree is not null) return "Tree";
         if (_editingPointFeature?.House is not null) return "House";
+        if (_editingPointFeature?.Asset is not null) return AssetCatalog.GetType(_editingPointFeature.Asset.AssetType)?.DisplayName ?? "Asset";
         if (_editingPointFeature?.Character is not null) return "Character";
         return "Feature";
     }
@@ -4804,6 +5080,7 @@ public partial class MapEditor
     {
         if (_editingPointFeature?.Tree is not null) return PlacementType.Tree;
         if (_editingPointFeature?.House is not null) return PlacementType.House;
+        if (_editingPointFeature?.Asset is not null) return PlacementType.Asset;
         return null;
     }
 
@@ -4888,6 +5165,7 @@ public partial class MapEditor
     private void TrackEditedCharacter(CharacterFeatureDto character, bool redraw)
     {
         // in-place mutation on _liveCharacters item; diff detects at save time
+        _dirtyHint = true;
         if (redraw)
         {
             _ = InvokeAsync(DrawAsync);
@@ -4930,7 +5208,7 @@ public partial class MapEditor
 
     private string EditingCharacterType
     {
-        get => _editingCharacter?.CharacterType ?? CharacterStyles.First();
+        get => _editingCharacter?.CharacterType ?? GetStylesForPlacement(PlacementType.Character).First();
         set
         {
             if (_editingCharacter is null || _isCharacterEditorReadOnly)
@@ -4938,7 +5216,7 @@ public partial class MapEditor
                 return;
             }
 
-            _editingCharacter.CharacterType = value ?? CharacterStyles.First();
+            _editingCharacter.CharacterType = value ?? GetStylesForPlacement(PlacementType.Character).First();
             OnCharacterTypeChanged();
         }
     }
@@ -5260,6 +5538,17 @@ public partial class MapEditor
 
                 return new RelationshipTargetSelection(pointFeature.House.Id, false);
             }
+
+            if (pointFeature.Asset is not null)
+            {
+                if (pointFeature.Asset.Id <= 0)
+                {
+                    error = "Target must be saved before adding relationships.";
+                    return null;
+                }
+
+                return new RelationshipTargetSelection(pointFeature.Asset.Id, false);
+            }
         }
 
         var polygon = FindSavedPolygonAtPoint(mapX, mapY);
@@ -5313,6 +5602,7 @@ public partial class MapEditor
 
     private void StageRelationship(AddCharacterRelationshipDto request)
     {
+        _dirtyHint = true;
         var existing = _stagedRelationships.FirstOrDefault(relationship =>
             relationship.SourceCharacterId == request.SourceCharacterId
             && relationship.TargetFeatureId == request.TargetFeatureId);
@@ -5430,6 +5720,7 @@ public partial class MapEditor
 
     private void StageRelationshipDeletion(int relationshipId, int sourceCharacterId, int targetFeatureId)
     {
+        _dirtyHint = true;
         if (relationshipId <= 0 || sourceCharacterId <= 0 || targetFeatureId <= 0)
         {
             return;
@@ -5503,6 +5794,7 @@ public partial class MapEditor
             item.SourceCharacterId == _editingCharacter.Id
             && item.TargetFeatureId == relationship.TargetFeatureId);
 
+        _dirtyHint = true;
         _updatedRelationships[relationship.Id] = new UpdateCharacterRelationshipDto
         {
             Id = relationship.Id,
@@ -5631,6 +5923,13 @@ public partial class MapEditor
         if (_liveHouses.Any(item => item.Id == targetId))
         {
             return $"House #{targetId}";
+        }
+
+        var targetAsset = _liveAssets.FirstOrDefault(item => item.Id == targetId);
+        if (targetAsset is not null)
+        {
+            var assetName = AssetCatalog.GetStyleDisplayName(targetAsset.AssetType, targetAsset.Style) ?? targetAsset.AssetType;
+            return $"{assetName} #{targetId}";
         }
 
         if (_liveLandPolygons.Any(item => item.Id == targetId))
@@ -5864,6 +6163,16 @@ public partial class MapEditor
             return true;
         }
 
+        if (feature.Asset is not null)
+        {
+            var clone = CloneDto(feature.Asset);
+            clone.Id = 0;
+            clone.X = newX;
+            clone.Y = newY;
+            _liveAssets.Add(clone);
+            return true;
+        }
+
         if (feature.Character is not null)
         {
             var clone = CloneDto(feature.Character);
@@ -6050,7 +6359,8 @@ public partial class MapEditor
 
     private float GetDuplicateOffset()
     {
-        return MathF.Max(16f, GetEditHitRadius() * 1.5f);
+        // Screen-relative (about 30 px), so duplicates land beside the original at any zoom.
+        return GetEditHitRadius() * 1.5f;
     }
 
     // featureTypeFilter ("Land" or "Water") restricts which pool is searched.
@@ -6101,6 +6411,7 @@ public partial class MapEditor
         if (_editingPointFeature is not null
             && ((_editingPointFeature.Tree is not null && _editingPointFeature.Tree == feature.Tree)
                 || (_editingPointFeature.House is not null && _editingPointFeature.House == feature.House)
+                || (_editingPointFeature.Asset is not null && _editingPointFeature.Asset == feature.Asset)
                 || (_editingPointFeature.Character is not null && _editingPointFeature.Character == feature.Character)))
         {
             ClearEditSelection(true);
@@ -6128,6 +6439,18 @@ public partial class MapEditor
             }
             RemoveStagedRelationshipChangesForTarget(feature.House.Id);
             status = "House erased (unsaved).";
+            return true;
+        }
+
+        if (feature.Asset is not null)
+        {
+            _liveAssets.Remove(feature.Asset);
+            if (feature.Asset.Id > 0)
+            {
+                RemoveTitlesForTargetFeature(feature.Asset.Id);
+            }
+            RemoveStagedRelationshipChangesForTarget(feature.Asset.Id);
+            status = $"{AssetCatalog.GetStyleDisplayName(feature.Asset.AssetType, feature.Asset.Style) ?? "Asset"} erased (unsaved).";
             return true;
         }
 
@@ -6201,6 +6524,7 @@ public partial class MapEditor
 
         if (_eraserTarget == EraserTarget.Tree
             || _eraserTarget == EraserTarget.House
+            || _eraserTarget == EraserTarget.Asset
             || _eraserTarget == EraserTarget.Character)
         {
             erased = TryErasePointFeatureAtPoint(mapX, mapY, _eraserTarget, out status);
@@ -6322,6 +6646,7 @@ public partial class MapEditor
         var bestDistance = float.MaxValue;
         var considerTrees = target == EraserTarget.All || target == EraserTarget.Tree;
         var considerHouses = target == EraserTarget.All || target == EraserTarget.House;
+        var considerAssets = target == EraserTarget.All || target == EraserTarget.Asset;
         var considerCharacters = includeCharacters && (target == EraserTarget.All || target == EraserTarget.Character);
         // null = search all layers; set when the eraser is active (respects active layer selection).
         var activeLayerIndex = restrictToActiveLayer ? _activeAreaLayer?.LayerIndex : null;
@@ -6333,15 +6658,13 @@ public partial class MapEditor
                 return;
             }
 
-            // Tree sprite is 48 map-units tall, anchored at the bottom (feet = stored Y).
-            // Shift the test point up by half the height so clicks land on the trunk/canopy.
-            // Hit radius also scales with Size so larger trees aren't harder to click.
-            const float treeCenterOffsetY = 24f;
-            const float treeHitRadius = 26f;
+            // Anchored at the bottom (feet = stored Y): test around the middle of the object's
+            // natural height (registry, meters) x Size. Never smaller than the screen threshold.
+            var (treeCenterOffsetY, treeHitRadius) = GetHitShape("tree", tree.TreeType, tree.AssetVersion, tree.Size, threshold);
             var dx = tree.X - mapX;
-            var dy = (tree.Y - treeCenterOffsetY * tree.Size) - mapY;
+            var dy = (tree.Y - treeCenterOffsetY) - mapY;
             var distance = (dx * dx) + (dy * dy);
-            var scaledRadius = treeHitRadius * tree.Size;
+            var scaledRadius = treeHitRadius;
             if (distance > scaledRadius * scaledRadius || distance >= bestDistance)
             {
                 return;
@@ -6364,14 +6687,12 @@ public partial class MapEditor
                 return;
             }
 
-            // House sprite is 96 map-units tall, anchored at the bottom (same convention as trees).
-            // Offset and radius are larger proportionally to the taller sprite.
-            const float houseCenterOffsetY = 48f;
-            const float houseHitRadius = 52f;
+            // Same convention as trees.
+            var (houseCenterOffsetY, houseHitRadius) = GetHitShape("house", house.HouseType, house.AssetVersion, house.Size, threshold);
             var dx = house.X - mapX;
-            var dy = (house.Y - houseCenterOffsetY * house.Size) - mapY;
+            var dy = (house.Y - houseCenterOffsetY) - mapY;
             var distance = (dx * dx) + (dy * dy);
-            var scaledRadius = houseHitRadius * house.Size;
+            var scaledRadius = houseHitRadius;
             if (distance > scaledRadius * scaledRadius || distance >= bestDistance)
             {
                 return;
@@ -6394,10 +6715,9 @@ public partial class MapEditor
                 return;
             }
 
-            // Character sprite is 24 map-units tall (feet at Y, head at Y-24).
-            // Test against the midpoint (Y-12). Characters have no Size scaling, so we use
-            // the caller-supplied threshold rather than a scaled radius.
-            const float characterCenterOffsetY = 12f;
+            // Feet at Y; test against the middle of the figure's natural height. Characters have no
+            // Size scaling, so we use the caller-supplied threshold rather than a scaled radius.
+            var characterCenterOffsetY = GetHitShape("character", character.CharacterType, character.AssetVersion, 1f, threshold).CenterOffsetY;
             var dx = character.X - mapX;
             var dy = (character.Y - characterCenterOffsetY) - mapY;
             var distance = (dx * dx) + (dy * dy);
@@ -6432,6 +6752,38 @@ public partial class MapEditor
             }
         }
 
+        void ConsiderAsset(AssetFeatureDto asset, bool isStaged)
+        {
+            if (activeLayerIndex is not null && asset.LayerIndex != activeLayerIndex.Value)
+            {
+                return;
+            }
+
+            var (assetCenterOffsetY, assetHitRadius) = GetHitShape(asset.AssetType, asset.Style, asset.AssetVersion, asset.Size, threshold);
+            var dx = asset.X - mapX;
+            var dy = (asset.Y - assetCenterOffsetY) - mapY;
+            var distance = (dx * dx) + (dy * dy);
+            if (distance > assetHitRadius * assetHitRadius || distance >= bestDistance)
+            {
+                return;
+            }
+
+            bestDistance = distance;
+            best = new EditingPointFeature
+            {
+                Asset = asset,
+                IsStaged = isStaged
+            };
+        }
+
+        if (considerAssets)
+        {
+            foreach (var asset in _liveAssets)
+            {
+                ConsiderAsset(asset, asset.Id == 0);
+            }
+        }
+
         if (considerCharacters)
         {
             foreach (var character in _liveCharacters)
@@ -6441,6 +6793,17 @@ public partial class MapEditor
         }
 
         return best;
+    }
+
+    // Where to test clicks on a placed object, in meters: half its natural height above the anchor,
+    // and a radius of half its largest dimension, both x size. minRadius keeps tiny objects clickable.
+    private (float CenterOffsetY, float Radius) GetHitShape(string typeId, string? style, int version, float size, float minRadius)
+    {
+        var entry = AssetCatalog.Resolve(typeId, style, null, version);
+        var height = entry?.Size?.Height ?? 10f;
+        var largest = entry?.ObjectMeters ?? 10f;
+        var scale = size > 0f ? size : 1f;
+        return (height * 0.5f * scale, MathF.Max(largest * 0.5f * scale, minRadius));
     }
 
     // Uses GetTitlePosition for hit testing so the click target matches the rendered label —
@@ -6594,6 +6957,11 @@ public partial class MapEditor
             return new MapPointDto { X = feature.House.X, Y = feature.House.Y };
         }
 
+        if (feature.Asset is not null)
+        {
+            return new MapPointDto { X = feature.Asset.X, Y = feature.Asset.Y };
+        }
+
         if (feature.Character is not null)
         {
             return new MapPointDto { X = feature.Character.X, Y = feature.Character.Y };
@@ -6660,6 +7028,12 @@ public partial class MapEditor
             {
                 return new MapPointDto { X = house.X, Y = house.Y };
             }
+
+            var asset = _liveAssets.FirstOrDefault(candidate => candidate.Id == targetId);
+            if (asset is not null)
+            {
+                return new MapPointDto { X = asset.X, Y = asset.Y };
+            }
         }
 
         if (title.Points is not null && title.Points.Count >= 3)
@@ -6683,6 +7057,13 @@ public partial class MapEditor
         {
             feature.House.X = mapX;
             feature.House.Y = mapY;
+            return;
+        }
+
+        if (feature.Asset is not null)
+        {
+            feature.Asset.X = mapX;
+            feature.Asset.Y = mapY;
             return;
         }
 
@@ -6781,13 +7162,23 @@ public partial class MapEditor
     private float GetBrushSpacing()
     {
         var normalized = (_brushTightness - 1f) / 9f;
-        return BrushMaxSpacing - ((BrushMaxSpacing - BrushMinSpacing) * normalized);
+        var factor = BrushMaxSpacing - ((BrushMaxSpacing - BrushMinSpacing) * normalized);
+        return factor * GetPlacementFootprintMeters();
     }
 
     private float GetBrushRadius()
     {
         var normalized = (_brushSize - 1f) / 9f;
-        return BrushMinRadius + ((BrushMaxRadius - BrushMinRadius) * normalized);
+        return (BrushMinRadius + ((BrushMaxRadius - BrushMinRadius) * normalized)) / _zoom;
+    }
+
+    // Footprint width (meters) of what the brush/polygon fill is placing, including its size multiplier.
+    private float GetPlacementFootprintMeters()
+    {
+        var typeId = GetAssetTypeId(_placementType);
+        var entry = typeId is null ? null : AssetCatalog.Resolve(typeId, GetStyleForPlacement(_placementType));
+        var width = entry?.Size?.Width ?? 10f;
+        return MathF.Max(0.5f, width * GetPointSizeForPlacement(_placementType));
     }
 
     private float GetBrushStampSpacing()
@@ -6800,7 +7191,8 @@ public partial class MapEditor
     private float GetPolygonSpacing()
     {
         var normalized = (_polygonDensity - 1f) / 9f;
-        return PolygonMaxSpacing - ((PolygonMaxSpacing - PolygonMinSpacing) * normalized);
+        var factor = PolygonMaxSpacing - ((PolygonMaxSpacing - PolygonMinSpacing) * normalized);
+        return factor * GetPlacementFootprintMeters();
     }
 
     private void PlacePointFeature(float mapX, float mapY)
@@ -6826,7 +7218,29 @@ public partial class MapEditor
                 Y = mapY,
                 HouseType = selectedStyle,
                 LayerIndex = layerIndex,
-                Size = selectedSize
+                Size = selectedSize,
+                AssetVersion = GetLatestAssetVersion("house", selectedStyle),
+                Seed = NewSeed()
+            });
+        }
+        else if (_placementType == PlacementType.Asset)
+        {
+            if (string.IsNullOrEmpty(_selectedAssetTypeId))
+            {
+                return;
+            }
+
+            _liveAssets.Add(new AssetFeatureDto
+            {
+                X = mapX,
+                Y = mapY,
+                AssetType = _selectedAssetTypeId,
+                Style = selectedStyle,
+                Variant = "default",
+                LayerIndex = layerIndex,
+                Size = selectedSize,
+                AssetVersion = GetLatestAssetVersion(_selectedAssetTypeId, selectedStyle),
+                Seed = NewSeed()
             });
         }
         else if (_placementType == PlacementType.Character)
@@ -6836,6 +7250,7 @@ public partial class MapEditor
                 X = mapX,
                 Y = mapY,
                 CharacterType = selectedStyle,
+                AssetVersion = GetLatestAssetVersion("character", selectedStyle),
                 LayerIndex = layerIndex,
                 Name = string.Empty,
                 Background = string.Empty,
@@ -6851,7 +7266,9 @@ public partial class MapEditor
                 Y = mapY,
                 TreeType = selectedStyle,
                 LayerIndex = layerIndex,
-                Size = selectedSize
+                Size = selectedSize,
+                AssetVersion = GetLatestAssetVersion("tree", selectedStyle),
+                Seed = NewSeed()
             });
         }
     }
@@ -6876,7 +7293,7 @@ public partial class MapEditor
                 return false;
             }
 
-            var targetIdValue = target.Tree?.Id ?? target.House?.Id ?? 0;
+            var targetIdValue = target.Tree?.Id ?? target.House?.Id ?? target.Asset?.Id ?? 0;
             if (target.IsStaged || targetIdValue <= 0)
             {
                 _statusMessage = "Save the feature before adding a title.";
@@ -6937,6 +7354,19 @@ public partial class MapEditor
         return NormalizeTitleName(result);
     }
 
+    // Signed area (shoelace formula), in square meters.
+    private static float GetPolygonArea(IReadOnlyList<MapPointDto> points)
+    {
+        var sum = 0d;
+        for (var i = 0; i < points.Count; i++)
+        {
+            var a = points[i];
+            var b = points[(i + 1) % points.Count];
+            sum += ((double)a.X * b.Y) - ((double)b.X * a.Y);
+        }
+        return (float)(sum / 2d);
+    }
+
     // Grid-samples the bounding box at the current polygon density spacing, adds jitter,
     // then point-in-polygon tests each candidate before placing. Capped at PolygonMaxPoints.
     private int PlacePolygonPointFeatures(IReadOnlyList<MapPointDto> points)
@@ -6960,6 +7390,16 @@ public partial class MapEditor
         {
             spacing = 0.5f;
         }
+
+        // A large area (in meters) would need more objects than the cap: widen the spacing so the capped
+        // number covers the whole polygon evenly instead of filling its top rows, and so the candidate
+        // grid over the bounding box stays a bounded size.
+        var area = MathF.Abs(GetPolygonArea(points));
+        if (area > 0f)
+        {
+            spacing = MathF.Max(spacing, MathF.Sqrt(area / PolygonMaxPoints));
+        }
+        spacing = MathF.Max(spacing, MathF.Sqrt((maxX - minX) * (maxY - minY) / (PolygonMaxPoints * 50f)));
 
         var polygon = new AreaPolygonDto
         {
@@ -7011,14 +7451,16 @@ public partial class MapEditor
     // viewport. Uses sine-wave radial perturbation + jitter, then smooths via SmoothClosedPolygon.
     private List<MapPointDto> BuildStarterLandMassPoints()
     {
-        const float mapEdgePadding = 24f;
+        // Sized to what is on screen (the map is in meters and may be any size).
+        var mapEdgePadding = 24f / _zoom;
         var maxAllowedRadius = MathF.Min((MapWidth * 0.5f) - mapEdgePadding, (MapHeight * 0.5f) - mapEdgePadding);
-        if (maxAllowedRadius < 50f)
+        if (maxAllowedRadius < 50f / _zoom)
         {
             return new List<MapPointDto>();
         }
 
-        var targetRadius = 220f + (float)(Random.Shared.NextDouble() * 110f);
+        var visibleSpan = MathF.Min(CanvasWidth, CanvasHeight) / _zoom;
+        var targetRadius = visibleSpan * (0.18f + (float)(Random.Shared.NextDouble() * 0.09f));
         targetRadius = MathF.Min(targetRadius, maxAllowedRadius);
 
         var viewCenter = GetViewportCenterMapPoint();
@@ -7152,6 +7594,10 @@ public partial class MapEditor
             PlacePointFeature(centerX, centerY);
             return 1;
         }
+
+        // Zoomed far out, the brush covers a huge area in meters: widen the spacing so the stamp's
+        // capped number of objects spreads over the whole circle instead of bunching along its top edge.
+        spacing = MathF.Max(spacing, radius * MathF.Sqrt(MathF.PI / BrushMaxPointsPerStamp));
 
         if (radius < spacing * 0.75f)
         {
@@ -7344,8 +7790,12 @@ public partial class MapEditor
                 X = tree.X,
                 Y = tree.Y,
                 StyleKey = tree.TreeType,
+                AssetVersion = tree.AssetVersion,
                 IsStaged = tree.Id == 0,
-                Size = NormalizePointSize(tree.Size)
+                Size = NormalizePointSize(tree.Size),
+                Rotation = tree.Rotation,
+                MirrorX = tree.MirrorX,
+                Seed = tree.Seed
             });
         }
 
@@ -7357,9 +7807,18 @@ public partial class MapEditor
                 X = house.X,
                 Y = house.Y,
                 StyleKey = house.HouseType,
+                AssetVersion = house.AssetVersion,
                 IsStaged = house.Id == 0,
-                Size = NormalizePointSize(house.Size)
+                Size = NormalizePointSize(house.Size),
+                Rotation = house.Rotation,
+                MirrorX = house.MirrorX,
+                Seed = house.Seed
             });
+        }
+
+        foreach (var asset in _liveAssets)
+        {
+            pointFeatures.Add(ToRenderFeature(asset, asset.Id == 0));
         }
 
         foreach (var character in _liveCharacters)
@@ -7370,6 +7829,7 @@ public partial class MapEditor
                 X = character.X,
                 Y = character.Y,
                 StyleKey = character.CharacterType,
+                AssetVersion = character.AssetVersion,
                 IsStaged = character.Id == 0,
                 Size = 1f
             });
@@ -7450,6 +7910,8 @@ public partial class MapEditor
                             IsStaged = _editingPointFeature.IsStaged,
                             Size = NormalizePointSize(_editingPointFeature.House.Size)
                         }
+                        : _editingPointFeature.Asset is not null
+                            ? ToRenderFeature(_editingPointFeature.Asset, _editingPointFeature.IsStaged)
                         : _editingPointFeature.Character is not null
                             ? new MapPointFeatureDto
                             {
@@ -7487,6 +7949,22 @@ public partial class MapEditor
         };
     }
 
+    private static MapPointFeatureDto ToRenderFeature(AssetFeatureDto asset, bool isStaged) => new()
+    {
+        FeatureType = "Asset",
+        AssetType = asset.AssetType,
+        X = asset.X,
+        Y = asset.Y,
+        StyleKey = asset.Style,
+        Variant = asset.Variant,
+        AssetVersion = asset.AssetVersion,
+        IsStaged = isStaged,
+        Size = NormalizePointSize(asset.Size),
+        Rotation = asset.Rotation,
+        MirrorX = asset.MirrorX,
+        Seed = asset.Seed
+    };
+
     private enum PlacementType
     {
         Tree,
@@ -7494,7 +7972,9 @@ public partial class MapEditor
         Character,
         Title,
         Land,
-        Water
+        Water,
+        // Any registry asset type without a built-in feature; the type is _selectedAssetTypeId.
+        Asset
     }
 
     private enum EraserTarget
@@ -7504,7 +7984,8 @@ public partial class MapEditor
         House,
         Character,
         Land,
-        Water
+        Water,
+        Asset
     }
 
     private enum MapToolType
@@ -7534,6 +8015,7 @@ public partial class MapEditor
     {
         public List<TreeFeatureDto> Trees { get; init; } = new();
         public List<HouseFeatureDto> Houses { get; init; } = new();
+        public List<AssetFeatureDto> Assets { get; init; } = new();
         public List<CharacterFeatureDto> Characters { get; init; } = new();
         public List<TitleFeatureDto> Titles { get; init; } = new();
         public List<AreaPolygonDto> WaterPolygons { get; init; } = new();
@@ -7551,6 +8033,7 @@ public partial class MapEditor
     {
         public List<TreeFeatureDto> Trees { get; init; } = new();
         public List<HouseFeatureDto> Houses { get; init; } = new();
+        public List<AssetFeatureDto> Assets { get; init; } = new();
         public List<TitleFeatureDto> Titles { get; init; } = new();
         public List<AreaPolygonDto> WaterPolygons { get; init; } = new();
         public List<AreaPolygonDto> LandPolygons { get; init; } = new();
@@ -7566,6 +8049,7 @@ public partial class MapEditor
     {
         public TreeFeatureDto? Tree { get; init; }
         public HouseFeatureDto? House { get; init; }
+        public AssetFeatureDto? Asset { get; init; }
         public CharacterFeatureDto? Character { get; init; }
         public bool IsStaged { get; init; }
     }

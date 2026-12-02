@@ -1,123 +1,481 @@
-.landing-page {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: calc(100vh - 3.5rem);
-    margin: -1.1rem -1rem 0;
-    padding: 2rem 1rem;
+/* ── Landing ───────────────────────────────────────────────────────────── */
+.landing {
+    position: relative;
+    min-height: 100%;
+    overflow: hidden;
+    background:
+        radial-gradient(ellipse 60% 55% at 72% 38%, rgba(216, 173, 92, 0.10), transparent 70%),
+        radial-gradient(ellipse 50% 40% at 10% 100%, rgba(116, 193, 174, 0.05), transparent 70%);
 }
 
 .landing-hero {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
     align-items: center;
-    gap: 2.5rem;
-    text-align: center;
+    gap: clamp(2rem, 5vw, 5rem);
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: clamp(2rem, 6vh, 4.5rem) 2.5rem 2.5rem;
+    /* leave the feature cards peeking above the fold so the page invites a scroll */
+    min-height: calc(100vh - var(--header-h) - 8.5rem);
 }
 
-.landing-title-block {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.6rem;
+.landing-copy {
+    position: relative;
+    z-index: 2;
+    max-width: 560px;
+}
+
+.landing-eyebrow {
+    animation: rise 700ms var(--ease-out) both;
 }
 
 .landing-title {
-    font-size: clamp(3rem, 10vw, 6rem);
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    color: var(--inkr-gold-400);
-    text-shadow:
-        0 2px 24px rgba(223, 187, 104, 0.35),
-        0 1px 4px rgba(11, 7, 4, 0.7);
-    margin: 0;
-    line-height: 1.1;
+    margin: 0.9rem 0 1.1rem;
+    font-family: var(--font-display);
+    font-size: clamp(3rem, 6.2vw, 5.6rem);
+    font-weight: 600;
+    line-height: 0.98;
+    letter-spacing: -0.012em;
+    color: var(--text-1);
+    animation: rise 800ms 80ms var(--ease-out) both;
 }
 
-.landing-subtitle {
-    font-size: clamp(1rem, 3vw, 1.35rem);
-    color: var(--inkr-paper-300);
-    letter-spacing: 0.06em;
-    margin: 0;
+.landing-title em {
+    font-style: italic;
+    font-weight: 500;
+    color: var(--gold-400);
+    background: linear-gradient(180deg, var(--gold-200), var(--gold-500));
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    padding-right: 0.06em;
+}
+
+.landing-lede {
+    max-width: 30rem;
+    margin: 0 0 2rem;
+    font-size: clamp(1.08rem, 1.4vw, 1.25rem);
+    line-height: 1.55;
+    color: var(--text-2);
+    animation: rise 800ms 160ms var(--ease-out) both;
 }
 
 .landing-buttons {
     display: flex;
-    gap: 1.25rem;
     flex-wrap: wrap;
-    justify-content: center;
+    gap: 0.75rem;
+    animation: rise 800ms 240ms var(--ease-out) both;
 }
 
 .landing-btn {
-    min-width: 9rem;
-    padding: 0.75rem 2rem;
-    font-size: 1.1rem;
-    border-radius: 0.65rem;
-    letter-spacing: 0.04em;
-    transition: transform 90ms ease, box-shadow 90ms ease;
+    padding: 0.85rem 1.45rem;
+    font-size: 1.05rem;
 }
 
-.landing-btn:not(:disabled):hover {
-    transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(11, 7, 4, 0.45);
+.landing-btn-primary .ir-icon {
+    transition: transform 200ms var(--ease-out);
 }
 
-.landing-btn-primary {
-    color: #2b1a0f;
-    background-color: var(--inkr-gold-500);
-    border-color: var(--inkr-gold-700);
-}
-
-.landing-btn-primary:hover,
-.landing-btn-primary:focus {
-    color: #2b1a0f;
-    background-color: var(--inkr-gold-400);
-    border-color: var(--inkr-gold-600);
+.landing-btn-primary:hover .ir-icon {
+    transform: translateX(3px);
 }
 
 .landing-btn-secondary {
-    color: var(--inkr-paper-200);
-    border-color: var(--inkr-wood-600);
-    background-color: rgba(31, 19, 11, 0.3);
+    --ir-btn-bg: rgba(255, 255, 255, 0.03);
+    --ir-btn-border: var(--line-strong);
 }
 
-.landing-btn-secondary:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-}
-
-/* Login modal overlay */
-.landing-login-overlay {
-    position: fixed;
-    inset: 0;
-    background: rgba(11, 7, 4, 0.72);
+.landing-assurances {
     display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.4rem;
+    margin: 1.75rem 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.9rem;
+    color: var(--text-3);
+    animation: rise 800ms 320ms var(--ease-out) both;
+}
+
+.landing-assurances li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.landing-assurances ::deep .ir-icon {
+    color: var(--gold-600);
+}
+
+/* ── Hero art ──────────────────────────────────────────────────────────── */
+.landing-art {
+    position: relative;
+    perspective: 1400px;
+}
+
+.hero-glow {
+    position: absolute;
+    inset: 8% 4% -2%;
+    background: radial-gradient(ellipse at 50% 55%, rgba(216, 173, 92, 0.22), transparent 65%);
+    filter: blur(30px);
+    animation: fade 1.6s ease both;
+}
+
+.hero-sheet {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 8px;
+    transform: rotate(-1.6deg);
+    box-shadow:
+        0 2px 0 rgba(255, 255, 255, 0.05),
+        0 30px 70px rgba(0, 0, 0, 0.6),
+        0 10px 22px rgba(0, 0, 0, 0.45);
+    animation:
+        sheet-in 1000ms var(--ease-out) both,
+        sheet-float 9s 1.2s ease-in-out infinite alternate;
+}
+
+.sheet-paper {
+    fill: #efe2c2;
+}
+
+.sea {
+    opacity: 0;
+    animation: fade 900ms 300ms ease forwards;
+}
+
+.shore {
+    fill: none;
+    stroke: #d7e6ec;
+    stroke-width: 12;
+    stroke-linejoin: round;
+    opacity: 0;
+    animation: fade-to 700ms 1700ms ease forwards;
+    --to: 0.55;
+}
+
+.land,
+.islet-land {
+    fill: url(#hero-land);
+    /* pull the tileset green toward the parchment palette */
+    filter: saturate(0.72) brightness(0.96) sepia(0.12);
+    opacity: 0;
+    animation: fade 900ms 1500ms ease forwards;
+}
+
+.coast-ink {
+    fill: none;
+    stroke: #3b2a19;
+    stroke-width: 2.2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    stroke-dasharray: 1000;
+    stroke-dashoffset: 1000;
+    animation: draw 2000ms 500ms cubic-bezier(0.55, 0.1, 0.35, 1) forwards;
+}
+
+.coast-ink--islet {
+    animation-delay: 2100ms;
+    animation-duration: 600ms;
+}
+
+.lake {
+    fill: #8fb9d0;
+    stroke: #3b2a19;
+    stroke-width: 1.4;
+    opacity: 0;
+    animation: fade 700ms 2100ms ease forwards;
+}
+
+.river {
+    fill: none;
+    stroke: #8fb9d0;
+    stroke-width: 4;
+    stroke-linecap: round;
+    stroke-dasharray: 100;
+    stroke-dashoffset: 100;
+    animation: draw 900ms 2300ms ease-out forwards;
+}
+
+.mountains path {
+    fill: none;
+    stroke: #3b2a19;
+    stroke-width: 1.6;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    opacity: 0;
+    animation: fade 600ms 2400ms ease forwards;
+}
+
+.mountains .hatch {
+    stroke-width: 0.9;
+}
+
+.route {
+    fill: none;
+    stroke: #7a3b22;
+    stroke-width: 1.6;
+    stroke-dasharray: 0.5 5;
+    stroke-linecap: round;
+    opacity: 0;
+    animation: fade-to 700ms 3600ms ease forwards;
+    --to: 0.8;
+}
+
+.stamp {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    opacity: 0;
+    transform: scale(0.2) translateY(6px);
+}
+
+.stamp image {
+    filter: drop-shadow(0 1.5px 1px rgba(40, 28, 15, 0.45));
+}
+
+.tree {
+    animation: stamp 520ms calc(2600ms + var(--d) * 85ms) var(--ease-spring) forwards;
+}
+
+.house {
+    animation: stamp 520ms calc(3400ms + var(--d) * 120ms) var(--ease-spring) forwards;
+}
+
+.person {
+    animation: stamp 520ms 3950ms var(--ease-spring) forwards;
+}
+
+.callout {
+    opacity: 0;
+    animation: fade 700ms 4300ms ease forwards;
+}
+
+.callout-name {
+    font-family: var(--font-display);
+    font-size: 11.5px;
+    font-weight: 700;
+    fill: #3b2a19;
+}
+
+.callout-role {
+    font-family: var(--font-display);
+    font-size: 8.4px;
+    font-style: italic;
+    fill: #6b4f33;
+}
+
+.label {
+    font-family: var(--font-display);
+    font-style: italic;
+    font-weight: 600;
+    font-size: 15px;
+    fill: #3b2a19;
+    paint-order: stroke;
+    stroke: rgba(239, 226, 194, 0.75);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+    opacity: 0;
+    animation: fade 800ms calc(3700ms + var(--d) * 150ms) ease forwards;
+}
+
+.label--region {
+    font-style: normal;
+    font-size: 12px;
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+}
+
+.label--sea {
+    font-style: normal;
+    font-size: 11px;
+    letter-spacing: 0.42em;
+    fill: #355467;
+    stroke: none;
+}
+
+.compass {
+    opacity: 0;
+    animation: fade 900ms 1100ms ease forwards;
+}
+
+.compass-n {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 11px;
+    fill: #3b2a19;
+}
+
+.cartouche {
+    opacity: 0;
+    animation: fade 900ms 700ms ease forwards;
+}
+
+.cartouche-title {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 14px;
+    fill: #3b2a19;
+}
+
+.cartouche-sub {
+    font-family: var(--font-display);
+    font-style: italic;
+    font-size: 9px;
+    fill: #6b4f33;
+}
+
+/* ── Feature cards ─────────────────────────────────────────────────────── */
+.landing-features {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.25rem;
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 0 2.5rem 3rem;
+}
+
+.feature-card {
+    position: relative;
+    padding: 1.5rem 1.5rem 1.6rem;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent), var(--ink-850);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--highlight);
+    animation: rise 700ms calc(500ms + var(--i) * 120ms) var(--ease-out) both;
+    transition: border-color 200ms ease, transform 240ms var(--ease-out);
+}
+
+.feature-card:hover {
+    border-color: rgba(216, 173, 92, 0.28);
+    transform: translateY(-3px);
+}
+
+.feature-icon {
+    display: inline-flex;
     align-items: center;
     justify-content: center;
+    width: 46px;
+    height: 46px;
+    margin-bottom: 1rem;
+    border-radius: 13px;
+    color: var(--gold-400);
+    background: var(--gold-tint);
+    border: 1px solid rgba(216, 173, 92, 0.28);
+}
+
+.feature-title {
+    margin: 0 0 0.45rem;
+    font-size: 1.55rem;
+}
+
+.feature-card p {
+    margin: 0;
+    color: var(--text-2);
+    line-height: 1.55;
+}
+
+.landing-footer {
+    padding: 1.5rem 2.5rem 2.25rem;
+    text-align: center;
+    font-size: 0.88rem;
+    color: var(--text-3);
+    border-top: 1px solid var(--line);
+    max-width: 1360px;
+    margin: 0 auto;
+}
+
+.landing-footer span {
+    font-family: var(--font-display);
+    font-size: 1.05rem;
+    color: var(--text-2);
+}
+
+.landing-footer em {
+    color: var(--gold-500);
+}
+
+/* ── Sign-in dialog ────────────────────────────────────────────────────── */
+.landing-login-overlay {
     z-index: 1300;
-    padding: 1.5rem;
-    backdrop-filter: blur(2px);
 }
 
 .landing-login-card {
-    width: min(400px, 95vw);
-    background:
-        linear-gradient(155deg, rgba(121, 83, 52, 0.2), rgba(31, 19, 11, 0.08)),
-        linear-gradient(180deg, var(--inkr-wood-700) 0%, var(--inkr-wood-800) 100%);
-    border: 1px solid var(--inkr-wood-600);
-    border-radius: 0.9rem;
-    box-shadow: 0 20px 48px rgba(11, 7, 4, 0.55);
+    width: min(420px, 95vw);
     overflow: hidden;
 }
 
 .landing-login-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.9rem 1.1rem;
-    border-bottom: 1px solid var(--inkr-gold-800);
-    font-size: 0.9rem;
-    font-weight: 600;
-    color: var(--inkr-paper-200);
-    background: linear-gradient(180deg, rgba(31, 19, 11, 0.42), rgba(31, 19, 11, 0.06));
+    padding-bottom: 0.75rem;
+}
+
+/* ── Keyframes ─────────────────────────────────────────────────────────── */
+@keyframes rise {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes fade-to {
+    from { opacity: 0; }
+    to { opacity: var(--to, 1); }
+}
+
+@keyframes draw {
+    to { stroke-dashoffset: 0; }
+}
+
+@keyframes stamp {
+    0% { opacity: 0; transform: scale(0.2) translateY(6px); }
+    60% { opacity: 1; }
+    100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes sheet-in {
+    from { opacity: 0; transform: rotate(-4deg) translateY(30px) scale(0.96); }
+    to { opacity: 1; transform: rotate(-1.6deg) translateY(0) scale(1); }
+}
+
+@keyframes sheet-float {
+    from { transform: rotate(-1.6deg) translateY(0); }
+    to { transform: rotate(-1.1deg) translateY(-6px); }
+}
+
+/* ── Responsive ────────────────────────────────────────────────────────── */
+@media (max-width: 980px) {
+    .landing-hero {
+        grid-template-columns: 1fr;
+        min-height: 0;
+        padding: 2.5rem 1.25rem 2rem;
+    }
+
+    .landing-art {
+        order: -1;
+        max-width: 640px;
+        margin: 0 auto;
+        width: 100%;
+    }
+
+    .landing-features {
+        grid-template-columns: 1fr;
+        padding: 0 1.25rem 2rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .coast-ink,
+    .river {
+        stroke-dashoffset: 0;
+    }
+
+    .stamp {
+        opacity: 1;
+        transform: none;
+    }
 }

@@ -1,10 +1,10 @@
 {
   "version": 2,
-  "dgSpecHash": "BVJvca3eDgM=",
+  "dgSpecHash": "TjPF5ryasAY=",
   "success": true,
   "projectFilePath": "C:\\Users\\Matthew\\source\\repos\\InkAndRealm\\InkAndRealm.Client\\InkAndRealm.Client.csproj",
   "expectedPackageFiles": [
-    "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.aspnetcore.app.internal.assets\\10.0.1\\microsoft.aspnetcore.app.internal.assets.10.0.1.nupkg.sha512",
+    "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.aspnetcore.app.internal.assets\\10.0.11\\microsoft.aspnetcore.app.internal.assets.10.0.11.nupkg.sha512",
     "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.aspnetcore.authorization\\10.0.1\\microsoft.aspnetcore.authorization.10.0.1.nupkg.sha512",
     "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.aspnetcore.components\\10.0.1\\microsoft.aspnetcore.components.10.0.1.nupkg.sha512",
     "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.aspnetcore.components.analyzers\\10.0.1\\microsoft.aspnetcore.components.analyzers.10.0.1.nupkg.sha512",
@@ -15,7 +15,6 @@
     "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.aspnetcore.components.webassembly.authentication\\10.0.1\\microsoft.aspnetcore.components.webassembly.authentication.10.0.1.nupkg.sha512",
     "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.aspnetcore.components.webassembly.devserver\\10.0.1\\microsoft.aspnetcore.components.webassembly.devserver.10.0.1.nupkg.sha512",
     "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.aspnetcore.metadata\\10.0.1\\microsoft.aspnetcore.metadata.10.0.1.nupkg.sha512",
-    "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.dotnet.hotreload.webassembly.browser\\10.0.101\\microsoft.dotnet.hotreload.webassembly.browser.10.0.101.nupkg.sha512",
     "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.extensions.configuration\\10.0.1\\microsoft.extensions.configuration.10.0.1.nupkg.sha512",
     "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.extensions.configuration.abstractions\\10.0.1\\microsoft.extensions.configuration.abstractions.10.0.1.nupkg.sha512",
     "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.extensions.configuration.binder\\10.0.1\\microsoft.extensions.configuration.binder.10.0.1.nupkg.sha512",
@@ -37,9 +36,9 @@
     "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.extensions.validation\\10.0.1\\microsoft.extensions.validation.10.0.1.nupkg.sha512",
     "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.jsinterop\\10.0.1\\microsoft.jsinterop.10.0.1.nupkg.sha512",
     "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.jsinterop.webassembly\\10.0.1\\microsoft.jsinterop.webassembly.10.0.1.nupkg.sha512",
-    "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.net.illink.tasks\\10.0.1\\microsoft.net.illink.tasks.10.0.1.nupkg.sha512",
-    "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.net.sdk.webassembly.pack\\10.0.1\\microsoft.net.sdk.webassembly.pack.10.0.1.nupkg.sha512",
-    "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.netcore.app.runtime.mono.browser-wasm\\10.0.1\\microsoft.netcore.app.runtime.mono.browser-wasm.10.0.1.nupkg.sha512"
+    "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.net.illink.tasks\\10.0.11\\microsoft.net.illink.tasks.10.0.11.nupkg.sha512",
+    "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.net.sdk.webassembly.pack\\10.0.11\\microsoft.net.sdk.webassembly.pack.10.0.11.nupkg.sha512",
+    "C:\\Users\\Matthew\\.nuget\\packages\\microsoft.netcore.app.runtime.mono.browser-wasm\\10.0.11\\microsoft.netcore.app.runtime.mono.browser-wasm.10.0.11.nupkg.sha512"
   ],
   "logs": []
 }

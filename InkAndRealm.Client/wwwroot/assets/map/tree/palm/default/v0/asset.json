@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "kind": "object",
+  "status": "placeholder",
+  "displayName": "Palm",
+  "description": "Third-party stand-in until real art is approved.",
+  "size": {
+    "width": 6,
+    "depth": 6,
+    "height": 9
+  },
+  "image": {
+    "width": 134,
+    "height": 90,
+    "unitsPerMeter": 10,
+    "anchor": [
+      67,
+      90
+    ]
+  },
+  "lods": [
+    {
+      "file": "/assets/vendor/summer-set/tree_14.png",
+      "minScreenPx": 0
+    }
+  ],
+  "shadow": null,
+  "generator": null,
+  "source": {
+    "author": "unknown (2D RPG Summer Tileset pack)",
+    "license": "unknown: confirm before public release"
+  }
+}

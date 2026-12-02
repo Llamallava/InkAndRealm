@@ -19,6 +19,16 @@ The editor gives you a set of tools to build maps:
 
 The editor supports undo/redo, a toggleable grid, background color customization, and auto-save.
 
+Keyboard shortcuts in the editor:
+
+| Key | Action |
+|---|---|
+| `H` `P` `B` `L` `E` `V` `D` | Pointer (pan), Point, Brush, Polygon, Eraser, Edit, Duplicate |
+| `Ctrl+Z` / `Ctrl+Y` (or `Ctrl+Shift+Z`) | Undo / Redo |
+| `Ctrl+S` | Save now (the map also auto-saves) |
+| `+` `-` `0` | Zoom in, zoom out, fit map to screen |
+| `Esc` | Close the open menu or cancel the polygon in progress |
+
 ### Feature Types
 
 Features are organized into categories:

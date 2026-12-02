@@ -1,3 +1,40 @@
+// Map rendering. World units are meters: zoom = CSS pixels per meter.
+//
+// Placed objects and land textures are drawn from the asset registry (assetRegistry.js,
+// wwwroot/assets/registry.json, see ASSET_GUIDE.md). The images and procedural shapes declared
+// below are FALLBACKS, drawn only while the registry or an image is still loading, or if the
+// registry fails to load. They are drawn at the placeholders' natural size in meters.
+
+// Shadow-layer opacity. tools/assets/lib/review.mjs uses the same value; change both together.
+const ASSET_SHADOW_ALPHA = 0.35;
+
+// Fallback sizes in meters (match the v0 placeholders in the registry).
+const FALLBACK_TREE_HEIGHT_M = 15;
+const FALLBACK_HOUSE_HEIGHT_M = 10;
+const FALLBACK_CHARACTER_FRAME_M = 4.8;
+const FALLBACK_SHAPE_SCALE = 0.5;   // procedural tree/house shapes were ~26 units tall
+const FALLBACK_TEXTURE_TILE_M = 16;
+
+// Fallback lookups are keyed "Oak", "Villager"...; stored style ids are now "oak", "villager".
+const findFallbackKey = (map, styleKey) => {
+    const wanted = String(styleKey || "").toLowerCase();
+    return Object.keys(map).find(key => key.toLowerCase() === wanted) || null;
+};
+
+// Last render state per canvas, so a canvas can be redrawn when an asset image finishes loading.
+const lastRenderStates = new Map();
+if (window.inkAndRealmAssets) {
+    window.inkAndRealmAssets.onChange(() => {
+        lastRenderStates.forEach((state, canvasId) => {
+            if (document.getElementById(canvasId)) {
+                window.inkAndRealmDemo.drawMap(canvasId, state);
+            } else {
+                lastRenderStates.delete(canvasId);
+            }
+        });
+    });
+}
+
 const treeImages = {
     Oak:   new Image(),
     Pine:  new Image(),
@@ -9,20 +46,20 @@ treeImages.Oak.onload   = () => { treeImageReady.Oak   = true; };
 treeImages.Pine.onload  = () => { treeImageReady.Pine  = true; };
 treeImages.Birch.onload = () => { treeImageReady.Birch = true; };
 treeImages.Palm.onload  = () => { treeImageReady.Palm  = true; };
-treeImages.Oak.src   = "/assets/Summer%20Set/tree_1.png";
-treeImages.Pine.src  = "/assets/Summer%20Set/tree_4.png";
-treeImages.Birch.src = "/assets/Summer%20Set/tree_7.png";
-treeImages.Palm.src  = "/assets/Summer%20Set/tree_14.png";
+treeImages.Oak.src   = "/assets/vendor/summer-set/tree_1.png";
+treeImages.Pine.src  = "/assets/vendor/summer-set/tree_4.png";
+treeImages.Birch.src = "/assets/vendor/summer-set/tree_7.png";
+treeImages.Palm.src  = "/assets/vendor/summer-set/tree_14.png";
 
 const characterSpriteNames = ["Villager", "Noble", "Peasant", "Princess", "Worker", "Queen"];
 const characterImages = {};
 const characterImageReady = {};
-characterImages["Villager"]  = new Image(); characterImages["Villager"].src  = "/assets/MinifolksVillagers/Outline/MiniVillagerMan.png";
-characterImages["Noble"]     = new Image(); characterImages["Noble"].src     = "/assets/MinifolksVillagers/Outline/MiniNobleMan.png";
-characterImages["Peasant"]   = new Image(); characterImages["Peasant"].src   = "/assets/MinifolksVillagers/Outline/MiniPeasant.png";
-characterImages["Princess"]  = new Image(); characterImages["Princess"].src  = "/assets/MinifolksVillagers/Outline/MiniPrincess.png";
-characterImages["Worker"]    = new Image(); characterImages["Worker"].src    = "/assets/MinifolksVillagers/Outline/MiniWorker.png";
-characterImages["Queen"]     = new Image(); characterImages["Queen"].src     = "/assets/MinifolksVillagers/Outline/MiniQueen.png";
+characterImages["Villager"]  = new Image(); characterImages["Villager"].src  = "/assets/vendor/minifolks-villagers/outline/MiniVillagerMan.png";
+characterImages["Noble"]     = new Image(); characterImages["Noble"].src     = "/assets/vendor/minifolks-villagers/outline/MiniNobleMan.png";
+characterImages["Peasant"]   = new Image(); characterImages["Peasant"].src   = "/assets/vendor/minifolks-villagers/outline/MiniPeasant.png";
+characterImages["Princess"]  = new Image(); characterImages["Princess"].src  = "/assets/vendor/minifolks-villagers/outline/MiniPrincess.png";
+characterImages["Worker"]    = new Image(); characterImages["Worker"].src    = "/assets/vendor/minifolks-villagers/outline/MiniWorker.png";
+characterImages["Queen"]     = new Image(); characterImages["Queen"].src     = "/assets/vendor/minifolks-villagers/outline/MiniQueen.png";
 characterSpriteNames.forEach(key => {
     characterImageReady[key] = false;
     characterImages[key].onload = () => { characterImageReady[key] = true; };
@@ -32,22 +69,22 @@ const buildingImage = new Image();
 let buildingImageReady = false;
 buildingImage.onload = () => { buildingImageReady = true; };
 buildingImage.onerror = () => { buildingImageReady = false; };
-buildingImage.src = "/assets/Summer%20Set/building_2.png";
+buildingImage.src = "/assets/vendor/summer-set/building_2.png";
 
 const landPlainsTex = new Image();
 let landPlainsTexReady = false;
 landPlainsTex.onload = () => { landPlainsTexReady = true; };
-landPlainsTex.src = "/assets/Summer%20Set/land_6.png";
+landPlainsTex.src = "/assets/vendor/summer-set/land_6.png";
 
 const landForestTex = new Image();
 let landForestTexReady = false;
 landForestTex.onload = () => { landForestTexReady = true; };
-landForestTex.src = "/assets/Summer%20Set/road_5.png";
+landForestTex.src = "/assets/vendor/summer-set/road_5.png";
 
 const landDesertTex = new Image();
 let landDesertTexReady = false;
 landDesertTex.onload = () => { landDesertTexReady = true; };
-landDesertTex.src = "/assets/Summer%20Set/road_18.png";
+landDesertTex.src = "/assets/vendor/summer-set/road_18.png";
 
 window.inkAndRealmDemo = {
     drawMap: (canvasId, renderState) => {
@@ -55,7 +92,9 @@ window.inkAndRealmDemo = {
         if (!canvas) {
             return;
         }
+        lastRenderStates.set(canvasId, renderState);
 
+        const assets = window.inkAndRealmAssets || null;
         const ctx = canvas.getContext("2d");
         const getNumber = (value, fallback) => (Number.isFinite(value) ? value : fallback);
         const getFeatureScale = (feature) => {
@@ -63,18 +102,35 @@ window.inkAndRealmDemo = {
             return raw > 0 ? raw : 1;
         };
         const viewState = renderState && renderState.viewState ? renderState.viewState : null;
-        const zoom = viewState ? Math.max(0.25, Math.min(getNumber(viewState.zoom, 1), 4)) : 1;
+        // Zoom = CSS pixels per meter. Limits are enforced by the pages (InkAndRealm.Shared/MapScale.cs).
+        const zoom = viewState ? Math.max(1e-7, getNumber(viewState.zoom, 1)) : 1;
         const viewX = viewState ? getNumber(viewState.viewX, 0) : 0;
         const viewY = viewState ? getNumber(viewState.viewY, 0) : 0;
         const mapWidth = viewState ? getNumber(viewState.mapWidth, canvas.width) : canvas.width;
         const mapHeight = viewState ? getNumber(viewState.mapHeight, canvas.height) : canvas.height;
+        // Canvases sized by syncCanvasSize carry their device-pixel ratio; everything else
+        // (thumbnails, exports) draws 1:1 exactly as before.
+        const dpr = parseFloat(canvas.dataset.dpr) || 1;
+        const deskColor = canvas.dataset.desk || "#0c0e13";
 
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = "#e9e2d6";
+        ctx.fillStyle = deskColor;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        ctx.setTransform(zoom, 0, 0, zoom, -viewX * zoom, -viewY * zoom);
+        ctx.setTransform(zoom * dpr, 0, 0, zoom * dpr, -viewX * zoom * dpr, -viewY * zoom * dpr);
+
+        // The map is a sheet lying on the desk: give it a soft drop shadow when the
+        // viewport extends past its edges.
+        if (viewX < 0 || viewY < 0 || (viewX + canvas.width / (zoom * dpr)) > mapWidth || (viewY + canvas.height / (zoom * dpr)) > mapHeight) {
+            ctx.save();
+            ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+            ctx.shadowBlur = 28 * dpr;
+            ctx.shadowOffsetY = 10 * dpr;
+            ctx.fillStyle = "#000";
+            ctx.fillRect(0, 0, mapWidth, mapHeight);
+            ctx.restore();
+        }
 
         const mapStyle = (renderState && renderState.mapStyle) ? renderState.mapStyle : "FullColor";
         const isParchment = mapStyle === "Parchment";
@@ -91,22 +147,51 @@ window.inkAndRealmDemo = {
         ctx.fillStyle = bgColor;
         ctx.fillRect(0, 0, mapWidth, mapHeight);
 
-        if (showGrid) {
+        // Visible part of the map, in meters.
+        const visibleLeft = Math.max(0, viewX);
+        const visibleTop = Math.max(0, viewY);
+        const visibleRight = Math.min(mapWidth, viewX + canvas.width / (zoom * dpr));
+        const visibleBottom = Math.min(mapHeight, viewY + canvas.height / (zoom * dpr));
+
+        if (showGrid && visibleRight > visibleLeft && visibleBottom > visibleTop) {
+            // A round number of meters (1, 2, 5 x 10^n) at least ~40 px apart on screen, so the grid
+            // reads at any zoom from a single house to a whole continent.
+            const minStep = 40 / zoom;
+            const magnitude = Math.pow(10, Math.floor(Math.log10(minStep)));
+            const step = [1, 2, 5, 10].map(m => m * magnitude).find(s => s >= minStep) || 10 * magnitude;
             ctx.strokeStyle = "#e1ddd4";
             ctx.lineWidth = 1 / zoom;
-            for (let x = 0; x <= mapWidth; x += 40) {
-                ctx.beginPath();
-                ctx.moveTo(x, 0);
-                ctx.lineTo(x, mapHeight);
-                ctx.stroke();
+            ctx.beginPath();
+            for (let x = Math.ceil(visibleLeft / step) * step; x <= visibleRight; x += step) {
+                ctx.moveTo(x, visibleTop);
+                ctx.lineTo(x, visibleBottom);
             }
-            for (let y = 0; y <= mapHeight; y += 40) {
-                ctx.beginPath();
-                ctx.moveTo(0, y);
-                ctx.lineTo(mapWidth, y);
-                ctx.stroke();
+            for (let y = Math.ceil(visibleTop / step) * step; y <= visibleBottom; y += step) {
+                ctx.moveTo(visibleLeft, y);
+                ctx.lineTo(visibleRight, y);
             }
+            ctx.stroke();
         }
+
+        // Offscreen layer canvases match the visible canvas (never the whole map, which can be
+        // thousands of kilometers) and use the same world transform.
+        const createViewportLayer = () => {
+            const layerCanvas = document.createElement("canvas");
+            layerCanvas.width = canvas.width;
+            layerCanvas.height = canvas.height;
+            const layerCtx = layerCanvas.getContext("2d");
+            if (layerCtx) {
+                layerCtx.setTransform(zoom * dpr, 0, 0, zoom * dpr, -viewX * zoom * dpr, -viewY * zoom * dpr);
+            }
+            return { layerCanvas, layerCtx };
+        };
+        const compositeViewportLayer = (layerCanvas, alpha) => {
+            ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.globalAlpha = alpha;
+            ctx.drawImage(layerCanvas, 0, 0);
+            ctx.restore();
+        };
 
         ctx.strokeStyle = "#c9c2b6";
         ctx.lineWidth = 2 / zoom;
@@ -198,10 +283,20 @@ window.inkAndRealmDemo = {
                 return;
             }
 
+            // Registry texture first: one tile covers texture.tileMeters on the map.
             let texImg = null;
-            if (style === "Plains" && landPlainsTexReady) texImg = landPlainsTex;
-            else if (style === "Forest" && landForestTexReady) texImg = landForestTex;
-            else if (style === "Desert" && landDesertTexReady) texImg = landDesertTex;
+            let tileMeters = FALLBACK_TEXTURE_TILE_M;
+            const resolvedLand = (style && assets) ? assets.resolve("land", style) : null;
+            if (resolvedLand && resolvedLand.entry.texture) {
+                texImg = assets.image(resolvedLand.entry.texture.url);
+                tileMeters = resolvedLand.entry.texture.tileMeters;
+            }
+            if (!texImg) {
+                const fallbackStyle = String(style || "").toLowerCase();
+                if (fallbackStyle === "plains" && landPlainsTexReady) texImg = landPlainsTex;
+                else if (fallbackStyle === "forest" && landForestTexReady) texImg = landForestTex;
+                else if (fallbackStyle === "desert" && landDesertTexReady) texImg = landDesertTex;
+            }
 
             targetCtx.save();
             targetCtx.globalAlpha = alpha;
@@ -215,6 +310,10 @@ window.inkAndRealmDemo = {
 
             if (texImg) {
                 const pattern = targetCtx.createPattern(texImg, "repeat");
+                if (pattern && texImg.naturalWidth > 0 && typeof DOMMatrix !== "undefined") {
+                    const tileScale = tileMeters / texImg.naturalWidth;
+                    pattern.setTransform(new DOMMatrix().scale(tileScale, tileScale));
+                }
                 targetCtx.fillStyle = pattern || color;
             } else {
                 targetCtx.fillStyle = color;
@@ -349,7 +448,8 @@ window.inkAndRealmDemo = {
             ctx.save();
             ctx.textAlign = "center";
             ctx.textBaseline = "bottom";
-            ctx.font = "16px 'Segoe UI', sans-serif";
+            // Titles keep a constant size on screen (16 px x their size), whatever the zoom.
+            ctx.font = `${16 / zoom}px 'Segoe UI', sans-serif`;
 
             titles.forEach(title => {
                 if (!title || !title.name) {
@@ -357,9 +457,9 @@ window.inkAndRealmDemo = {
                 }
 
                 const sizeScale = Number.isFinite(title.size) ? title.size : 1;
-                const fontSize = Math.max(8, 16 * sizeScale);
+                const fontSize = Math.max(8, 16 * sizeScale) / zoom;
                 ctx.font = `${fontSize}px 'Segoe UI', sans-serif`;
-                ctx.lineWidth = 3;
+                ctx.lineWidth = 3 / zoom;
                 ctx.strokeStyle = "rgba(255, 255, 255, 0.8)";
                 ctx.fillStyle = "#2b3a4a";
                 ctx.strokeText(title.name, title.x, title.y);
@@ -465,13 +565,13 @@ window.inkAndRealmDemo = {
         };
 
         const drawTilesetTree = (x, y, styleKey, isStaged) => {
-            const key = (styleKey && treeImages[styleKey]) ? styleKey : "Oak";
+            const key = findFallbackKey(treeImages, styleKey) || "Oak";
             if (!treeImageReady[key]) {
                 return false;
             }
 
             const img = treeImages[key];
-            const targetHeight = 48;
+            const targetHeight = FALLBACK_TREE_HEIGHT_M;
             const scale = targetHeight / img.naturalHeight;
             const targetWidth = img.naturalWidth * scale;
 
@@ -498,12 +598,12 @@ window.inkAndRealmDemo = {
         };
 
         const getTreePalette = (styleKey) => {
-            return treeStylePalette[styleKey] || treeStylePalette.Oak;
+            return treeStylePalette[findFallbackKey(treeStylePalette, styleKey)] || treeStylePalette.Oak;
         };
 
         const drawHouse = (x, y, baseColor, roofColor, outlineColor) => {
             if (buildingImageReady) {
-                const targetHeight = 96;
+                const targetHeight = FALLBACK_HOUSE_HEIGHT_M;
                 const scale = targetHeight / buildingImage.naturalHeight;
                 const targetWidth = buildingImage.naturalWidth * scale;
 
@@ -521,6 +621,11 @@ window.inkAndRealmDemo = {
                 return;
             }
 
+            // Procedural shape, scaled from its original ~26-unit size to meters.
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.scale(FALLBACK_SHAPE_SCALE, FALLBACK_SHAPE_SCALE);
+            ctx.translate(-x, -y);
             ctx.fillStyle = baseColor;
             ctx.fillRect(x - 10, y - 2, 20, 14);
 
@@ -536,6 +641,7 @@ window.inkAndRealmDemo = {
                 ctx.strokeStyle = outlineColor;
                 ctx.strokeRect(x - 12, y - 16, 24, 28);
             }
+            ctx.restore();
         };
 
         const drawWithScale = (feature, draw) => {
@@ -558,11 +664,16 @@ window.inkAndRealmDemo = {
                 return;
             }
 
-            if (styleKey === "Palm") {
-                drawPalm(x, y, palette.canopy, palette.trunk, palette.outline);
+            // Procedural shape, scaled from its original ~26-unit size to meters.
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.scale(FALLBACK_SHAPE_SCALE, FALLBACK_SHAPE_SCALE);
+            if (String(styleKey || "").toLowerCase() === "palm") {
+                drawPalm(0, 0, palette.canopy, palette.trunk, palette.outline);
             } else {
-                drawTree(x, y, palette.canopy, palette.trunk, palette.outline);
+                drawTree(0, 0, palette.canopy, palette.trunk, palette.outline);
             }
+            ctx.restore();
         };
 
         const drawHouseAt = (x, y, isStaged) => {
@@ -570,22 +681,27 @@ window.inkAndRealmDemo = {
         };
 
         const drawCharacterAt = (x, y, styleKey, isStaged) => {
-            const key = styleKey && characterImages[styleKey] ? styleKey : "Villager";
+            const key = findFallbackKey(characterImages, styleKey) || "Villager";
             const img = characterImages[key];
             if (img && characterImageReady[key]) {
+                const frame = FALLBACK_CHARACTER_FRAME_M;
                 ctx.save();
                 if (isStaged) ctx.globalAlpha = 0.5;
                 ctx.imageSmoothingEnabled = false;
-                ctx.drawImage(img, 0, 0, 32, 32, Math.round(x - 16), Math.round(y - 32), 32, 32);
+                ctx.drawImage(img, 0, 0, 32, 32, x - frame / 2, y - frame, frame, frame);
                 ctx.restore();
             } else {
                 const stroke = "#2b3a4a";
                 const fill = "rgba(43, 58, 74, 0.05)";
                 const lineWidth = 2 / zoom;
                 ctx.save();
+                // The stick figure was ~30 units tall; scale it to about 1.8 m.
+                ctx.translate(x, y);
+                ctx.scale(0.06, 0.06);
+                ctx.translate(-x, -y);
                 ctx.strokeStyle = stroke;
                 ctx.fillStyle = fill;
-                ctx.lineWidth = lineWidth;
+                ctx.lineWidth = lineWidth / 0.06;
                 ctx.lineCap = "round";
                 ctx.beginPath();
                 ctx.arc(x, y - 24, 6, 0, Math.PI * 2);
@@ -605,6 +721,32 @@ window.inkAndRealmDemo = {
             }
         };
 
+        // In the read-only viewer, characters carry stories; a soft gold halo makes them findable
+        // even when the whole map is in view (opt-in via data-highlight-characters on the canvas).
+        const highlightCharacters = canvas.dataset.highlightCharacters === "1";
+        const drawCharacterHalo = (x, y) => {
+            // At least ~15 screen px so characters stay findable when the whole map is in view;
+            // never smaller than the 1.8 m figure it surrounds.
+            const radius = Math.max(1.6, 15 / zoom);
+            const cx = x;
+            const cy = y - 0.9;
+            ctx.save();
+            const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+            glow.addColorStop(0, "rgba(246, 230, 191, 0.6)");
+            glow.addColorStop(0.6, "rgba(216, 173, 92, 0.25)");
+            glow.addColorStop(1, "rgba(216, 173, 92, 0)");
+            ctx.fillStyle = glow;
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = "rgba(216, 173, 92, 0.9)";
+            ctx.lineWidth = 1.5 / zoom;
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius * 0.78, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+        };
+
         const pointRenderers = {
             Tree: (feature) => {
                 const isStaged = !!feature.isStaged;
@@ -618,6 +760,86 @@ window.inkAndRealmDemo = {
                 const isStaged = !!feature.isStaged;
                 drawWithScale(feature, (x, y) => drawCharacterAt(x, y, feature.styleKey, isStaged));
             }
+        };
+
+        // ── Registry assets ─────────────────────────────────────────────────────
+        // Registry type of a placed feature: built-in features map by name, generic assets carry it.
+        const getAssetTypeId = (feature) => feature.featureType === "Asset"
+            ? feature.assetType
+            : String(feature.featureType || "").toLowerCase();
+
+        // Draws one pass ("shadow" or "body") of a placed feature from the registry: natural size in
+        // meters x the feature's size multiplier, LOD chosen by on-screen size (the same measure the
+        // review sheet uses), rotated and mirrored about the anchor. Returns false if it could not
+        // draw (registry or image not loaded yet), so the caller can draw a fallback.
+        const drawRegistryAsset = (feature, pass) => {
+            if (!assets) {
+                return false;
+            }
+            const typeId = getAssetTypeId(feature);
+            const resolved = typeId ? assets.resolve(typeId, feature.styleKey, feature.variant, feature.assetVersion) : null;
+            if (!resolved || !Array.isArray(resolved.entry.lods) || resolved.entry.lods.length === 0) {
+                return false;
+            }
+
+            const { type, entry } = resolved;
+            const scale = type.fixedSize ? 1 : getFeatureScale(feature);
+            const objectPx = Math.max(entry.size.width, entry.size.height) * scale * zoom;
+            const lodIndex = Math.max(0, entry.lods.findIndex(level => objectPx >= level.minScreenPx));
+            const lod = entry.lods[lodIndex] || entry.lods[entry.lods.length - 1];
+            const url = pass === "shadow" ? entry.shadowUrl : lod.url;
+            const generator = entry.generator && window.inkAndRealmGenerators
+                ? window.inkAndRealmGenerators.get(entry.generator.id, entry.generator.version)
+                : null;
+            if (!url && !generator) {
+                return pass === "shadow";
+            }
+            const img = url ? assets.image(url) : null;
+            if (url && !img) {
+                return false;
+            }
+
+            const im = entry.image;
+            const s = scale / im.unitsPerMeter;
+            ctx.save();
+            ctx.translate(feature.x, feature.y);
+            if (Number.isFinite(feature.rotation) && feature.rotation !== 0) {
+                ctx.rotate(feature.rotation * Math.PI / 180);
+            }
+            if (feature.mirrorX) {
+                ctx.scale(-1, 1);
+            }
+            if (pass === "shadow") {
+                ctx.globalAlpha = ASSET_SHADOW_ALPHA;
+            } else if (feature.isStaged && feature.featureType === "Character") {
+                ctx.globalAlpha = 0.5;
+            }
+            ctx.imageSmoothingEnabled = !im.pixelArt;
+            if (img) {
+                const dx = -im.anchor[0] * s;
+                const dy = -im.anchor[1] * s;
+                const dw = im.width * s;
+                const dh = im.height * s;
+                if (Array.isArray(im.crop) && pass !== "shadow") {
+                    ctx.drawImage(img, im.crop[0], im.crop[1], im.crop[2], im.crop[3], dx, dy, dw, dh);
+                } else {
+                    ctx.drawImage(img, dx, dy, dw, dh);
+                }
+            }
+            if (generator) {
+                // Procedural detail: local space in meters, randomness only from the object's saved seed.
+                ctx.scale(scale, scale);
+                generator.draw({
+                    ctx,
+                    rng: window.inkAndRealmGenerators.createRng(feature.seed),
+                    pass,
+                    feature,
+                    entry,
+                    lod: lodIndex
+                });
+            }
+            ctx.restore();
+            return true;
         };
 
         const layerCanvases = new Map();
@@ -638,15 +860,11 @@ window.inkAndRealmDemo = {
             Array.from(polygonsByLayer.entries())
                 .sort((left, right) => left[0] - right[0])
                 .forEach(([layerIndex, polygons]) => {
-                    const layerCanvas = document.createElement("canvas");
-                    layerCanvas.width = mapWidth;
-                    layerCanvas.height = mapHeight;
-                    const layerCtx = layerCanvas.getContext("2d");
+                    const { layerCanvas, layerCtx } = createViewportLayer();
                     if (!layerCtx) {
                         return;
                     }
 
-                    layerCtx.clearRect(0, 0, mapWidth, mapHeight);
                     polygons.forEach(polygon => {
                         const color = getLayerColor(polygon.featureType);
                         if (polygon.featureType === "Water") {
@@ -659,11 +877,7 @@ window.inkAndRealmDemo = {
                         }
                     });
 
-                    ctx.save();
-                    ctx.globalAlpha = 0.9;
-                    ctx.drawImage(layerCanvas, 0, 0);
-                    ctx.restore();
-
+                    compositeViewportLayer(layerCanvas, 0.9);
                     layerCanvases.set(layerIndex, layerCanvas);
                 });
         }
@@ -683,10 +897,7 @@ window.inkAndRealmDemo = {
             });
 
             activeByLayer.forEach((polygons, layerIndex) => {
-                const previewCanvas = document.createElement("canvas");
-                previewCanvas.width = mapWidth;
-                previewCanvas.height = mapHeight;
-                const previewCtx = previewCanvas.getContext("2d");
+                const { layerCanvas: previewCanvas, layerCtx: previewCtx } = createViewportLayer();
                 if (!previewCtx) {
                     return;
                 }
@@ -721,16 +932,15 @@ window.inkAndRealmDemo = {
 
                 const existingLayer = layerCanvases.get(layerIndex);
                 if (existingLayer) {
+                    // Both canvases are viewport-sized, so they line up pixel for pixel.
                     previewCtx.save();
+                    previewCtx.setTransform(1, 0, 0, 1, 0, 0);
                     previewCtx.globalCompositeOperation = "destination-out";
                     previewCtx.drawImage(existingLayer, 0, 0);
                     previewCtx.restore();
                 }
 
-                ctx.save();
-                ctx.globalAlpha = 0.75;
-                ctx.drawImage(previewCanvas, 0, 0);
-                ctx.restore();
+                compositeViewportLayer(previewCanvas, 0.75);
             });
         } else if (renderState && renderState.activePolygon && Array.isArray(renderState.activePolygon.points)) {
             const preview = renderState.activePolygon;
@@ -812,11 +1022,23 @@ window.inkAndRealmDemo = {
         }
 
         if (renderState && Array.isArray(renderState.pointFeatures)) {
-            renderState.pointFeatures.forEach(feature => {
-                if (!feature || !feature.featureType) {
+            // Front-to-back order for the high front camera: things further south (larger y) are
+            // nearer the viewer and drawn later. All shadows go down first so none falls on top of
+            // an object.
+            const points = renderState.pointFeatures
+                .filter(feature => feature && feature.featureType)
+                .slice()
+                .sort((a, b) => a.y - b.y);
+
+            points.forEach(feature => drawRegistryAsset(feature, "shadow"));
+
+            points.forEach(feature => {
+                if (highlightCharacters && feature.featureType === "Character") {
+                    drawCharacterHalo(feature.x, feature.y);
+                }
+                if (drawRegistryAsset(feature, "body")) {
                     return;
                 }
-
                 const renderer = pointRenderers[feature.featureType];
                 if (renderer) {
                     renderer(feature);
@@ -837,6 +1059,58 @@ window.inkAndRealmDemo = {
             drawBrushCursor(ctx, renderState.brushPreview);
         }
 
+    },
+    // Matches the canvas backing store to its on-screen size × devicePixelRatio so the map is
+    // never stretched or blurry. Returns the CSS size, which .NET uses as its "canvas pixels".
+    syncCanvasSize: (canvasId) => {
+        const canvas = document.getElementById(canvasId);
+        if (!canvas) {
+            return null;
+        }
+
+        const rect = canvas.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 3);
+        const width = Math.max(1, Math.round(rect.width * dpr));
+        const height = Math.max(1, Math.round(rect.height * dpr));
+        if (canvas.width !== width || canvas.height !== height) {
+            canvas.width = width;
+            canvas.height = height;
+        }
+        canvas.dataset.dpr = String(dpr);
+        return { width: rect.width, height: rect.height };
+    },
+    observeCanvasResize: (canvasId, dotNetRef) => {
+        const canvas = document.getElementById(canvasId);
+        if (!canvas || !dotNetRef || typeof ResizeObserver === "undefined") {
+            return;
+        }
+
+        window.__inkAndRealmResizeObservers = window.__inkAndRealmResizeObservers || new Map();
+        const existing = window.__inkAndRealmResizeObservers.get(canvasId);
+        if (existing) {
+            existing.disconnect();
+        }
+
+        let frame = 0;
+        const observer = new ResizeObserver(() => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() => {
+                const size = window.inkAndRealmDemo.syncCanvasSize(canvasId);
+                if (size) {
+                    dotNetRef.invokeMethodAsync("HandleCanvasResized", size.width, size.height).catch(() => { });
+                }
+            });
+        });
+        observer.observe(canvas);
+        window.__inkAndRealmResizeObservers.set(canvasId, observer);
+    },
+    unobserveCanvasResize: (canvasId) => {
+        const observers = window.__inkAndRealmResizeObservers;
+        const observer = observers && observers.get(canvasId);
+        if (observer) {
+            observer.disconnect();
+            observers.delete(canvasId);
+        }
     },
     getCanvasClientSize: (canvasId) => {
         const canvas = document.getElementById(canvasId);
@@ -892,21 +1166,40 @@ window.inkAndRealmDemo = {
         };
 
         const handler = (event) => {
-            if (!event) {
+            if (!event || event.repeat && !(event.ctrlKey || event.metaKey)) {
                 return;
             }
 
-            if (!(event.ctrlKey || event.metaKey)) {
-                return;
-            }
+            const ctrl = event.ctrlKey || event.metaKey;
+            const key = event.key || "";
 
             if (isEditableTarget(event.target)) {
                 return;
             }
 
-            if (event.key === "z" || event.key === "Z") {
-                event.preventDefault();
-                dotNetRef.invokeMethodAsync("HandleUndoShortcut");
+            if (ctrl) {
+                const lower = key.toLowerCase();
+                if (lower === "z" && !event.shiftKey) {
+                    event.preventDefault();
+                    dotNetRef.invokeMethodAsync("HandleUndoShortcut");
+                    return;
+                }
+
+                // Redo (Ctrl+Shift+Z / Ctrl+Y) and Save now (Ctrl+S).
+                if (lower === "z" || lower === "y" || lower === "s") {
+                    event.preventDefault();
+                    dotNetRef.invokeMethodAsync("HandleEditorShortcut", key, true, event.shiftKey).catch(() => { });
+                }
+                return;
+            }
+
+            if (event.altKey) {
+                return;
+            }
+
+            // Tool keys (H P B L E V D), zoom (+ - 0) and Escape. .NET decides whether they apply.
+            if (key === "Escape" || /^[a-zA-Z0-9=+\-_]$/.test(key)) {
+                dotNetRef.invokeMethodAsync("HandleEditorShortcut", key, false, event.shiftKey).catch(() => { });
             }
         };
 
@@ -937,25 +1230,36 @@ window.inkAndRealmDemo = {
         const mapWidth = (viewState.mapWidth && viewState.mapWidth > 0) ? viewState.mapWidth : 2000;
         const mapHeight = (viewState.mapHeight && viewState.mapHeight > 0) ? viewState.mapHeight : 1200;
 
+        // The map is in meters and can be continent-sized: export at a fixed resolution
+        // (longest side EXPORT_LONG_SIDE_PX) rather than one pixel per meter.
+        const EXPORT_LONG_SIDE_PX = 4096;
+        const exportZoom = EXPORT_LONG_SIDE_PX / Math.max(mapWidth, mapHeight);
+
         const tempId = "__ink_realm_export_canvas__";
         const offscreen = document.createElement("canvas");
         offscreen.id = tempId;
-        offscreen.width = mapWidth;
-        offscreen.height = mapHeight;
+        offscreen.width = Math.max(1, Math.round(mapWidth * exportZoom));
+        offscreen.height = Math.max(1, Math.round(mapHeight * exportZoom));
         offscreen.style.position = "fixed";
         offscreen.style.left = "-9999px";
         offscreen.style.top = "-9999px";
         document.body.appendChild(offscreen);
 
         const exportState = Object.assign({}, renderState, {
-            viewState: { viewX: 0, viewY: 0, zoom: 1, mapWidth, mapHeight },
+            viewState: { viewX: 0, viewY: 0, zoom: exportZoom, mapWidth, mapHeight },
             brushPreview: null,
             activePolygon: null,
             editPolygon: null,
             editPointFeature: null
         });
 
+        // Draw once to request every image, wait for them, then draw the final frame.
         window.inkAndRealmDemo.drawMap(tempId, exportState);
+        if (window.inkAndRealmAssets) {
+            await window.inkAndRealmAssets.whenIdle();
+            window.inkAndRealmDemo.drawMap(tempId, exportState);
+        }
+        lastRenderStates.delete(tempId);
 
         const safeName = (fileName || "map").replace(/[/\\?%*:|"<>]/g, "_");
 

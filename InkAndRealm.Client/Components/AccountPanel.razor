@@ -1,4 +1,4 @@
-@using InkAndRealm.Shared
+﻿@using InkAndRealm.Shared
 @using InkAndRealm.Client.State
 @inject HttpClient Http
 @inject UserState UserState
@@ -6,52 +6,76 @@
 <div class="@PanelClass">
     @if (UserState.CurrentUser is not null)
     {
-        <div class="account-panel-status">
-            Signed in as <strong>@UserState.CurrentUser.Username</strong>
+        <div class="account-panel-profile">
+            <span class="account-avatar account-avatar--lg" aria-hidden="true">@GetInitial(UserState.CurrentUser.Username)</span>
+            <div class="account-panel-profile-text">
+                <div class="account-panel-status">Signed in as</div>
+                <div class="account-panel-username">@UserState.CurrentUser.Username</div>
+            </div>
         </div>
-        <button class="btn btn-outline-secondary btn-sm w-100" type="button" @onclick="LogoutAsync">
-            Log out
-        </button>
-    }
-    else if (showRegister)
-    {
-        <h2 class="account-panel-title">Create account</h2>
-        <EditForm Model="registerRequest" OnSubmit="RegisterAsync">
-            <div class="mb-3">
-                <label class="form-label">Username</label>
-                <InputText class="form-control" @bind-Value="registerRequest.Username" />
-            </div>
-            <div class="mb-3">
-                <label class="form-label">Password</label>
-                <InputText class="form-control" type="password" @bind-Value="registerRequest.Password" />
-            </div>
-            @if (!string.IsNullOrWhiteSpace(registerMessage))
-            {
-                <div class="account-panel-message mb-2">@registerMessage</div>
-            }
-            <button class="btn btn-primary w-100" type="submit">Create new</button>
-        </EditForm>
-        <button class="btn btn-link account-panel-switch" type="button" @onclick="ShowLogin">Back to login</button>
+        <nav class="account-panel-menu">
+            <a class="map-dropdown-item" href="my-maps"><Icon Name="map" Size="17" /> My Maps</a>
+            <a class="map-dropdown-item" href="explore"><Icon Name="compass" Size="17" /> Explore realms</a>
+            <div class="map-dropdown-sep"></div>
+            <button class="map-dropdown-item" type="button" @onclick="LogoutAsync">
+                <Icon Name="log-out" Size="17" /> Log out
+            </button>
+        </nav>
     }
     else
     {
-        <h2 class="account-panel-title">Log in</h2>
-        <EditForm Model="loginRequest" OnSubmit="LoginAsync">
-            <div class="mb-3">
-                <label class="form-label">Username</label>
-                <InputText class="form-control" @bind-Value="loginRequest.Username" />
-            </div>
-            <div class="mb-3">
-                <label class="form-label">Password</label>
-                <InputText class="form-control" type="password" @bind-Value="loginRequest.Password" />
-            </div>
-            @if (!string.IsNullOrWhiteSpace(loginMessage))
-            {
-                <div class="account-panel-message mb-2">@loginMessage</div>
-            }
-            <button class="btn btn-primary w-100" type="submit">Log in</button>
-        </EditForm>
-        <button class="btn btn-link account-panel-switch" type="button" @onclick="ShowRegister">Create new account</button>
+        <div class="account-panel-intro">
+            <div class="account-panel-title">@(showRegister ? "Begin your atlas" : "Welcome back, cartographer")</div>
+            <div class="account-panel-sub">@(showRegister ? "Create an account to save and share your maps." : "Sign in to continue to your maps.")</div>
+        </div>
+
+        <div class="segmented account-panel-switcher" role="tablist">
+            <button type="button" role="tab" aria-selected="@(!showRegister)" class="segmented-btn @(!showRegister ? "is-active" : "")" @onclick="ShowLogin">Sign in</button>
+            <button type="button" role="tab" aria-selected="@showRegister" class="segmented-btn @(showRegister ? "is-active" : "")" @onclick="ShowRegister">Create account</button>
+        </div>
+
+        @if (showRegister)
+        {
+            <EditForm Model="registerRequest" OnSubmit="RegisterAsync" class="account-panel-form">
+                <div>
+                    <label class="form-label" for="reg-user">Username</label>
+                    <InputText id="reg-user" class="form-control" autocomplete="username" placeholder="Choose a username" @bind-Value="registerRequest.Username" />
+                </div>
+                <div>
+                    <label class="form-label" for="reg-pass">Password</label>
+                    <InputText id="reg-pass" class="form-control" type="password" autocomplete="new-password" placeholder="Choose a password" @bind-Value="registerRequest.Password" />
+                </div>
+                @if (!string.IsNullOrWhiteSpace(registerMessage))
+                {
+                    <div class="account-panel-message" role="alert"><Icon Name="info" Size="16" /> @registerMessage</div>
+                }
+                <button class="btn btn-primary w-100" type="submit" disabled="@isBusy">
+                    @if (isBusy) { <Icon Name="loader" Size="16" Class="spin" /> }
+                    Create account
+                </button>
+            </EditForm>
+        }
+        else
+        {
+            <EditForm Model="loginRequest" OnSubmit="LoginAsync" class="account-panel-form">
+                <div>
+                    <label class="form-label" for="login-user">Username</label>
+                    <InputText id="login-user" class="form-control" autocomplete="username" placeholder="Your username" @bind-Value="loginRequest.Username" />
+                </div>
+                <div>
+                    <label class="form-label" for="login-pass">Password</label>
+                    <InputText id="login-pass" class="form-control" type="password" autocomplete="current-password" placeholder="Your password" @bind-Value="loginRequest.Password" />
+                </div>
+                @if (!string.IsNullOrWhiteSpace(loginMessage))
+                {
+                    <div class="account-panel-message" role="alert"><Icon Name="info" Size="16" /> @loginMessage</div>
+                }
+                <button class="btn btn-primary w-100" type="submit" disabled="@isBusy">
+                    @if (isBusy) { <Icon Name="loader" Size="16" Class="spin" /> }
+                    Sign in
+                </button>
+            </EditForm>
+        }
     }
 </div>
 
@@ -67,10 +91,14 @@
     private string? registerMessage;
     private string? loginMessage;
     private bool showRegister;
+    private bool isBusy;
 
     private string PanelClass => Compact
         ? "account-panel account-panel-compact"
         : "account-panel account-panel-page";
+
+    private static string GetInitial(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? "?" : name.Trim()[0].ToString();
 
     private void ShowRegister()
     {
@@ -90,40 +118,64 @@
     {
         registerMessage = null;
         loginMessage = null;
+        isBusy = true;
 
-        var response = await Http.PostAsJsonAsync("api/auth/register", registerRequest);
-        if (response.IsSuccessStatusCode)
+        try
         {
-            var user = await response.Content.ReadFromJsonAsync<AuthResponse>();
-            await UserState.SetUserAsync(user);
-            registerRequest.Password = string.Empty;
-            await OnCompleted.InvokeAsync();
-            return;
-        }
+            var response = await Http.PostAsJsonAsync("api/auth/register", registerRequest);
+            if (response.IsSuccessStatusCode)
+            {
+                var user = await response.Content.ReadFromJsonAsync<AuthResponse>();
+                await UserState.SetUserAsync(user);
+                registerRequest.Password = string.Empty;
+                await OnCompleted.InvokeAsync();
+                return;
+            }
 
-        registerMessage = await response.Content.ReadAsStringAsync();
-        if (string.IsNullOrWhiteSpace(registerMessage))
-            registerMessage = "Registration failed. Please try again.";
+            registerMessage = await response.Content.ReadAsStringAsync();
+            if (string.IsNullOrWhiteSpace(registerMessage))
+                registerMessage = "Registration failed. Please try again.";
+        }
+        catch
+        {
+            registerMessage = "Couldn't reach the server. Please try again.";
+        }
+        finally
+        {
+            isBusy = false;
+        }
     }
 
     private async Task LoginAsync()
     {
         registerMessage = null;
         loginMessage = null;
+        isBusy = true;
 
-        var response = await Http.PostAsJsonAsync("api/auth/login", loginRequest);
-        if (response.IsSuccessStatusCode)
+        try
         {
-            var user = await response.Content.ReadFromJsonAsync<AuthResponse>();
-            await UserState.SetUserAsync(user);
-            loginRequest.Password = string.Empty;
-            await OnCompleted.InvokeAsync();
-            return;
-        }
+            var response = await Http.PostAsJsonAsync("api/auth/login", loginRequest);
+            if (response.IsSuccessStatusCode)
+            {
+                var user = await response.Content.ReadFromJsonAsync<AuthResponse>();
+                await UserState.SetUserAsync(user);
+                loginRequest.Password = string.Empty;
+                await OnCompleted.InvokeAsync();
+                return;
+            }
 
-        loginMessage = await response.Content.ReadAsStringAsync();
-        if (string.IsNullOrWhiteSpace(loginMessage))
-            loginMessage = "Login failed. Please try again.";
+            loginMessage = await response.Content.ReadAsStringAsync();
+            if (string.IsNullOrWhiteSpace(loginMessage))
+                loginMessage = "Login failed. Please try again.";
+        }
+        catch
+        {
+            loginMessage = "Couldn't reach the server. Please try again.";
+        }
+        finally
+        {
+            isBusy = false;
+        }
     }
 
     private async Task LogoutAsync()

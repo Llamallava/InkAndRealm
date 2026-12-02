@@ -1,0 +1,297 @@
+# Map Asset Guide
+
+This file defines how art assets for Ink & Realm are designed, built, reviewed and registered. Read all of it before you create or change any asset. The owner has already made the decisions here. Follow them, and don't ask the owner to re-explain anything this file covers. If something is not covered, ask. Don't guess.
+
+Sections 3–8 and 11 say how the art must look. Sections 1, 2, 9, 10 and 12 say how assets are stored, loaded and frozen, and they match the code as of 2026-12-01. If the code and this guide ever disagree, the code wins: tell the owner and propose a fix to this guide.
+
+Adding an asset **may change code** when it has to (for example a new kind of asset the engine can't draw yet). Owner rules for code changes still apply: never delete existing feature code, and don't start performance work unless the owner asks (section 8).
+
+---
+
+## 1. Workflow (every session)
+
+The owner asks for 1–3 assets per session and approves each one before it enters the app. All commands run from `tools/assets/`. The first time on a machine, run `npm install` there. It installs `@resvg/resvg-js`, the SVG rasterizer; nothing else is needed.
+
+1. **Read first.** Read this guide and the **Decisions Log** (section 13). Run `node cli.mjs list` to see every asset version and its status. If any approved assets exist in the same or a nearby type, review 2–3 of them so the new one matches. The v0 placeholders are **not** style references (section 9.4).
+2. **Start the asset:** `npm run new -- <type> <style> [variant]`, for example `npm run new -- mountain tall-peak`. This creates the next version folder as a `draft`. If the type is new, it also creates `type.json`; edit it (section 9.2). If an earlier real version exists, the new version starts as a copy of it.
+3. **Build** the SVGs and fill in `asset.json` (sections 9.3 and 9.5).
+4. **Render and look at it yourself before showing it:** `npm run review -- <type>/<style>/<variant>/v<N>`. Add `--compare <key>` (repeatable) to put other assets beside it. The sheet is written to `tools/assets/out/<key>_review.png`. Open it (the Read tool shows images), then fix anything that's off: perspective, light direction, scale, blurry or muddy detail, values in the grayscale panel. The sheet contains everything the owner needs:
+   - each LOD at the on-screen size where the app uses it, and all LODs side by side at one size
+   - natural size next to a 1.8 m person, a meter ruler and the comparison assets
+   - the app's real land textures, snow, and the plain map background
+   - shadow layer on and off
+   - rotated 0/90/180/270° and mirrored, about the anchor
+   - the app's exact Parchment filter and background, plus a pure grayscale value check
+
+   Ground textures (kind `texture`, section 9.6) get a different sheet from the same command: 3 × 3 tiles with the seams marked and unmarked, the texture at 64, 8, 1 and 0.1 px per meter, land polygons beside the other land textures, objects standing on it at natural size, and Parchment and grayscale panels. The sheet can't show generator output (section 10). An asset with a generator must also be checked in the running app.
+5. **Present the review sheet** PNG to the owner (give its full path) and **iterate** until they approve it. To try a draft inside the running app, run `npm run build:drafts`, then start the app (section 12). Run `npm run build` again before anything is committed, so drafts don't ship.
+6. **After approval:**
+   - `npm run approve -- <type>/<style>/<variant>/v<N>` marks the version `approved`, freezes its files in `approved.lock.json` and rebuilds `registry.json`.
+   - `npm run check` must print `assets OK`.
+   - Add any new rule the owner set to the Decisions Log.
+
+Never approve an asset the owner hasn't approved. Never edit an approved version: `npm run check` fails if one changes. Make a new version with `npm run new` instead (section 10).
+
+---
+
+## 2. Terminology (the owner's words, and what they are in the code)
+
+| Owner's word | Meaning | In the code |
+|---|---|---|
+| **Asset type** | What an object *is*: tree, house, mountain, well | Registry type id: `tree`, `house`, `mountain`. A folder under `wwwroot/assets/map/` with a `type.json`. |
+| **Style** | A visual variant of the same type: oak vs pine; thatched cottage vs stone farmhouse | Registry style id: `oak`, `stone-farmhouse`. Stored on each placed object (`TreeType`, `HouseType`, `CharacterType`, `LandType`, or `Style` for generic assets). |
+| **Biome/season variant** | The same style adjusted for snow, autumn, desert, tropical… | Registry variant id: `default`, `snow`, `autumn`. Every style has a `default` variant. Only generic assets store a variant on the placed object today. **Trees, houses, characters and land always draw `default`**, so for those types a biome or season version is made as **its own style** named `<style>-<variant>`: `tree/pine-snow/default`, `house/cottage-autumn/default`. Don't make a `snow` variant under a tree, house, character or land style; it would pass every check and never appear on the map. |
+| **Snowcap variant** | Snow-covered peaks, made as their own variant; never automatic | A variant of a generic asset, for example `mountain/tall-peak/snowcap`. |
+| **Version** | A frozen revision of one style + variant | Folder `v0` (third-party placeholder), then `v1`, `v2`, … Each placed object stores the version that draws it (`AssetVersion`). |
+| **Macro icon** | A separate, simplified asset for continent scale (a town as a small cluster) | Just its own asset type (for example `town-icon`). There is no special macro support in the code. |
+| **Micro asset** | An individual detailed object placed one by one | A placed object (`PointFeatureEntity`). |
+
+**"Style" never means a rendering mode.** The code has a separate setting called `MapStyle` (`FullColor` or `Parchment`, chosen per map). That is the *map mode*, not an asset style. The old Land "Style" field holds the land texture's style id, which fits the definition above.
+
+**Built-in feature types vs generic assets.** The editor has built-in feature types: `Tree`, `House`, `Character`, `Land` (polygon fill), `Water` (polygon, flat color) and `Title` (text). The first four draw their look from the registry; `type.json` links them with `legacyFeature`. **Any other registry type is a generic asset** (`FeatureType = "Asset"`). It appears in the editor's Library automatically once it has an approved or placeholder style, with the tools its `type.json` allows. It needs no code or database change.
+
+---
+
+## 3. Camera and perspective (most important rule)
+
+Every asset uses **one shared camera**. Assets that break it ruin the map when zoomed out, so check every asset against this section.
+
+- **Ground plane: viewed from directly above.** The map surface is flat and top-down. Ground-level things like fields, swamp patches, roads, rivers and lakes are drawn as if from straight above.
+- **Upright objects: drawn from a high front angle,** about 45° down from the horizon, so you see the front face and about half the true depth of the roof or top. Examples: buildings, trees, mountains, towers, ships.
+  - "Front" means facing the bottom of the screen (south).
+  - Use **parallel projection only: no vanishing points and no foreshortening.** An object must look correct wherever it is placed on the map.
+  - **The base footprint sits on the ground plane.** The anchor point is the bottom-center of the footprint, where the object meets the ground. The renderer places the anchor exactly at the object's saved map position (`image.anchor` in `asset.json`).
+  - The renderer draws objects **back to front by map Y** (further south = drawn later = in front). Draw so overlaps read correctly in that order.
+- The reference for this camera is the classic illustrated fantasy map: a flat, top-down landmass with buildings, trees and mountains drawn upright on it, viewed from above and in front.
+
+**Rotation and mirroring.** Every placed object stores `Rotation` (degrees, about the anchor) and `MirrorX`, and the renderer applies both. The editor has **no control for them yet**; the owner will add it later. That is not a reason to wait. Draw assets for their default orientation only, with no special art for rotated versions. Don't put text or anything else that breaks when mirrored inside an asset (the validator rejects `<text>`).
+
+---
+
+## 4. Lighting and shadows
+
+- **The light comes from the top-left.** Faces turned toward the upper-left are lit; faces turned toward the lower-right are in shade. Keep this the same on every asset.
+- **The cast shadow is a separate file** (`shadow.svg`): a soft shape falling toward the lower-right from the base. Don't paint cast shadows into the LOD files. Form shading on the object itself stays in the LOD files.
+- **Shadow file rules:**
+  - Draw it as one neutral dark shape (black is fine) with alpha.
+  - Fake soft edges with layered shapes or a gradient, because filters and blur are not allowed (section 8).
+  - It shares the LOD0 canvas size and anchor exactly.
+- The app draws every shadow before any object, at opacity `0.35`. The constant is `ASSET_SHADOW_ALPHA` in `mapDemo.js` and is mirrored in `tools/assets/lib/review.mjs`; change both together.
+
+---
+
+## 5. Rendering style
+
+- **Full color is the default.** Use color shading (lit, mid and shade tones). No ink hatching in the default style.
+- **The look to aim for:** a fantasy map that feels grounded and believable without trying to be photographic. Colors are natural and slightly muted: deep greens, slate-grey stone, warm earth browns, clay or slate roofs, blue-grey water. It should look illustrated and clean, never blurry or smudged.
+- **Outlines:** thin outlines in a darkened version of the fill color (not pure black). *Provisional: confirm with the first approved assets and record the answer in the Decisions Log.*
+- **Parchment check.** The app's Parchment map mode applies `sepia(50%) saturate(70%) brightness(110%) contrast(108%)` to the whole canvas and swaps the map background to `#d4bc8c` (`mapDemo.js`). Panel 6 of the review sheet reproduces this exactly and adds a pure grayscale panel. The owner's rule: assets must still read with no color at all, so lit, mid and shade areas need real lightness differences, not just different hues. The owner may later ask for dedicated parchment-style variants; until then, don't make them.
+- **No textures in the assets.** Assets are clean and flat. The app currently applies **no** paper grain or texture over the map; the map is drawn on flat color, with land filled by the land textures (section 9.6). Don't add grain to compensate.
+- **Level of detail:** detailed enough that it doesn't look crude when zoomed all the way in (64 px per meter, section 6). Detail drops at lower LOD tiers (section 8).
+- **Avoid:** the smeary, warped details typical of AI-generated images; inconsistent perspective; detail so dense it turns to noise at normal viewing size.
+
+---
+
+## 6. Scale
+
+**World units are meters.** Every saved position, polygon point and map size is in meters. The canvas zoom is screen (CSS) pixels per meter. The single source for the limits is `InkAndRealm.Shared/MapScale.cs`:
+
+| | Value |
+|---|---|
+| New map | 2,000 m × 1,200 m (a village or small region); users can resize it |
+| Map size | 100 m to 2,000 km per side |
+| Closest zoom | 64 px per meter: one house's exterior fills the view (interiors are a separate future feature) |
+| Furthest zoom | the whole map fits the screen; on a continent map a house is far smaller than a pixel |
+| Editor "focus on object" zoom | 16 px per meter |
+
+- **Natural size is realistic.** A house is house-sized and a mountain is mountain-sized. Each asset records its real footprint and height in meters (`size` in `asset.json`), and its art scale (`image.unitsPerMeter`, section 9.5). The renderer draws it at natural size × the object's size multiplier.
+- Users can resize most objects with a multiplier from 0.1× to 5× (`PointSizeMin`/`PointSizeMax` in the editor). **Draw for the natural size, the size at which it looks best,** while making sure it still holds up when scaled somewhat up or down: nothing that falls apart at 2× or turns to mush at 0.5×.
+- **Characters have a fixed size** (`"fixedSize": true` in `character/type.json`). The user can't resize them.
+- **Macro icons** (towns, cities and castles at continent scale) are their own asset types with their own sizes, drawn to read clearly when small.
+- The editor also scales from asset sizes: brush and polygon-fill spacing are multiples of the selected asset's footprint width, and click targets come from its size. So `size` must be accurate, not decorative.
+
+---
+
+## 7. Elevation and terrain (the owner's top priority)
+
+The reference standard is a hand-drawn map where elevation changes are **clearly readable and blend into each other cleanly**. Plateaus step down into foothills, cliffs break up the land, and ridges join into ranges. Everything should feel like one connected landscape, not separate stickers.
+
+### 7a. Placed elevation assets (mountains, hills, peaks, and so on)
+These are generic assets (section 2): for example type `mountain` with styles `tall-peak`, `double-peak` and `ridge-segment`. Whether elevation becomes one type with many styles or several types is the owner's call; ask the first time this comes up and log the answer.
+- **Shape:** sharp, believable rock forms with clear ridgelines and faceted faces that follow the top-left light. Peaks rise out of the land; they aren't stacked triangles.
+- **Bases fade into the ground** with a soft alpha falloff: no hard outline at the base, and the fade is transparency, not a color, so it works on any ground. Use gradients for this, because filters aren't allowed.
+- **They merge into ranges:** overlapping mountains, drawn back to front by Y (section 3), should read as one range. Keep base colors and tone consistent within a family so overlaps blend seamlessly. Make plenty of shape variants (tall single peak, double peak, ridge segment, foothill, shoulder) so ranges don't look repetitive.
+- **Snowcaps** are separate variants, never automatic.
+- **Types:** as many as possible over time, added gradually. Examples: rolling hills, foothills, mountains, high peaks, ridge segments, mesas and plateaus, escarpments and cliff bands, volcanoes, rock spires, dunes, and depressions (craters, canyons, valleys, basins).
+
+### 7b. Elevation layer (to be built)
+The app has no elevation system yet. The database has an unused `ElevationType` column on land polygons (always `Low`); it is not an elevation system. The owner plans a painted or height-based terrain layer under the placed assets, rendered as continuous terrain (cliff edges, slope shading, ridge transitions). This is what will make landscapes blend like the reference. When you work on it:
+- Shading follows the same top-left light and the same palette as the placed assets, so the layer and the assets look like one artwork.
+- Elevation should be readable at a glance through steps between levels, cliff faces drawn from the high front angle, and slope shading.
+- **It must be reproducible:** any randomness is seeded and versioned (section 10).
+- This is a large, separate piece of work. Don't start it unless the owner asks.
+
+---
+
+## 8. Performance and level of detail
+
+**Working target** (the owner may change it): maps with up to about **50,000 placed objects**, and up to about **10,000 visible on screen** at full zoom-out, staying smooth on HTML Canvas.
+
+**Performance is the app's biggest bottleneck, and the owner has said not to start optimizing until they ask.** Today the renderer redraws every object every frame, with no culling or batching, so the target is not met yet. Don't fix that as part of asset work. Do make assets cheap to draw:
+
+- **LOD tiers.** LOD switching exists (`mapDemo.js`). Each asset lists 1–3 LOD files with `minScreenPx` thresholds. The renderer measures the object's **on-screen size as its largest natural dimension, `max(size.width, size.height)` × size multiplier, in pixels** and uses the first LOD whose `minScreenPx` that size reaches. The last LOD must have `minScreenPx: 0`. Defaults (from `npm run new`):
+  - **LOD0, ≥ 96 px:** full detail, for close zoom
+  - **LOD1, ≥ 24 px:** reduced detail (fewer small shapes, simplified shading)
+  - **LOD2, below 24 px:** silhouette plus 2–3 tones, for far zoom
+- Lower tiers must keep **the same silhouette, colors, light direction, canvas size and anchor**, so switching tiers doesn't visibly pop. Review panel 1 shows them side by side.
+- **Forest batches:** besides individual trees, make tree-cluster assets (small, medium and large clumps) with uneven edges, so they blend together and with single trees. One clump replaces many tree objects. A clump is either a tree style or its own type; ask the owner the first time and log it.
+- Keep SVGs lean: no needless nodes, no filters or blur effects (Canvas rasterizing is expensive), and no embedded images. The validator rejects filters, `<image>`, `<text>`, `<style>`, scripts and external references, and warns above 256 KB.
+
+---
+
+## 9. Files, folders and the registry
+
+### 9.1 Layout
+```
+InkAndRealm.Client/wwwroot/assets/
+  registry.json                      GENERATED by `npm run build`. Never edit by hand. Committed.
+  map/<type>/type.json               one per asset type
+  map/<type>/<style>/<variant>/v<N>/ one folder per version
+      asset.json                     metadata (below)
+      lod0.svg  lod1.svg  lod2.svg   LOD files (SVG only for real art)
+      shadow.svg                     cast shadow layer
+  vendor/                            third-party packs (placeholders, UI decoration). Never add art here.
+  ui/                                app UI images
+tools/assets/
+  cli.mjs, lib/registry.mjs, lib/review.mjs   the tool
+  approved.lock.json                 hashes of every approved file. Committed.
+  out/                               review sheets (git-ignored; never shipped)
+```
+- **Ids** for types, styles and variants are lowercase kebab-case (`stone-farmhouse`), with no spaces or capitals. The validator enforces this. Every style needs a `default` variant.
+- URLs are case-sensitive on Linux hosts, so all asset paths are lowercase. Older saved data that says `Oak` still matches `oak`, because lookups normalize ids.
+
+### 9.2 `type.json`
+```json
+{ "displayName": "Mountains", "kind": "object", "tools": ["point", "brush"], "styleOrder": ["tall-peak", "double-peak"] }
+```
+- `kind`: `object` (an upright or placed thing with LODs, shadow and anchor) or `texture` (a tiling ground fill). **Paths are not a kind yet** (section 11).
+- `tools`: which editor placement tools may place it: `point`, `brush`, `polygon` (polygon = scatter-fill an area).
+- `legacyFeature`: only for the built-in `Tree`, `House`, `Character` and `Land` types. Leave it out for new types.
+- `fixedSize`: `true` if users may not resize it (characters).
+- `styleOrder`: menu order. Styles not listed follow alphabetically.
+
+### 9.3 `asset.json` (kind `object`)
+```json
+{
+  "schema": 1,
+  "kind": "object",
+  "status": "draft",
+  "displayName": "Tall Peak",
+  "description": "",
+  "size": { "width": 900, "depth": 600, "height": 1400 },
+  "image": { "width": 1024, "height": 1024, "unitsPerMeter": 0.6, "anchor": [512, 980] },
+  "lods": [
+    { "file": "lod0.svg", "minScreenPx": 96 },
+    { "file": "lod1.svg", "minScreenPx": 24 },
+    { "file": "lod2.svg", "minScreenPx": 0 }
+  ],
+  "shadow": "shadow.svg",
+  "generator": null
+}
+```
+- `status`: `draft` while you work. Only `npm run approve` sets `approved`. `placeholder` is reserved for v0.
+- `size`: natural footprint width × depth and height, **in meters**.
+- `image.width`/`height`: the SVG canvas size in SVG units. `image.unitsPerMeter`: SVG units per real meter; this sets the drawn size. `image.anchor`: `[x, y]` in SVG units, the bottom-center of the footprint.
+- `generator`: `null`, or `{ "id": "…", "version": 1 }` for procedural detail (section 10).
+- Unknown keys are rejected so mistakes show up early.
+
+### 9.4 Placeholders (v0)
+Every existing tree, house, character and land texture is registered as a **v0 placeholder** that points at third-party images in `assets/vendor/` (the "2D RPG Summer Tileset" and "Minifolks Villagers" packs). They exist so the app draws something until real art is approved. **They are not style references:** they are pixel-art and RPG-tileset art in a different camera. Their licenses are unknown, so confirm them before any public release. The "Manor" placeholder is actually a picture of a well. The first approved `v1` of a style replaces its placeholder everywhere automatically.
+
+### 9.5 SVG rules (the validator enforces these)
+- The root `<svg>` has unitless `width` and `height` equal to `image.width`/`height`, and `viewBox="0 0 <width> <height>"`. The canvas rasterizes SVGs at these sizes, so don't leave them out.
+- All LODs and the shadow share LOD0's canvas size and anchor.
+- **Canvas size and units:** pick `unitsPerMeter` so LOD0 stays sharp at the closest zoom (64 px per meter), roughly 32–64 units per meter for small objects. Larger objects can use fewer units per meter: a 900 m mountain can't be drawn at 64 units per meter. Keep the canvas tight around the object plus room for its shadow. The app rotates the whole image, so no rotation padding is needed.
+- Use presentation attributes (`fill=`, `stroke=`) only. Not allowed: `<style>`, `<text>`, `<image>`, `<filter>` or `filter=`, scripts, event handlers, or references to anything outside the file (`href`/`url()` may only point to `#ids` in the same file).
+
+### 9.6 Ground textures (kind `texture`)
+Land polygons are filled with a repeating texture from the `land` type: currently the `plains`, `forest` and `desert` placeholders. `asset.json` has `"texture": { "file": "texture.svg", "tileMeters": 16 }`, where one tile covers `tileMeters` on the map. Tiles must repeat seamlessly. **Snow and other land types are added as needed** with `npm run new -- land snow`. `npm run new` reads `"kind": "texture"` from `land/type.json` and creates `texture.svg` and a texture `asset.json`. New land styles appear in the editor's Land menu automatically. Don't create land types in advance. Review textures with `npm run review` like any other asset; they get the texture sheet (section 1, step 4).
+- Draw from directly above. Keep it calm and low-contrast, because objects stand on it: no single features (a lone rock, a flower) that become an obvious repeating stamp when tiled.
+- Pick `tileMeters` so the pattern doesn't read as a grid when zoomed out. Panel 2 of the sheet shows this.
+
+### 9.7 What happens at runtime (for reference)
+- `wwwroot/js/assetRegistry.js` loads `registry.json`, resolves (type, style, variant, version) and loads images lazily. A canvas redraws by itself when an image arrives.
+- `wwwroot/js/mapDemo.js` draws placed objects and land from the registry. Its old hard-coded images and shapes are **fallbacks**, drawn only until the registry loads; keep them.
+- `InkAndRealm.Client/Assets/AssetCatalog.cs` gives the editor its menus, labels, previews, tools, natural sizes and latest versions. `Assets/MapRenderFeatures.cs` builds the viewer's and thumbnails' object lists.
+- Placed objects are saved by the API (`MapController`). Style ids are stored as open strings, so new styles need no server change.
+
+---
+
+## 10. Reproducibility (a hard requirement)
+
+The owner's concern: a user must always be able to get back a look they made before, including runtime-generated detail such as how a ridge joins the land.
+
+- **Approved assets are frozen.** `npm run approve` records the hash of every file in `tools/assets/approved.lock.json`, and `npm run check` fails if an approved file changes or disappears. Fixes and improvements become a new version (`npm run new` copies the last one). Never delete an approved version: maps use it.
+- **Every placed object pins its version.** At placement the editor stores the style's latest approved version in `AssetVersion` (0 = "follow the latest", used for placeholders and objects saved before this system). Approving v2 doesn't change objects that use v1. Changing an object's style in the editor moves it to that style's latest version.
+- **Every placed object stores a seed** (`Seed`), assigned once at placement and saved with the map. Duplicating an object keeps its seed (an identical copy).
+- **Generators are versioned and never changed in place.** Runtime procedural detail is a generator in `wwwroot/js/generators.js`, registered as `(id, version)`; registering the same pair twice throws. An asset version names its generator in `asset.json`, so a pinned asset version always runs the same generator version. To change behavior, register `version + 1` and point a new asset version at it. Generators:
+  - take randomness only from the `rng` they're given (seeded from the object's `Seed`); never `Math.random()`, the date, the zoom or the screen size
+  - use `rng.fork("purpose")` for each independent choice
+  - may use `lod` only to decide how much detail to draw, never to change the random structure
+  - draw in the object's local space: origin at the anchor, 1 unit = 1 meter
+
+  No generators exist yet, so the first one is a code change. Add `window.inkAndRealmGenerators.register(id, version, { draw({ ctx, rng, pass, feature, entry, lod }) { … } })` calls at the end of `generators.js`. The contract is in that file's header comment. `draw` runs once for `pass` `"shadow"` and once for `"body"`. `rng` provides `next()` (a number in [0, 1)), `range`, `int`, `pick` and `fork`. The review sheet renders SVG only and **can't show generator output**. Check a generator in the running app (section 12): place the asset, then save and reload the map and confirm the result is identical.
+- **Results that are already saved don't need seeds.** Brush scatter, polygon fill, rough coastlines and starter land masses use randomness once and save the resulting positions and points, so they always reload identically.
+- A good procedural result can be "baked" into a fixed asset when the owner asks.
+
+---
+
+## 11. Paths and other surface assets
+
+Roads, rivers, trails, walls and similar paths are **art assets**, because users can change how a path looks. **The engine can't place or draw paths yet.** Rivers and lakes today are water polygons with a flat color, and roads don't exist. The first path asset needs a new `kind` in the registry tool and new editor and renderer support. Agree that scope with the owner before starting. When paths exist:
+- Draw them from directly above (ground plane), except for upright parts like walls, which follow the section 3 camera.
+- They must **tile seamlessly along their length,** with clean end caps and junction pieces where needed.
+- Provide width variants, and keep the colors consistent with the shared palette.
+
+Not covered by this guide: map text labels already exist ("Titles", drawn in the app's font at a constant size on screen). Frames, compasses and scale bars don't exist yet; the owner will add them later.
+
+---
+
+## 12. Engineering notes for asset sessions
+
+- **Running the app** to try an asset. It is two processes:
+  - The **API**: `dotnet run --project InkAndRealm.Server --launch-profile http` serves `http://localhost:5072`.
+  - The **client**: `dotnet run --project InkAndRealm.Client --launch-profile http` serves `http://localhost:5216`. Open that URL.
+  - Those ports are fixed: the client calls `http://localhost:5072` (`InkAndRealm.Client/Program.cs`), and the server only allows the `http://localhost:5216` origin (CORS in `InkAndRealm.Server/Program.cs`).
+  - The server applies migrations on startup to whatever database its connection string names. By default that is the **owner's real database**. To keep test maps out of it, start the server with `ConnectionStrings__DefaultConnection` set to a throwaway LocalDB, for example `Server=(localdb)\MSSQLLocalDB;Database=InkAndRealm_AssetTest;Trusted_Connection=True;TrustServerCertificate=True`, then register a test user.
+  - The client reads `registry.json` when the page loads. After `npm run build` or `npm run build:drafts`, reload the page (hard-reload if the browser cached it).
+- **Running tools:** Node and npm (`tools/assets`) for assets. Use `dotnet tool restore` once, then `dotnet ef …` from `InkAndRealm.Server`, for database migrations.
+- **Never run `dotnet ef migrations remove` in this repo.** Several older migrations were written by hand without Designer files, so `remove` rebuilds a broken model snapshot. To undo a new migration, delete its two files and `git checkout` `Migrations/AppDbContextModelSnapshot.cs`.
+- Placed objects share one database table (EF "table per hierarchy"). When adding a property that several feature types share by name, pin its column with `HasColumnName`; EF otherwise renames existing columns, which orphans saved data (see the `Size` columns in `AppDbContext`). A new non-nullable property needs an `UPDATE` in its migration that fills existing rows, or loading fails.
+- Test migrations against a throwaway LocalDB database (`--connection "Server=(localdb)\MSSQLLocalDB;Database=<scratch>;…"`), never the owner's database. The app applies migrations automatically on startup.
+- **Known limit:** positions are 32-bit floats (C# `float`, SQL `real`). At 2,000 km from the map origin they are precise to about 0.125 m, which is visible as snapping at the closest zoom. Maps larger than about 1,000 km need positions moved to double precision first; that's an engineering task for the owner to schedule.
+
+---
+
+## 13. Decisions Log
+
+Add an entry whenever the owner approves something that sets a rule (a palette value, outline thickness, a reference asset, a sizing convention). Newest first. Treat entries here as just as binding as the rest of this guide.
+
+**Still undecided (settle during early approvals):**
+- Outline thickness when zoomed out: scale with the asset, or stay constant on screen? (Show both when this first comes up.)
+- Final outline color rule (section 5 is provisional).
+- Number of styles per asset type (decide per type).
+- Exact base palette hex values (set from the first approved assets).
+- Elevation as one type with many styles or several types (section 7a); tree clumps as styles or a type (section 8).
+
+**Entries:**
+- *2026-12-01: Biome and season versions of built-in types.* Trees, houses, characters and land draw only their `default` variant, so a snowy or autumn version of one of them is **its own style**, named `<style>-<variant>` (`pine-snow`, `cottage-autumn`). Generic assets (mountains and so on) use real variants (`mountain/tall-peak/snowcap`).
+- *2026-12-01: Asset system and scale.* The owner delegated the technical choices; the owner may revise any of these.
+  - Assets live in a versioned registry: one folder per version, validated and built by `tools/assets`, frozen on approval by a hash lock.
+  - World units are meters. Maps range from 100 m to 2,000 km per side, new maps are 2 km × 1.2 km, and zoom runs from "whole map" to 64 px per meter.
+  - Maps saved before this change were rescaled by 0.3125 m per old unit, so an old 48-unit tree matches the 15 m oak placeholder.
+  - Placed objects store asset version, seed, rotation and mirroring.
+  - LOD thresholds are measured on the object's largest natural dimension in screen pixels.
+  - The shadow layer is drawn at 0.35 opacity.
+  - Any asset type without a built-in feature is a generic asset (no code needed to add one).
+- *2026-12-01: Owner answers to the guide review.* Adding an asset may change code. New asset types (mountains and so on) use the same format as trees and houses. Rotation and mirroring will be added later and must not block asset work. Performance work waits until the owner asks. Snow and other types are added as needed, not in advance. Characters keep a fixed size. There are no approved assets yet.

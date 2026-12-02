@@ -79,8 +79,22 @@ public abstract class FeatureEntity
     public List<FeaturePointEntity> Points { get; set; } = new();
 }
 
+// Everything placed as a single object (trees, houses, characters, generic assets). The look comes
+// from the asset registry (InkAndRealm.Client/wwwroot/assets, see ASSET_GUIDE.md).
 public abstract class PointFeatureEntity : FeatureEntity
 {
+    // Registry version that draws this object. 0 = follow the style's latest version (older rows,
+    // and styles that only have a placeholder). Approved versions are frozen, so a pinned object
+    // always looks the same.
+    public int AssetVersion { get; set; }
+
+    // Degrees clockwise about the anchor. Stored now; the editor has no rotate/mirror control yet.
+    public float Rotation { get; set; }
+    public bool MirrorX { get; set; }
+
+    // Seed for anything procedural about this object (see the asset's generator). Assigned once at
+    // placement and saved, so the same object always regenerates the same way.
+    public int Seed { get; set; }
 }
 
 public abstract class AreaFeatureEntity : FeatureEntity
@@ -97,19 +111,22 @@ public sealed class TitleFeatureEntity : FeatureEntity
 
 public sealed class TreeFeatureEntity : PointFeatureEntity
 {
-    public TreeType TreeType { get; set; }
+    // Registry style id, e.g. "oak". Any style in the registry is valid; there is no fixed list.
+    public string TreeType { get; set; } = "oak";
     public float Size { get; set; } = 1f;
 }
 
 public sealed class HouseFeatureEntity : PointFeatureEntity
 {
-    public HouseType HouseType { get; set; }
+    // Registry style id, e.g. "cottage".
+    public string HouseType { get; set; } = "cottage";
     public float Size { get; set; } = 1f;
 }
 
 public sealed class LandFeatureEntity : AreaFeatureEntity
 {
-    public LandType LandType { get; set; }
+    // Registry style id of the land texture, e.g. "plains".
+    public string LandType { get; set; } = "plains";
     public ElevationType ElevationType { get; set; }
 }
 
@@ -141,9 +158,20 @@ public sealed class TownStructureEntity
     public string TextureKey { get; set; } = string.Empty;
 }
 
+// Any registry asset type that has no built-in feature of its own (mountains, wells, ...).
+// New asset types need no code or schema change: the registry defines them.
+public sealed class AssetFeatureEntity : PointFeatureEntity
+{
+    public string AssetType { get; set; } = string.Empty;
+    public string Style { get; set; } = string.Empty;
+    public string Variant { get; set; } = "default";
+    public float Size { get; set; } = 1f;
+}
+
 public sealed class CharacterFeatureEntity : PointFeatureEntity
 {
-    public CharacterType CharacterType { get; set; }
+    // Registry style id of the character's look, e.g. "villager".
+    public string CharacterType { get; set; } = "villager";
     public string Name { get; set; } = string.Empty;
     public string Background { get; set; } = string.Empty;
     public string Occupation { get; set; } = string.Empty;
@@ -184,28 +212,6 @@ public sealed class TreeNodePositionEntity
     public float Y { get; set; }
 }
 
-public enum TreeType
-{
-    Oak,
-    Pine,
-    Birch,
-    Palm
-}
-
-public enum HouseType
-{
-    Cottage,
-    Cabin,
-    Manor
-}
-
-public enum LandType
-{
-    Plains,
-    Forest,
-    Desert
-}
-
 public enum ElevationType
 {
     Low,
@@ -240,12 +246,4 @@ public enum TownStructureType
     Market,
     Tavern,
     Temple
-}
-
-public enum CharacterType
-{
-    Commoner,
-    Noble,
-    Merchant,
-    Soldier
 }

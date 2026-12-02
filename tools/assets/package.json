@@ -1,0 +1,17 @@
+{
+  "name": "inkandrealm-asset-tools",
+  "private": true,
+  "type": "module",
+  "description": "Validate, build, approve and review Ink & Realm map assets. See ASSET_GUIDE.md.",
+  "scripts": {
+    "build": "node cli.mjs build",
+    "build:drafts": "node cli.mjs build --include-drafts",
+    "check": "node cli.mjs check",
+    "approve": "node cli.mjs approve",
+    "new": "node cli.mjs new",
+    "review": "node cli.mjs review"
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "^2.6.2"
+  }
+}

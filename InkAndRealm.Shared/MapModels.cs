@@ -13,11 +13,12 @@ public sealed class MapDto
     public string BackgroundColor { get; set; } = "#b8d4e8";
     public bool ShowGrid { get; set; } = true;
     public string MapStyle { get; set; } = "FullColor";
-    public float Width { get; set; } = 2000f;
-    public float Height { get; set; } = 1200f;
+    public float Width { get; set; } = MapScale.DefaultMapWidthMeters;   // meters
+    public float Height { get; set; } = MapScale.DefaultMapHeightMeters; // meters
     public List<TreeFeatureDto> Trees { get; set; } = new();
     public List<HouseFeatureDto> Houses { get; set; } = new();
     public List<CharacterFeatureDto> Characters { get; set; } = new();
+    public List<AssetFeatureDto> Assets { get; set; } = new();
     public List<TitleFeatureDto> Titles { get; set; } = new();
     public List<AreaLayerDto> AreaLayers { get; set; } = new();
     public List<AreaPolygonDto> AreaPolygons { get; set; } = new();
@@ -94,14 +95,20 @@ public sealed class DeleteMapRequest
     public string ConfirmName { get; set; } = string.Empty;
 }
 
+// Map coordinates (X, Y) are meters. Style values are asset-registry style ids ("oak").
+// AssetVersion pins the registry version that draws the object (0 = the style's latest).
 public sealed class TreeFeatureDto
 {
     public int Id { get; set; }
     public float X { get; set; }
     public float Y { get; set; }
-    public string TreeType { get; set; } = "Oak";
+    public string TreeType { get; set; } = "oak";
     public int LayerIndex { get; set; }
     public float Size { get; set; } = 1f;
+    public int AssetVersion { get; set; }
+    public float Rotation { get; set; }
+    public bool MirrorX { get; set; }
+    public int Seed { get; set; }
 }
 
 public sealed class HouseFeatureDto
@@ -109,9 +116,30 @@ public sealed class HouseFeatureDto
     public int Id { get; set; }
     public float X { get; set; }
     public float Y { get; set; }
-    public string HouseType { get; set; } = "Cottage";
+    public string HouseType { get; set; } = "cottage";
     public int LayerIndex { get; set; }
     public float Size { get; set; } = 1f;
+    public int AssetVersion { get; set; }
+    public float Rotation { get; set; }
+    public bool MirrorX { get; set; }
+    public int Seed { get; set; }
+}
+
+// A placed object of any asset type that has no built-in feature of its own (mountain, well, ...).
+public sealed class AssetFeatureDto
+{
+    public int Id { get; set; }
+    public float X { get; set; }
+    public float Y { get; set; }
+    public string AssetType { get; set; } = string.Empty;
+    public string Style { get; set; } = string.Empty;
+    public string Variant { get; set; } = "default";
+    public int AssetVersion { get; set; }
+    public int LayerIndex { get; set; }
+    public float Size { get; set; } = 1f;
+    public float Rotation { get; set; }
+    public bool MirrorX { get; set; }
+    public int Seed { get; set; }
 }
 
 public sealed class CharacterFeatureDto
@@ -119,7 +147,8 @@ public sealed class CharacterFeatureDto
     public int Id { get; set; }
     public float X { get; set; }
     public float Y { get; set; }
-    public string CharacterType { get; set; } = "Commoner";
+    public string CharacterType { get; set; } = "villager";
+    public int AssetVersion { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Background { get; set; } = string.Empty;
     public string Occupation { get; set; } = string.Empty;
@@ -181,10 +210,12 @@ public sealed class MapEditsRequest
     public List<TreeFeatureDto> AddedTrees { get; set; } = new();
     public List<HouseFeatureDto> AddedHouses { get; set; } = new();
     public List<CharacterFeatureDto> AddedCharacters { get; set; } = new();
+    public List<AssetFeatureDto> AddedAssets { get; set; } = new();
     public List<TitleFeatureDto> AddedTitles { get; set; } = new();
     public List<TreeFeatureDto> UpdatedTrees { get; set; } = new();
     public List<HouseFeatureDto> UpdatedHouses { get; set; } = new();
     public List<CharacterFeatureDto> UpdatedCharacters { get; set; } = new();
+    public List<AssetFeatureDto> UpdatedAssets { get; set; } = new();
     public List<TitleFeatureDto> UpdatedTitles { get; set; } = new();
     public List<AddCharacterRelationshipDto> AddedRelationships { get; set; } = new();
     public List<UpdateCharacterRelationshipDto> UpdatedRelationships { get; set; } = new();
@@ -192,6 +223,7 @@ public sealed class MapEditsRequest
     public List<int> DeletedTreeIds { get; set; } = new();
     public List<int> DeletedHouseIds { get; set; } = new();
     public List<int> DeletedCharacterIds { get; set; } = new();
+    public List<int> DeletedAssetIds { get; set; } = new();
     public List<int> DeletedTitleIds { get; set; } = new();
     public List<AreaPolygonDto> AddedWaterPolygons { get; set; } = new();
     public List<int> DeletedWaterPolygonIds { get; set; } = new();
@@ -298,14 +330,21 @@ public sealed class BrushPreviewDto
     public bool IsActive { get; set; }
 }
 
+// One placed object as the canvas renderer (mapDemo.js) sees it.
 public sealed class MapPointFeatureDto
 {
-    public string FeatureType { get; set; } = string.Empty;
+    public string FeatureType { get; set; } = string.Empty;   // Tree, House, Character or Asset
+    public string? AssetType { get; set; }                    // registry type, for FeatureType "Asset"
     public float X { get; set; }
     public float Y { get; set; }
     public string StyleKey { get; set; } = string.Empty;
+    public string? Variant { get; set; }
+    public int AssetVersion { get; set; }
     public bool IsStaged { get; set; }
     public float Size { get; set; } = 1f;
+    public float Rotation { get; set; }
+    public bool MirrorX { get; set; }
+    public int Seed { get; set; }
 }
 
 public sealed class MapTitleFeatureDto
