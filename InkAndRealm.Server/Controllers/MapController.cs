@@ -551,6 +551,7 @@ public sealed class MapController : ControllerBase
         CollectDeletedIds(request.DeletedTitleIds, deletedTargetIds);
         CollectDeletedIds(request.DeletedWaterPolygonIds, deletedTargetIds);
         CollectDeletedIds(request.DeletedLandPolygonIds, deletedTargetIds);
+        CollectDeletedIds(request.DeletedElevationPolygonIds, deletedTargetIds);
 
         var hasChanges = false;
         if (request.AreaLayers is not null)
@@ -823,6 +824,83 @@ public sealed class MapController : ControllerBase
             }
 
             hasChanges = true;
+        }
+
+        if (request.AddedElevationPolygons is not null && request.AddedElevationPolygons.Count > 0)
+        {
+            foreach (var polygon in request.AddedElevationPolygons)
+            {
+                if (polygon?.Points is null || polygon.Points.Count < 3)
+                {
+                    continue;
+                }
+
+                var feature = new ElevationFeatureEntity();
+                ApplyElevation(feature, polygon);
+                map.Features.Add(feature);
+            }
+
+            hasChanges = true;
+        }
+
+        if (request.DeletedElevationPolygonIds is not null && request.DeletedElevationPolygonIds.Count > 0)
+        {
+            var deletedSet = request.DeletedElevationPolygonIds
+                .Where(id => id > 0)
+                .ToHashSet();
+            if (deletedSet.Count > 0)
+            {
+                var featuresToRemove = map.Features
+                    .OfType<ElevationFeatureEntity>()
+                    .Where(feature => deletedSet.Contains(feature.Id))
+                    .ToList();
+                foreach (var feature in featuresToRemove)
+                {
+                    map.Features.Remove(feature);
+                }
+
+                hasChanges = hasChanges || featuresToRemove.Count > 0;
+            }
+        }
+
+        if (request.UpdatedElevationPolygons is not null && request.UpdatedElevationPolygons.Count > 0)
+        {
+            foreach (var polygon in request.UpdatedElevationPolygons)
+            {
+                if (polygon is null || polygon.Id <= 0 || polygon.Points is null || polygon.Points.Count < 3)
+                {
+                    continue;
+                }
+
+                var feature = map.Features
+                    .OfType<ElevationFeatureEntity>()
+                    .FirstOrDefault(existing => existing.Id == polygon.Id);
+                if (feature is null)
+                {
+                    continue;
+                }
+
+                ApplyElevation(feature, polygon);
+                hasChanges = true;
+            }
+        }
+
+        if (request.ElevationDisplay is not null)
+        {
+            var display = ElevationRules.Normalize(request.ElevationDisplay);
+            if (map.ElevationShowWallFaces != display.ShowWallFaces
+                || map.ElevationShowHatching != display.ShowHatching
+                || map.ElevationShowContours != display.ShowContours
+                || map.ElevationShowRimOutline != display.ShowRimOutline
+                || map.ElevationContourIntervalMeters != display.ContourIntervalMeters)
+            {
+                map.ElevationShowWallFaces = display.ShowWallFaces;
+                map.ElevationShowHatching = display.ShowHatching;
+                map.ElevationShowContours = display.ShowContours;
+                map.ElevationShowRimOutline = display.ShowRimOutline;
+                map.ElevationContourIntervalMeters = display.ContourIntervalMeters;
+                hasChanges = true;
+            }
         }
 
         if (request.DeletedWaterPolygonIds is not null && request.DeletedWaterPolygonIds.Count > 0)
@@ -1522,6 +1600,38 @@ public sealed class MapController : ControllerBase
         return feature;
     }
 
+    // Copies an elevation region from the client, clamped to ElevationRules. The region's nesting
+    // and overlap rules are checked by the editor (ElevationModel.Validate) before it saves.
+    private static void ApplyElevation(ElevationFeatureEntity feature, AreaPolygonDto polygon)
+    {
+        var points = polygon.Points.Take(ElevationRules.MaxPoints).ToList();
+        var settings = ElevationRules.Normalize(polygon.Elevation, points.Count);
+        feature.ZIndex = polygon.LayerIndex;
+        feature.HeightMeters = settings.HeightMeters;
+        feature.SlopeAngle = settings.SlopeAngle;
+        feature.WallStyle = settings.WallStyle is null ? null : NormalizeAssetId(settings.WallStyle, string.Empty);
+        if (string.IsNullOrEmpty(feature.WallStyle))
+        {
+            feature.WallStyle = null;
+        }
+        feature.ShowWallFaces = settings.ShowWallFaces;
+        feature.ShowHatching = settings.ShowHatching;
+        feature.ShowContours = settings.ShowContours;
+        feature.ShowRimOutline = settings.ShowRimOutline;
+        feature.ContourIntervalMeters = settings.ContourIntervalMeters;
+        feature.Points.Clear();
+        for (var i = 0; i < points.Count; i += 1)
+        {
+            feature.Points.Add(new FeaturePointEntity
+            {
+                X = points[i].X,
+                Y = points[i].Y,
+                SortOrder = i,
+                SlopeAngle = settings.VertexSlopeAngles[i]
+            });
+        }
+    }
+
     private static MapDto ToDto(
         MapEntity map,
         IReadOnlyList<FeatureRelationshipEntity>? relationships,
@@ -1569,7 +1679,37 @@ public sealed class MapController : ControllerBase
             })
             .ToList();
 
-        var areaPolygons = waterPolygons.Concat(landPolygons).ToList();
+        var elevationPolygons = map.Features
+            .OfType<ElevationFeatureEntity>()
+            .Select(feature =>
+            {
+                var orderedPoints = feature.Points.OrderBy(point => point.SortOrder).ToList();
+                return new AreaPolygonDto
+                {
+                    Id = feature.Id,
+                    FeatureType = ElevationRules.FeatureType,
+                    LayerIndex = feature.ZIndex,
+                    UseCurves = false,
+                    Points = orderedPoints
+                        .Select(point => new MapPointDto { X = point.X, Y = point.Y })
+                        .ToList(),
+                    Elevation = ElevationRules.Normalize(new ElevationDto
+                    {
+                        HeightMeters = feature.HeightMeters,
+                        SlopeAngle = feature.SlopeAngle,
+                        VertexSlopeAngles = orderedPoints.Select(point => point.SlopeAngle).ToList(),
+                        WallStyle = feature.WallStyle,
+                        ShowWallFaces = feature.ShowWallFaces,
+                        ShowHatching = feature.ShowHatching,
+                        ShowContours = feature.ShowContours,
+                        ShowRimOutline = feature.ShowRimOutline,
+                        ContourIntervalMeters = feature.ContourIntervalMeters
+                    }, orderedPoints.Count)
+                };
+            })
+            .ToList();
+
+        var areaPolygons = waterPolygons.Concat(landPolygons).Concat(elevationPolygons).ToList();
 
         var areaLayers = areaPolygons
             .GroupBy(polygon => new { polygon.FeatureType, polygon.LayerIndex })
@@ -1640,6 +1780,14 @@ public sealed class MapController : ControllerBase
             BackgroundColor = map.BackgroundColor,
             ShowGrid = map.ShowGrid,
             MapStyle = map.MapStyle,
+            ElevationDisplay = ElevationRules.Normalize(new ElevationDisplayDto
+            {
+                ShowWallFaces = map.ElevationShowWallFaces,
+                ShowHatching = map.ElevationShowHatching,
+                ShowContours = map.ElevationShowContours,
+                ShowRimOutline = map.ElevationShowRimOutline,
+                ContourIntervalMeters = map.ElevationContourIntervalMeters
+            }),
             Width = map.Width > 0 ? map.Width : MapScale.DefaultMapWidthMeters,
             Height = map.Height > 0 ? map.Height : MapScale.DefaultMapHeightMeters,
             Trees = map.Features
@@ -2421,6 +2569,7 @@ public sealed class MapController : ControllerBase
             HouseFeatureEntity => "House",
             LandFeatureEntity => "Land",
             WaterFeatureEntity => "Water",
+            ElevationFeatureEntity => "Elevation",
             BridgeFeatureEntity => "Bridge",
             TownFeatureEntity => "Town",
             CharacterFeatureEntity => "Character",

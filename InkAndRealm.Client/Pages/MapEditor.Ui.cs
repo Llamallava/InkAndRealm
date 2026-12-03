@@ -74,6 +74,7 @@ public partial class MapEditor
         [MapToolType.Point] = "P",
         [MapToolType.Brush] = "B",
         [MapToolType.Polygon] = "L",
+        [MapToolType.Elevation] = "T",
         [MapToolType.Eraser] = "E",
         [MapToolType.Edit] = "V",
         [MapToolType.Duplicate] = "D",
@@ -85,6 +86,7 @@ public partial class MapEditor
         MapToolType.Point => "pin",
         MapToolType.Brush => "brush",
         MapToolType.Polygon => "polygon",
+        MapToolType.Elevation => "elevation",
         MapToolType.Eraser => "eraser",
         MapToolType.Edit => "cursor",
         MapToolType.Duplicate => "copy",
@@ -171,6 +173,8 @@ public partial class MapEditor
         MapToolType.Brush => "Click and drag to paint",
         MapToolType.Polygon when _activePolygonPoints.Count > 0 => $"{_activePolygonPoints.Count} point{(_activePolygonPoints.Count == 1 ? "" : "s")} · right-click to finish · Esc to cancel",
         MapToolType.Polygon => "Click to drop points · right-click to finish",
+        MapToolType.Elevation when _activePolygonPoints.Count > 0 => $"{_activePolygonPoints.Count} point{(_activePolygonPoints.Count == 1 ? "" : "s")} · right-click to finish · Esc to cancel",
+        MapToolType.Elevation => "Click around the area to raise or lower · right-click to finish",
         MapToolType.Edit => "Click a feature to edit · right-click to confirm",
         MapToolType.Duplicate => "Click a feature to clone it",
         _ => string.Empty
@@ -577,6 +581,20 @@ public partial class MapEditor
         {
             _activePolygonPoints.Clear();
             _statusMessage = "Polygon cancelled.";
+            return true;
+        }
+
+        if (_activeTool == MapToolType.Elevation && _activePolygonPoints.Count > 0 && !IsAnyEditorDialogOpen)
+        {
+            _activePolygonPoints.Clear();
+            _statusMessage = "Elevation region cancelled.";
+            return true;
+        }
+
+        if (_activeTool == MapToolType.Edit && IsEditingElevation && !_isDraggingEditPoint && !_isDraggingEditPolygon && !IsAnyEditorDialogOpen)
+        {
+            ClearEditSelection(true);
+            _statusMessage = "Elevation region deselected.";
             return true;
         }
 

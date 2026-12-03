@@ -21,6 +21,33 @@ const findFallbackKey = (map, styleKey) => {
     return Object.keys(map).find(key => key.toLowerCase() === wanted) || null;
 };
 
+// Identifies everything the flat ground paint depends on, so the elevation overlay (terrain.js)
+// can be reused across frames where only objects or handles changed.
+const groundKeyOf = (() => {
+    const f32 = new Float32Array(1);
+    const u32 = new Uint32Array(f32.buffer);
+    return (renderState, bgColor, showGrid, mapWidth, mapHeight, mapStyle) => {
+        let h = 2166136261;
+        const mix = (v) => { h ^= v; h = Math.imul(h, 16777619); };
+        const mixNumber = (n) => { f32[0] = Number.isFinite(n) ? n : 0; mix(u32[0]); };
+        const mixString = (s) => { const text = String(s || ""); for (let i = 0; i < text.length; i += 1) mix(text.charCodeAt(i)); mix(0); };
+        const polygons = renderState && Array.isArray(renderState.areaPolygons) ? renderState.areaPolygons : [];
+        let count = 0;
+        polygons.forEach(polygon => {
+            if (!polygon || !Array.isArray(polygon.points)) return;
+            if (window.inkAndRealmTerrain && window.inkAndRealmTerrain.isElevation(polygon)) return;
+            count += 1;
+            mixString(polygon.featureType);
+            mixString(polygon.style);
+            mixNumber(polygon.layerIndex);
+            mix(polygon.useCurves === false ? 0 : 1);
+            polygon.points.forEach(point => { mixNumber(point.x); mixNumber(point.y); });
+        });
+        const fallbacks = [landPlainsTexReady, landForestTexReady, landDesertTexReady].map(ready => ready ? 1 : 0).join("");
+        return [h >>> 0, count, bgColor, showGrid ? 1 : 0, mapWidth, mapHeight, mapStyle, fallbacks].join(":");
+    };
+})();
+
 // Last render state per canvas, so a canvas can be redrawn when an asset image finishes loading.
 const lastRenderStates = new Map();
 if (window.inkAndRealmAssets) {
@@ -144,34 +171,56 @@ window.inkAndRealmDemo = {
             : (renderState && renderState.backgroundColor) ? renderState.backgroundColor : "#b8d4e8";
         const showGrid = !(renderState && renderState.showGrid === false);
 
-        ctx.fillStyle = bgColor;
-        ctx.fillRect(0, 0, mapWidth, mapHeight);
-
-        // Visible part of the map, in meters.
-        const visibleLeft = Math.max(0, viewX);
-        const visibleTop = Math.max(0, viewY);
-        const visibleRight = Math.min(mapWidth, viewX + canvas.width / (zoom * dpr));
-        const visibleBottom = Math.min(mapHeight, viewY + canvas.height / (zoom * dpr));
-
-        if (showGrid && visibleRight > visibleLeft && visibleBottom > visibleTop) {
-            // A round number of meters (1, 2, 5 x 10^n) at least ~40 px apart on screen, so the grid
-            // reads at any zoom from a single house to a whole continent.
-            const minStep = 40 / zoom;
-            const magnitude = Math.pow(10, Math.floor(Math.log10(minStep)));
-            const step = [1, 2, 5, 10].map(m => m * magnitude).find(s => s >= minStep) || 10 * magnitude;
-            ctx.strokeStyle = "#e1ddd4";
-            ctx.lineWidth = 1 / zoom;
-            ctx.beginPath();
-            for (let x = Math.ceil(visibleLeft / step) * step; x <= visibleRight; x += step) {
-                ctx.moveTo(x, visibleTop);
-                ctx.lineTo(x, visibleBottom);
+        // Elevation (terrain.js): raised and lowered ground. Without regions everything below
+        // draws exactly as flat ground.
+        const terrain = window.inkAndRealmTerrain || null;
+        const terrainModel = terrain && renderState ? terrain.getModel(renderState.areaPolygons) : null;
+        const groundZ = (x, y) => terrainModel ? terrain.heightAt(terrainModel, x, y) : 0;
+        // Where a ground point is drawn: 1:1 vertical scale, so height z moves it z meters up.
+        const projectPoint = (point) => terrainModel
+            ? { x: point.x, y: point.y - groundZ(point.x, point.y) }
+            : point;
+        // A polyline over the ground, split so it follows raised and lowered ground.
+        const projectPath = (points, closed) => {
+            if (!terrainModel || !Array.isArray(points)) {
+                return points;
             }
-            for (let y = Math.ceil(visibleTop / step) * step; y <= visibleBottom; y += step) {
-                ctx.moveTo(visibleLeft, y);
-                ctx.lineTo(visibleRight, y);
+            const result = [];
+            const count = points.length;
+            const segments = closed ? count : count - 1;
+            for (let i = 0; i < segments; i += 1) {
+                const a = points[i];
+                const b = points[(i + 1) % count];
+                const lengthPx = Math.hypot(b.x - a.x, b.y - a.y) * zoom;
+                const steps = Math.max(1, Math.min(64, Math.ceil(lengthPx / 6)));
+                for (let s = 0; s < steps; s += 1) {
+                    const t = s / steps;
+                    result.push(projectPoint({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }));
+                }
             }
-            ctx.stroke();
-        }
+            if (!closed && count > 0) {
+                result.push(projectPoint(points[count - 1]));
+            }
+            return result;
+        };
+        // Outlines being drawn follow the ground, except title areas, which stay flat like titles.
+        const previewPath = (polygon, closed) => polygon.featureType === "Title"
+            ? polygon.points
+            : projectPath(polygon.points, closed);
+        // An elevation region's outline lies on the ground it sits on (its parent's top, or 0).
+        const elevationBaseOf = (polygon) => {
+            if (!terrainModel || !polygon) {
+                return 0;
+            }
+            const points = polygon.points || [];
+            const region = terrainModel.regions.find(r => polygon.id
+                ? r.id === polygon.id
+                : (points.length === r.n && r.xs[0] === points[0].x && r.ys[0] === points[0].y));
+            if (region) {
+                return region.base;
+            }
+            return points.length > 0 ? groundZ(points[0].x, points[0].y) : 0;
+        };
 
         // Offscreen layer canvases match the visible canvas (never the whole map, which can be
         // thousands of kilometers) and use the same world transform.
@@ -192,10 +241,6 @@ window.inkAndRealmDemo = {
             ctx.drawImage(layerCanvas, 0, 0);
             ctx.restore();
         };
-
-        ctx.strokeStyle = "#c9c2b6";
-        ctx.lineWidth = 2 / zoom;
-        ctx.strokeRect(0, 0, mapWidth, mapHeight);
 
         const getLayerColor = (featureType) => {
             switch (featureType) {
@@ -276,6 +321,25 @@ window.inkAndRealmDemo = {
                 targetCtx.stroke();
             }
             targetCtx.restore();
+        };
+
+        // Repeating fill for a registry ground texture (kind "texture"): one tile covers texture.tileMeters
+        // on the map. Returns null until the registry and the image have loaded, so callers keep a fallback.
+        const getRegistryTexturePattern = (targetCtx, typeId, style) => {
+            const resolved = assets ? assets.resolve(typeId, style) : null;
+            if (!resolved || !resolved.entry.texture) {
+                return null;
+            }
+            const texImg = assets.image(resolved.entry.texture.url);
+            if (!texImg || !(texImg.naturalWidth > 0)) {
+                return null;
+            }
+            const pattern = targetCtx.createPattern(texImg, "repeat");
+            if (pattern && typeof DOMMatrix !== "undefined") {
+                const tileScale = resolved.entry.texture.tileMeters / texImg.naturalWidth;
+                pattern.setTransform(new DOMMatrix().scale(tileScale, tileScale));
+            }
+            return pattern;
         };
 
         const drawLandPolygon = (targetCtx, points, color, alpha = 1, strokeColor = null, style = null) => {
@@ -842,11 +906,62 @@ window.inkAndRealmDemo = {
             return true;
         };
 
-        const layerCanvases = new Map();
-        if (renderState && Array.isArray(renderState.areaPolygons)) {
+        // The flat ground: map background, grid, border and the area layers (land, water), drawn
+        // into gctx (gWidth x gHeight device px, gk device px per meter, top-left at gViewX/gViewY).
+        // The main canvas uses it once; elevation calls it again for the ground rows that raised
+        // or lowered ground shows. Elevation regions are not ground paint and are skipped here.
+        const paintGround = (gctx, gWidth, gHeight, gViewX, gViewY, gk, layerCanvasesOut) => {
+            const isMain = gctx === ctx;
+            if (!isMain) {
+                gctx.setTransform(1, 0, 0, 1, 0, 0);
+                gctx.fillStyle = deskColor;
+                gctx.fillRect(0, 0, gWidth, gHeight);
+            }
+            gctx.setTransform(gk, 0, 0, gk, -gViewX * gk, -gViewY * gk);
+
+            gctx.fillStyle = bgColor;
+            gctx.fillRect(0, 0, mapWidth, mapHeight);
+
+            // Visible part of the map, in meters.
+            const visibleLeft = Math.max(0, gViewX);
+            const visibleTop = Math.max(0, gViewY);
+            const visibleRight = Math.min(mapWidth, gViewX + gWidth / gk);
+            const visibleBottom = Math.min(mapHeight, gViewY + gHeight / gk);
+
+            if (showGrid && visibleRight > visibleLeft && visibleBottom > visibleTop) {
+                // A round number of meters (1, 2, 5 x 10^n) at least ~40 px apart on screen, so the grid
+                // reads at any zoom from a single house to a whole continent.
+                const minStep = 40 / zoom;
+                const magnitude = Math.pow(10, Math.floor(Math.log10(minStep)));
+                const step = [1, 2, 5, 10].map(m => m * magnitude).find(s => s >= minStep) || 10 * magnitude;
+                gctx.strokeStyle = "#e1ddd4";
+                gctx.lineWidth = 1 / zoom;
+                gctx.beginPath();
+                for (let x = Math.ceil(visibleLeft / step) * step; x <= visibleRight; x += step) {
+                    gctx.moveTo(x, visibleTop);
+                    gctx.lineTo(x, visibleBottom);
+                }
+                for (let y = Math.ceil(visibleTop / step) * step; y <= visibleBottom; y += step) {
+                    gctx.moveTo(visibleLeft, y);
+                    gctx.lineTo(visibleRight, y);
+                }
+                gctx.stroke();
+            }
+
+            gctx.strokeStyle = "#c9c2b6";
+            gctx.lineWidth = 2 / zoom;
+            gctx.strokeRect(0, 0, mapWidth, mapHeight);
+
+            if (!renderState || !Array.isArray(renderState.areaPolygons)) {
+                return;
+            }
+
             const polygonsByLayer = new Map();
             renderState.areaPolygons.forEach(polygon => {
                 if (!polygon || !Array.isArray(polygon.points) || polygon.points.length < 3) {
+                    return;
+                }
+                if (terrain && terrain.isElevation(polygon)) {
                     return;
                 }
 
@@ -860,16 +975,22 @@ window.inkAndRealmDemo = {
             Array.from(polygonsByLayer.entries())
                 .sort((left, right) => left[0] - right[0])
                 .forEach(([layerIndex, polygons]) => {
-                    const { layerCanvas, layerCtx } = createViewportLayer();
+                    const layerCanvas = document.createElement("canvas");
+                    layerCanvas.width = gWidth;
+                    layerCanvas.height = gHeight;
+                    const layerCtx = layerCanvas.getContext("2d");
                     if (!layerCtx) {
                         return;
                     }
+                    layerCtx.setTransform(gk, 0, 0, gk, -gViewX * gk, -gViewY * gk);
 
                     polygons.forEach(polygon => {
                         const color = getLayerColor(polygon.featureType);
                         if (polygon.featureType === "Water") {
                             const drawWater = polygon.useCurves !== false ? drawSmoothPolygon : drawPolygon;
-                            drawWater(layerCtx, polygon.points, color, 0.85, "#5a86a1");
+                            // Registry water texture when loaded (no style saved yet: the type's first style), else flat color.
+                            const waterFill = getRegistryTexturePattern(layerCtx, "water", polygon.style) || color;
+                            drawWater(layerCtx, polygon.points, waterFill, 0.85, "#5a86a1");
                         } else if (polygon.featureType === "Land") {
                             drawLandPolygon(layerCtx, polygon.points, color, 0.85, "#8a6a4d", polygon.style);
                         } else {
@@ -877,10 +998,70 @@ window.inkAndRealmDemo = {
                         }
                     });
 
-                    compositeViewportLayer(layerCanvas, 0.9);
-                    layerCanvases.set(layerIndex, layerCanvas);
+                    gctx.save();
+                    gctx.setTransform(1, 0, 0, 1, 0, 0);
+                    gctx.globalAlpha = 0.9;
+                    gctx.drawImage(layerCanvas, 0, 0);
+                    gctx.restore();
+                    if (layerCanvasesOut) {
+                        layerCanvasesOut.set(layerIndex, layerCanvas);
+                    }
                 });
+        };
+
+        const layerCanvases = new Map();
+        paintGround(ctx, canvas.width, canvas.height, viewX, viewY, zoom * dpr, layerCanvases);
+        ctx.setTransform(zoom * dpr, 0, 0, zoom * dpr, -viewX * zoom * dpr, -viewY * zoom * dpr);
+
+        if (terrainModel) {
+            terrain.render({
+                canvasId,
+                ctx,
+                width: canvas.width,
+                height: canvas.height,
+                dpr,
+                zoom,
+                viewX,
+                viewY,
+                model: terrainModel,
+                display: renderState.elevationDisplay,
+                groundKey: groundKeyOf(renderState, bgColor, showGrid, mapWidth, mapHeight, mapStyle),
+                exporting: renderState.__exporting === true,
+                paintGround: (gctx, gWidth, gHeight, gViewX, gViewY, gk) => paintGround(gctx, gWidth, gHeight, gViewX, gViewY, gk, null)
+            });
+            ctx.setTransform(zoom * dpr, 0, 0, zoom * dpr, -viewX * zoom * dpr, -viewY * zoom * dpr);
         }
+
+        // Elevation region outlines and handles while the Elevation or Edit tool is active.
+        const drawElevationOutlines = () => {
+            if (!renderState || !renderState.showElevationOutlines || !Array.isArray(renderState.areaPolygons)) {
+                return;
+            }
+            const selectedId = Number.isFinite(renderState.selectedElevationId) ? renderState.selectedElevationId : null;
+            ctx.save();
+            ctx.lineJoin = "round";
+            renderState.areaPolygons.forEach(polygon => {
+                if (!terrain || !terrain.isElevation(polygon) || !Array.isArray(polygon.points) || polygon.points.length < 3) {
+                    return;
+                }
+                if (renderState.editPolygon && renderState.editPolygon.id === polygon.id && polygon.id) {
+                    return;
+                }
+                const base = elevationBaseOf(polygon);
+                const isSelected = selectedId !== null && polygon.id === selectedId;
+                ctx.strokeStyle = isSelected ? "#f6c343" : "rgba(47, 93, 137, 0.75)";
+                ctx.lineWidth = (isSelected ? 2.5 : 1.5) / zoom;
+                ctx.setLineDash(isSelected ? [] : [5 / zoom, 4 / zoom]);
+                ctx.beginPath();
+                ctx.moveTo(polygon.points[0].x, polygon.points[0].y - base);
+                for (let i = 1; i < polygon.points.length; i += 1) {
+                    ctx.lineTo(polygon.points[i].x, polygon.points[i].y - base);
+                }
+                ctx.closePath();
+                ctx.stroke();
+            });
+            ctx.restore();
+        };
 
         if (renderState && Array.isArray(renderState.activePolygons) && renderState.activePolygons.length > 0) {
             const activeByLayer = new Map();
@@ -908,23 +1089,28 @@ window.inkAndRealmDemo = {
                     }
 
                     if (polygon.points.length >= 3) {
+                        const area = previewPath(polygon, true);
                         if (polygon.featureType === "Water") {
-                            const drawWater = polygon.useCurves !== false ? drawSmoothPolygon : drawPolygon;
-                            drawWater(previewCtx, polygon.points, "#7fb7d9", 0.25, "#5a86a1");
+                            const drawWater = polygon.useCurves !== false && !terrainModel ? drawSmoothPolygon : drawPolygon;
+                            drawWater(previewCtx, area, "#7fb7d9", 0.25, "#5a86a1");
                         } else if (polygon.featureType === "Land") {
-                            drawLandPolygon(previewCtx, polygon.points, "#d9c5a1", 0.2, "#8a6a4d");
+                            drawLandPolygon(previewCtx, area, "#d9c5a1", 0.2, "#8a6a4d");
+                        } else if (terrain && terrain.isElevation(polygon)) {
+                            drawPolygon(previewCtx, area, "#c9a86a", 0.22, null);
                         }
                     }
 
+                    const line = previewPath(polygon, false);
                     previewCtx.save();
                     previewCtx.globalAlpha = 0.55;
-                    previewCtx.strokeStyle = polygon.featureType === "Land" ? "#8a6a4d" : "#5a86a1";
+                    previewCtx.strokeStyle = polygon.featureType === "Land" ? "#8a6a4d"
+                        : (terrain && terrain.isElevation(polygon) ? "#7a5a2a" : "#5a86a1");
                     previewCtx.lineWidth = 2 / zoom;
                     previewCtx.setLineDash([6 / zoom, 4 / zoom]);
                     previewCtx.beginPath();
-                    previewCtx.moveTo(polygon.points[0].x, polygon.points[0].y);
-                    for (let i = 1; i < polygon.points.length; i += 1) {
-                        previewCtx.lineTo(polygon.points[i].x, polygon.points[i].y);
+                    previewCtx.moveTo(line[0].x, line[0].y);
+                    for (let i = 1; i < line.length; i += 1) {
+                        previewCtx.lineTo(line[i].x, line[i].y);
                     }
                     previewCtx.stroke();
                     previewCtx.restore();
@@ -944,40 +1130,64 @@ window.inkAndRealmDemo = {
             });
         } else if (renderState && renderState.activePolygon && Array.isArray(renderState.activePolygon.points)) {
             const preview = renderState.activePolygon;
+            const previewIsElevation = !!(terrain && terrain.isElevation(preview));
             if (preview.points.length === 1) {
+                const first = preview.featureType === "Title" ? preview.points[0] : projectPoint(preview.points[0]);
                 ctx.save();
                 ctx.globalAlpha = 0.6;
-                ctx.fillStyle = "#5a86a1";
+                ctx.fillStyle = previewIsElevation ? "#7a5a2a" : "#5a86a1";
                 ctx.beginPath();
-                ctx.arc(preview.points[0].x, preview.points[0].y, 4 / zoom, 0, Math.PI * 2);
+                ctx.arc(first.x, first.y, 4 / zoom, 0, Math.PI * 2);
                 ctx.fill();
                 ctx.restore();
             }
 
             if (preview.points.length >= 3) {
+                const area = previewPath(preview, true);
                 if (preview.featureType === "Water") {
-                    const drawWater = preview.useCurves !== false ? drawSmoothPolygon : drawPolygon;
-                    drawWater(ctx, preview.points, "#7fb7d9", 0.25, "#5a86a1");
+                    const drawWater = preview.useCurves !== false && !terrainModel ? drawSmoothPolygon : drawPolygon;
+                    drawWater(ctx, area, "#7fb7d9", 0.25, "#5a86a1");
                 } else if (preview.featureType === "Land") {
-                    drawLandPolygon(ctx, preview.points, "#d9c5a1", 0.2, "#8a6a4d");
+                    drawLandPolygon(ctx, area, "#d9c5a1", 0.2, "#8a6a4d");
+                } else if (previewIsElevation) {
+                    drawPolygon(ctx, area, "#c9a86a", 0.22, null);
                 }
             }
 
             if (preview.points.length >= 2) {
+                const line = previewPath(preview, false);
                 ctx.save();
-                ctx.globalAlpha = 0.55;
-                ctx.strokeStyle = preview.featureType === "Land" ? "#8a6a4d" : "#5a86a1";
+                ctx.globalAlpha = previewIsElevation ? 0.8 : 0.55;
+                ctx.strokeStyle = preview.featureType === "Land" ? "#8a6a4d" : (previewIsElevation ? "#7a5a2a" : "#5a86a1");
                 ctx.lineWidth = 2 / zoom;
                 ctx.setLineDash([6 / zoom, 4 / zoom]);
                 ctx.beginPath();
-                ctx.moveTo(preview.points[0].x, preview.points[0].y);
-                for (let i = 1; i < preview.points.length; i += 1) {
-                    ctx.lineTo(preview.points[i].x, preview.points[i].y);
+                ctx.moveTo(line[0].x, line[0].y);
+                for (let i = 1; i < line.length; i += 1) {
+                    ctx.lineTo(line[i].x, line[i].y);
                 }
                 ctx.stroke();
                 ctx.restore();
             }
+
+            if (previewIsElevation) {
+                // Point handles, so the outline being drawn is easy to follow on raised ground.
+                ctx.save();
+                ctx.fillStyle = "#f7f4ef";
+                ctx.strokeStyle = "#7a5a2a";
+                ctx.lineWidth = 1 / zoom;
+                preview.points.forEach(point => {
+                    const p = projectPoint(point);
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, 3.5 / zoom, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.stroke();
+                });
+                ctx.restore();
+            }
         }
+
+        drawElevationOutlines();
 
         if (renderState && renderState.editPolygon && Array.isArray(renderState.editPolygon.points)) {
             const editPolygon = renderState.editPolygon;
@@ -988,47 +1198,93 @@ window.inkAndRealmDemo = {
                 ? renderState.editPolygonEdgeIndex
                 : null;
             const centerHandleActive = renderState.editPolygonCenterActive === true;
+            const editIsElevation = !!(terrain && terrain.isElevation(editPolygon));
+            // Screen positions of the outline: an elevation region's outline sits on the ground
+            // it is raised from; other areas follow the ground.
+            // Title areas stay flat, like titles themselves.
+            const editFollowsGround = !!terrainModel && !editIsElevation && editPolygon.featureType !== "Title";
+            const editBase = !editIsElevation ? 0
+                : (Number.isFinite(renderState.editElevationBase) ? renderState.editElevationBase : elevationBaseOf(editPolygon));
+            const toScreen = (point) => editIsElevation
+                ? { x: point.x, y: point.y - editBase }
+                : (editFollowsGround ? projectPoint(point) : point);
+            const screenPoints = editPolygon.points.map(toScreen);
+            const screenOutline = editIsElevation
+                ? screenPoints
+                : (editFollowsGround ? projectPath(editPolygon.points, true) : editPolygon.points);
 
             if (editPolygon.points.length >= 3) {
                 if (editPolygon.featureType === "Water") {
-                    const drawWater = editPolygon.useCurves !== false ? drawSmoothPolygon : drawPolygon;
-                    drawWater(ctx, editPolygon.points, "#6faed3", 0.18, "#2f5d89");
+                    const drawWater = editPolygon.useCurves !== false && !terrainModel ? drawSmoothPolygon : drawPolygon;
+                    drawWater(ctx, screenOutline, "#6faed3", 0.18, "#2f5d89");
                 } else if (editPolygon.featureType === "Land") {
-                    drawLandPolygon(ctx, editPolygon.points, "#d9c5a1", 0.16, "#8a6a4d");
-                } else {
-                    drawPolygon(ctx, editPolygon.points, "#d9c5a1", 0.16, "#7b6b4a");
+                    drawLandPolygon(ctx, screenOutline, "#d9c5a1", 0.16, "#8a6a4d");
+                } else if (!editIsElevation) {
+                    drawPolygon(ctx, screenOutline, "#d9c5a1", 0.16, "#7b6b4a");
                 }
             }
 
             if (editPolygon.points.length >= 2) {
                 ctx.save();
-                ctx.globalAlpha = 0.7;
-                ctx.strokeStyle = editPolygon.featureType === "Land" ? "#8a6a4d" : "#2f5d89";
-                ctx.lineWidth = 2 / zoom;
-                ctx.setLineDash([4 / zoom, 3 / zoom]);
+                ctx.globalAlpha = editIsElevation ? 0.9 : 0.7;
+                ctx.strokeStyle = editPolygon.featureType === "Land" ? "#8a6a4d" : (editIsElevation ? "#f6c343" : "#2f5d89");
+                ctx.lineWidth = (editIsElevation ? 2.5 : 2) / zoom;
+                ctx.setLineDash(editIsElevation ? [] : [4 / zoom, 3 / zoom]);
                 ctx.beginPath();
-                ctx.moveTo(editPolygon.points[0].x, editPolygon.points[0].y);
-                for (let i = 1; i < editPolygon.points.length; i += 1) {
-                    ctx.lineTo(editPolygon.points[i].x, editPolygon.points[i].y);
+                ctx.moveTo(screenOutline[0].x, screenOutline[0].y);
+                for (let i = 1; i < screenOutline.length; i += 1) {
+                    ctx.lineTo(screenOutline[i].x, screenOutline[i].y);
                 }
                 ctx.closePath();
                 ctx.stroke();
                 ctx.restore();
             }
 
-            drawPolygonHandles(ctx, editPolygon.points, selectedIndex);
-            drawPolygonEdgeHandles(ctx, editPolygon.points, activeEdgeIndex);
-            drawPolygonCenterHandle(ctx, editPolygon.points, centerHandleActive);
+            drawPolygonHandles(ctx, screenPoints, selectedIndex);
+            if (editIsElevation || editFollowsGround) {
+                // Edge handles at each edge's midpoint on the ground.
+                const midpoints = editPolygon.points.map((point, index) => {
+                    const next = editPolygon.points[(index + 1) % editPolygon.points.length];
+                    return toScreen({ x: (point.x + next.x) / 2, y: (point.y + next.y) / 2 });
+                });
+                const handleRadius = 4 / zoom;
+                midpoints.forEach((mid, index) => {
+                    ctx.beginPath();
+                    ctx.fillStyle = index === activeEdgeIndex ? "#ffd28a" : "#d8e4ef";
+                    ctx.strokeStyle = "#2b3a4a";
+                    ctx.lineWidth = 1 / zoom;
+                    ctx.arc(mid.x, mid.y, handleRadius, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.stroke();
+                });
+                const center = getPolygonCentroid(editPolygon.points);
+                if (center) {
+                    const c = editIsElevation ? { x: center.x, y: center.y - editBase } : projectPoint(center);
+                    drawPolygonCenterHandle(ctx, [c], centerHandleActive);
+                }
+            } else {
+                drawPolygonEdgeHandles(ctx, editPolygon.points, activeEdgeIndex);
+                drawPolygonCenterHandle(ctx, editPolygon.points, centerHandleActive);
+            }
         }
 
         if (renderState && Array.isArray(renderState.pointFeatures)) {
             // Front-to-back order for the high front camera: things further south (larger y) are
             // nearer the viewer and drawn later. All shadows go down first so none falls on top of
             // an object.
+            // Objects stand on the ground: on raised or lowered ground they are drawn at its height
+            // (sorted by where they stand, not where they are drawn).
             const points = renderState.pointFeatures
                 .filter(feature => feature && feature.featureType)
                 .slice()
-                .sort((a, b) => a.y - b.y);
+                .sort((a, b) => a.y - b.y)
+                .map(feature => {
+                    if (!terrainModel) {
+                        return feature;
+                    }
+                    const z = groundZ(feature.x, feature.y);
+                    return z === 0 ? feature : Object.assign({}, feature, { y: feature.y - z });
+                });
 
             points.forEach(feature => drawRegistryAsset(feature, "shadow"));
 
@@ -1052,11 +1308,17 @@ window.inkAndRealmDemo = {
         }
 
         if (renderState && renderState.editPointFeature) {
-            drawPointEditHandle(ctx, renderState.editPointFeature);
+            const feature = renderState.editPointFeature;
+            drawPointEditHandle(ctx, Number.isFinite(feature.x) && Number.isFinite(feature.y)
+                ? Object.assign({}, feature, projectPoint(feature))
+                : feature);
         }
 
         if (renderState && renderState.brushPreview) {
-            drawBrushCursor(ctx, renderState.brushPreview);
+            const brush = renderState.brushPreview;
+            drawBrushCursor(ctx, Number.isFinite(brush.x) && Number.isFinite(brush.y)
+                ? Object.assign({}, brush, projectPoint(brush))
+                : brush);
         }
 
     },
@@ -1197,7 +1459,7 @@ window.inkAndRealmDemo = {
                 return;
             }
 
-            // Tool keys (H P B L E V D), zoom (+ - 0) and Escape. .NET decides whether they apply.
+            // Tool keys (H P B L T E V D), zoom (+ - 0) and Escape. .NET decides whether they apply.
             if (key === "Escape" || /^[a-zA-Z0-9=+\-_]$/.test(key)) {
                 dotNetRef.invokeMethodAsync("HandleEditorShortcut", key, false, event.shiftKey).catch(() => { });
             }
@@ -1249,8 +1511,12 @@ window.inkAndRealmDemo = {
             viewState: { viewX: 0, viewY: 0, zoom: exportZoom, mapWidth, mapHeight },
             brushPreview: null,
             activePolygon: null,
+            activePolygons: [],
             editPolygon: null,
-            editPointFeature: null
+            editPointFeature: null,
+            showElevationOutlines: false,
+            selectedElevationId: null,
+            __exporting: true
         });
 
         // Draw once to request every image, wait for them, then draw the final frame.

@@ -25,7 +25,7 @@ const VERSION_RE = /^v(0|[1-9]\d*)$/;
 const STATUSES = ["placeholder", "draft", "approved"];
 const KINDS = ["object", "texture"];
 const TOOLS = ["point", "brush", "polygon"];
-const LEGACY_FEATURES = ["Tree", "House", "Character", "Land"];
+const LEGACY_FEATURES = ["Tree", "House", "Character", "Land", "Water"];
 const MAX_SVG_BYTES = 256 * 1024;
 
 const TYPE_KEYS = ["displayName", "description", "kind", "tools", "legacyFeature", "fixedSize", "styleOrder"];

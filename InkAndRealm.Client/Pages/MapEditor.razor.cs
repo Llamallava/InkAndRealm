@@ -381,7 +381,8 @@ public partial class MapEditor
         new(EraserTarget.Asset, "Other assets"),
         new(EraserTarget.Character, "Characters"),
         new(EraserTarget.Land, "Land"),
-        new(EraserTarget.Water, "Water")
+        new(EraserTarget.Water, "Water"),
+        new(EraserTarget.Elevation, "Elevation")
     };
     private static readonly IReadOnlyList<FeatureStyleDefinition> FeatureStyleDefinitions = new List<FeatureStyleDefinition>
     {
@@ -407,6 +408,7 @@ public partial class MapEditor
         new(MapToolType.Point, "Point", "Place one feature per click.", true),
         new(MapToolType.Brush, "Brush", "Paint features while dragging across the map.", true),
         new(MapToolType.Polygon, "Polygon", "Fill a polygonal area with a feature.", true),
+        new(MapToolType.Elevation, "Elevation", "Outline ground to raise into a hill or plateau, or lower into a basin.", true),
         new(MapToolType.Eraser, "Eraser", "Remove a feature from the map.", true),
         new(MapToolType.Edit, "Edit", "Move or update an existing feature.", true),
         new(MapToolType.Duplicate, "Duplicate", "Clone an existing feature.", true),
@@ -435,6 +437,7 @@ public partial class MapEditor
             MapToolType.Point => "\u25CF",
             MapToolType.Brush => "\U0001F58C",
             MapToolType.Polygon => "\u2B22",
+            MapToolType.Elevation => "\u25B2",
             MapToolType.Eraser => "\u232B",
             MapToolType.Edit => "\u270E",
             MapToolType.Duplicate => "\u29C9",
@@ -614,6 +617,9 @@ public partial class MapEditor
         renderState.EditPolygonCenterActive = false;
         renderState.BrushPreview = null;
         renderState.EditPointFeature = null;
+        renderState.ShowElevationOutlines = false;
+        renderState.SelectedElevationId = null;
+        renderState.EditElevationBase = null;
         await JS.InvokeVoidAsync("inkAndRealmDemo.exportFullMap", renderState, fileName);
         _isExportMenuOpen = false;
     }
@@ -965,13 +971,23 @@ public partial class MapEditor
                 return;
             }
 
-            if (TryGetMapPoint(args, out var mapX, out var mapY))
+            // Title areas are drawn flat like titles; everything else is outlined on the ground.
+            var gotPoint = _placementType == PlacementType.Title
+                ? TryGetMapPoint(args, out var mapX, out var mapY)
+                : TryGetGroundPoint(args, out mapX, out mapY);
+            if (gotPoint)
             {
                 EnsureAreaLayers();
                 _activePolygonPoints.Add(new MapPointDto { X = mapX, Y = mapY });
                 _statusMessage = $"Polygon point added ({_activePolygonPoints.Count}).";
                 await DrawAsync();
             }
+            return;
+        }
+
+        if (_activeTool == MapToolType.Elevation)
+        {
+            await HandleElevationToolPointerDownAsync(args);
             return;
         }
 
@@ -1002,8 +1018,14 @@ public partial class MapEditor
             // In reposition mode a left-click confirms the new position
             if (_isRepositioning && _editingPointFeature is not null)
             {
-                if (TryGetMapPoint(args, out var reposX, out var reposY))
+                if (TryGetGroundPoint(args, out var reposX, out var reposY))
                 {
+                    if (IsCliffAt(reposX, reposY))
+                    {
+                        _statusMessage = CliffPlacementMessage;
+                        return;
+                    }
+
                     UpdatePointFeaturePosition(_editingPointFeature, reposX, reposY);
                     TrackEditedPointFeature(_editingPointFeature);
                     _isRepositioning = false;
@@ -1026,28 +1048,53 @@ public partial class MapEditor
             }
 
             var hitRadius = GetEditHitRadius();
+            // mapX/mapY is the flat point; handles are tested where they are drawn.
+            var terrain = CurrentElevation;
             AreaPolygonDto? polygon = _editingPolygon;
             if (polygon is not null)
             {
-                var pointIndex = FindPointIndex(polygon, mapX, mapY, hitRadius);
+                var drawnPolygon = GetDrawnEditPolygon(polygon, terrain);
+                var isElevationPolygon = ElevationRules.IsElevation(polygon);
+                var pointIndex = FindPointIndex(drawnPolygon, mapX, mapY, hitRadius);
                 if (pointIndex >= 0)
                 {
                     _editingPointIndex = pointIndex;
                     _isDraggingEditPoint = true;
+                    BeginElevationDragSnapshot();
                     _statusMessage = IsEditingTitlePolygon()
                         ? "Adjusting title vertex..."
-                        : "Adjusting polygon point...";
+                        : isElevationPolygon ? "Adjusting region outline..." : "Adjusting polygon point...";
+                    if (isElevationPolygon)
+                    {
+                        await DrawAsync();
+                    }
                     return;
                 }
 
-                if (IsPointNearPolygonCenter(polygon, mapX, mapY, hitRadius))
+                if (IsNearDrawnCenter(polygon, terrain, mapX, mapY, hitRadius))
                 {
                     BeginPolygonDrag(mapX, mapY);
+                    BeginElevationDragSnapshot();
                     _statusMessage = IsEditingTitlePolygon()
                         ? "Moving title area..."
-                        : "Moving polygon...";
+                        : isElevationPolygon ? "Moving elevation region..." : "Moving polygon...";
                     await DrawAsync();
                     return;
+                }
+
+                if (isElevationPolygon)
+                {
+                    var elevationEdgeIndex = FindEdgeIndex(drawnPolygon, mapX, mapY, hitRadius);
+                    if (elevationEdgeIndex >= 0)
+                    {
+                        InsertEditVertex(polygon, drawnPolygon, elevationEdgeIndex, mapX, mapY);
+                        await DrawAsync();
+                        return;
+                    }
+
+                    // Not on this region's handles: the click may pick something else (the
+                    // region stays selected until then; see below).
+                    polygon = null;
                 }
             }
 
@@ -1205,6 +1252,28 @@ public partial class MapEditor
                 }
             }
 
+            // Elevation regions: their outlines are shown while the Edit tool is active. A click
+            // near an outline selects the region; a click inside one does too, unless land or water
+            // is chosen in the library (then land and water polygons are what is being edited).
+            if (await TrySelectElevationRegionAsync(mapX, mapY, hitRadius, terrain))
+            {
+                return;
+            }
+
+            var clearedElevationSelection = false;
+            if (IsEditingElevation)
+            {
+                // Clicked away from the selected region.
+                ClearEditSelection(true);
+                clearedElevationSelection = true;
+                if (IsPointPlacement(_placementType))
+                {
+                    _statusMessage = "Edit selection cleared.";
+                    await DrawAsync();
+                    return;
+                }
+            }
+
             if (IsPointPlacement(_placementType))
             {
                 return;
@@ -1223,7 +1292,7 @@ public partial class MapEditor
                     .ToList();
                 BeginUndoBatch(UndoBatchKind.Edit);
 
-                if (IsPointNearPolygonCenter(polygon, mapX, mapY, hitRadius))
+                if (IsNearDrawnCenter(polygon, terrain, mapX, mapY, hitRadius))
                 {
                     BeginPolygonDrag(mapX, mapY);
                     _statusMessage = "Moving polygon...";
@@ -1231,17 +1300,11 @@ public partial class MapEditor
                     return;
                 }
 
-                var edgeIndex = FindEdgeIndex(polygon, mapX, mapY, hitRadius);
+                var drawnPolygon = GetDrawnEditPolygon(polygon, terrain);
+                var edgeIndex = FindEdgeIndex(drawnPolygon, mapX, mapY, hitRadius);
                 if (edgeIndex >= 0)
                 {
-                    var closestPoint = GetClosestPointOnSegment(polygon, edgeIndex, mapX, mapY);
-                    var insertIndex = edgeIndex + 1;
-                    PushUndoState();
-                    polygon.Points.Insert(insertIndex, closestPoint);
-                    _editingPointIndex = insertIndex;
-                    _editingEdgeIndex = -1;
-                    _isDraggingEditPoint = true;
-                    _statusMessage = "Vertex added. Drag to position.";
+                    InsertEditVertex(polygon, drawnPolygon, edgeIndex, mapX, mapY);
                     await DrawAsync();
                     return;
                 }
@@ -1254,7 +1317,7 @@ public partial class MapEditor
                 return;
             }
 
-            if (_editingPolygon is not null || _editingPointFeature is not null)
+            if (_editingPolygon is not null || _editingPointFeature is not null || clearedElevationSelection)
             {
                 ClearEditSelection(false);
                 _statusMessage = "Edit selection cleared.";
@@ -1288,7 +1351,8 @@ public partial class MapEditor
         // In reposition mode the feature follows the cursor
         if (_isRepositioning && _editingPointFeature is not null)
         {
-            if (TryGetMapPoint(args, out var reposX, out var reposY))
+            // Follows the ground under the cursor, but never onto a cliff.
+            if (TryGetGroundPoint(args, out var reposX, out var reposY) && !IsCliffAt(reposX, reposY))
             {
                 UpdatePointFeaturePosition(_editingPointFeature, reposX, reposY);
                 await DrawAsync();
@@ -1331,7 +1395,8 @@ public partial class MapEditor
 
         if (_activeTool == MapToolType.Edit && _isDraggingEditPointFeature && _editingPointFeature is not null)
         {
-            if (!TryGetMapPoint(args, out var mapX, out var mapY))
+            // Objects stand on the ground: drag along it, and stop at the edge of a cliff.
+            if (!TryGetGroundPoint(args, out var mapX, out var mapY) || IsCliffAt(mapX, mapY))
             {
                 return;
             }
@@ -1377,7 +1442,7 @@ public partial class MapEditor
 
         if (_activeTool == MapToolType.Edit && _isDraggingEditPoint && _editingPolygon is not null && _editingPointIndex >= 0)
         {
-            if (!TryGetMapPoint(args, out var mapX, out var mapY))
+            if (!TryGetEditDragPoint(args, out var mapX, out var mapY))
             {
                 return;
             }
@@ -1434,6 +1499,9 @@ public partial class MapEditor
                 };
             }
 
+            // Regions nested on a dragged elevation region move with it.
+            MoveElevationDescendants(dx, dy);
+
             await DrawAsync();
             return;
         }
@@ -1443,7 +1511,8 @@ public partial class MapEditor
             var previousEdge = _editingEdgeIndex;
             if (_editingPolygon is not null && TryGetMapPoint(args, out var mapX, out var mapY))
             {
-                _editingEdgeIndex = FindEdgeIndex(_editingPolygon, mapX, mapY, GetEditHitRadius());
+                var drawnPolygon = GetDrawnEditPolygon(_editingPolygon, CurrentElevation);
+                _editingEdgeIndex = FindEdgeIndex(drawnPolygon, mapX, mapY, GetEditHitRadius());
             }
             else
             {
@@ -1461,7 +1530,7 @@ public partial class MapEditor
             var wasVisible = _hasBrushCursor;
             var previousX = _brushCursorX;
             var previousY = _brushCursorY;
-            _hasBrushCursor = TryGetMapPoint(args, out _brushCursorX, out _brushCursorY);
+            _hasBrushCursor = TryGetGroundPoint(args, out _brushCursorX, out _brushCursorY);
 
             var moved = _hasBrushCursor
                 && (MathF.Abs(previousX - _brushCursorX) > 0.5f || MathF.Abs(previousY - _brushCursorY) > 0.5f);
@@ -1507,6 +1576,8 @@ public partial class MapEditor
             _statusMessage = IsEditingTitlePolygon()
                 ? "Title area updated. Right-click to confirm."
                 : "Polygon updated. Right-click to confirm.";
+            // Elevation regions are checked against the rules when the drag ends.
+            FinishElevationDrag();
             await DrawAsync();
             TryReturnToIdle();
             return;
@@ -1518,6 +1589,11 @@ public partial class MapEditor
             _statusMessage = IsEditingTitlePolygon()
                 ? "Title vertex updated. Right-click to confirm."
                 : "Polygon point updated. Right-click to confirm.";
+            if (IsEditingElevation)
+            {
+                FinishElevationDrag();
+                await DrawAsync();
+            }
             TryReturnToIdle();
             return;
         }
@@ -1601,9 +1677,10 @@ public partial class MapEditor
             }
             else if (_editingPolygon is not null)
             {
+                var wasElevation = IsEditingElevation;
                 TrackEditedPolygon(_editingPolygon);
                 ClearEditSelection(true);
-                _statusMessage = "Polygon edit confirmed.";
+                _statusMessage = wasElevation ? "Elevation region deselected." : "Polygon edit confirmed.";
                 await DrawAsync();
             }
             else if (_editingPointFeature is not null)
@@ -1613,6 +1690,12 @@ public partial class MapEditor
                 _statusMessage = "Point feature edit confirmed.";
                 await DrawAsync();
             }
+            return;
+        }
+
+        if (_activeTool == MapToolType.Elevation)
+        {
+            await FinishElevationRegionAsync();
             return;
         }
 
@@ -1751,6 +1834,11 @@ public partial class MapEditor
         if (_activeTool == MapToolType.Edit && _isDraggingEditPoint)
         {
             _isDraggingEditPoint = false;
+            if (IsEditingElevation)
+            {
+                FinishElevationDrag();
+                await DrawAsync();
+            }
             return;
         }
 
@@ -1759,6 +1847,7 @@ public partial class MapEditor
             _isDraggingEditPolygon = false;
             _editingPolygonDragOrigin = null;
             _editingPolygonDragOriginPoints = null;
+            FinishElevationDrag();
             await DrawAsync();
             return;
         }
@@ -1925,8 +2014,14 @@ public partial class MapEditor
             return;
         }
 
-        if (!TryGetMapPoint(args, out var mapX, out var mapY))
+        if (!TryGetGroundPoint(args, out var mapX, out var mapY))
         {
+            return;
+        }
+
+        if (IsCliffAt(mapX, mapY))
+        {
+            _statusMessage = CliffPlacementMessage;
             return;
         }
 
@@ -2110,8 +2205,10 @@ public partial class MapEditor
             _liveTitles = CloneList(map?.Titles ?? new List<TitleFeatureDto>());
             _liveWaterPolygons.Clear();
             _liveLandPolygons.Clear();
+            _liveElevationPolygons.Clear();
             LoadAreaPolygons(map);
             LoadAreaLayers(map);
+            _elevationDisplay = ElevationRules.Normalize(map?.ElevationDisplay);
             ClearStaged();
             _lastSavedSnapshot = CaptureLiveSnapshot();
             CancelRelationshipEdit();
@@ -2267,6 +2364,8 @@ public partial class MapEditor
             _liveTitles = new List<TitleFeatureDto>();
             _liveWaterPolygons.Clear();
             _liveLandPolygons.Clear();
+            _liveElevationPolygons.Clear();
+            _elevationDisplay = new ElevationDisplayDto();
             _lastSavedSnapshot = new LiveMapSnapshot();
             _statusMessage = "Log in, then return to Start to create a map.";
             _isLoading = false;
@@ -2286,6 +2385,8 @@ public partial class MapEditor
             _liveTitles = new List<TitleFeatureDto>();
             _liveWaterPolygons.Clear();
             _liveLandPolygons.Clear();
+            _liveElevationPolygons.Clear();
+            _elevationDisplay = new ElevationDisplayDto();
             _lastSavedSnapshot = new LiveMapSnapshot();
             _statusMessage = "Select a map from Start.";
             _isLoading = false;
@@ -2319,12 +2420,14 @@ public partial class MapEditor
         _liveTitles = CloneList(map?.Titles ?? new List<TitleFeatureDto>());
         _liveWaterPolygons.Clear();
         _liveLandPolygons.Clear();
+        _liveElevationPolygons.Clear();
         LoadAreaPolygons(map);
         _hasMap = map?.Id > 0;
         LoadAreaLayers(map);
         _backgroundColor = map?.BackgroundColor ?? "#b8d4e8";
         _showGrid = map?.ShowGrid ?? true;
         _mapStyle = map?.MapStyle ?? "FullColor";
+        _elevationDisplay = ElevationRules.Normalize(map?.ElevationDisplay);
         _mapWidth = (map?.Width > 0) ? map.Width : MapScale.DefaultMapWidthMeters;
         _mapHeight = (map?.Height > 0) ? map.Height : MapScale.DefaultMapHeightMeters;
         _mapSettingsWidthInput = (int)_mapWidth;
@@ -2541,6 +2644,11 @@ public partial class MapEditor
         {
             _statusMessage = "Duplicate tool selected. Click a feature to clone.";
         }
+
+        if (tool == MapToolType.Elevation)
+        {
+            _statusMessage = "Elevation tool selected. Click around an area to outline it; right-click to finish.";
+        }
     }
 
     private void SelectEraserTarget(EraserTarget target)
@@ -2617,6 +2725,11 @@ public partial class MapEditor
             else if (IsWaterFeatureType(polygon.FeatureType))
             {
                 _liveWaterPolygons.Add(polygon);
+            }
+            else if (ElevationRules.IsElevation(polygon))
+            {
+                polygon.Elevation = ElevationRules.Normalize(polygon.Elevation, polygon.Points.Count);
+                _liveElevationPolygons.Add(polygon);
             }
         }
     }
@@ -2769,6 +2882,8 @@ public partial class MapEditor
 
         _liveWaterPolygons.RemoveAll(polygon => polygon.LayerIndex == layerIndex);
         _liveLandPolygons.RemoveAll(polygon => polygon.LayerIndex == layerIndex);
+        // Regions nested in a removed region stay, standing on the ground below it.
+        _liveElevationPolygons.RemoveAll(polygon => polygon.LayerIndex == layerIndex);
         _areaLayers.RemoveAll(existing => existing.LayerIndex == layerIndex);
 
         if (_activeAreaLayer == layer)
@@ -4184,6 +4299,8 @@ public partial class MapEditor
         Titles = CloneList(_liveTitles),
         WaterPolygons = CloneList(_liveWaterPolygons),
         LandPolygons = CloneList(_liveLandPolygons),
+        ElevationPolygons = CloneList(_liveElevationPolygons),
+        ElevationDisplay = ElevationRules.Clone(_elevationDisplay),
         BackgroundColor = _backgroundColor,
         ShowGrid = _showGrid,
         MapStyle = _mapStyle,
@@ -4257,6 +4374,17 @@ public partial class MapEditor
             .ToList();
         var deletedLandIds = saved.LandPolygons
             .Where(p => p.Id > 0 && !liveLandIds.Contains(p.Id))
+            .Select(p => p.Id).ToList();
+
+        // Elevation regions
+        var savedElevationMap = saved.ElevationPolygons.Where(p => p.Id > 0).ToDictionary(p => p.Id);
+        var liveElevationIds = _liveElevationPolygons.Where(p => p.Id > 0).Select(p => p.Id).ToHashSet();
+        var addedElevation = _liveElevationPolygons.Where(p => p.Id == 0).ToList();
+        var updatedElevation = _liveElevationPolygons
+            .Where(p => p.Id > 0 && savedElevationMap.TryGetValue(p.Id, out var s) && !AreEqualByJson(p, s))
+            .ToList();
+        var deletedElevationIds = saved.ElevationPolygons
+            .Where(p => p.Id > 0 && !liveElevationIds.Contains(p.Id))
             .Select(p => p.Id).ToList();
 
         // Characters + relationships
@@ -4369,7 +4497,11 @@ public partial class MapEditor
             DeletedWaterPolygonIds = deletedWaterIds,
             AddedLandPolygons = addedLand,
             UpdatedLandPolygons = updatedLand,
-            DeletedLandPolygonIds = deletedLandIds
+            DeletedLandPolygonIds = deletedLandIds,
+            AddedElevationPolygons = addedElevation,
+            UpdatedElevationPolygons = updatedElevation,
+            DeletedElevationPolygonIds = deletedElevationIds,
+            ElevationDisplay = AreEqualByJson(_elevationDisplay, saved.ElevationDisplay) ? null : ElevationRules.Clone(_elevationDisplay)
         };
     }
 
@@ -4382,6 +4514,8 @@ public partial class MapEditor
         || diff.AddedRelationships.Count > 0 || diff.UpdatedRelationships.Count > 0 || diff.DeletedRelationshipIds.Count > 0
         || diff.AddedWaterPolygons.Count > 0 || diff.UpdatedWaterPolygons.Count > 0 || diff.DeletedWaterPolygonIds.Count > 0
         || diff.AddedLandPolygons.Count > 0 || diff.UpdatedLandPolygons.Count > 0 || diff.DeletedLandPolygonIds.Count > 0
+        || diff.AddedElevationPolygons.Count > 0 || diff.UpdatedElevationPolygons.Count > 0 || diff.DeletedElevationPolygonIds.Count > 0
+        || diff.ElevationDisplay is not null
         || diff.BackgroundColor is not null || diff.ShowGrid.HasValue || diff.MapStyle is not null
         || diff.Width.HasValue || diff.Height.HasValue;
 
@@ -4448,7 +4582,9 @@ public partial class MapEditor
         _undoBatchPushed = false;
     }
 
-    private void PushUndoState()
+    // before: a state captured earlier with CaptureUndoState (for changes that are checked after
+    // they are made, such as elevation edits); null captures the current state.
+    private void PushUndoState(UndoState? before = null)
     {
         // Every undoable change is also an unsaved change (drives the header's save indicator).
         _dirtyHint = true;
@@ -4469,7 +4605,7 @@ public partial class MapEditor
             _redoStack.Clear();
         }
 
-        _undoStack.Add(CaptureUndoState());
+        _undoStack.Add(before ?? CaptureUndoState());
 
         if (_undoBatchKind != UndoBatchKind.None)
         {
@@ -4487,6 +4623,7 @@ public partial class MapEditor
             Titles = CloneList(_liveTitles),
             WaterPolygons = CloneList(_liveWaterPolygons),
             LandPolygons = CloneList(_liveLandPolygons),
+            ElevationPolygons = CloneList(_liveElevationPolygons),
             AreaLayers = CloneList(_areaLayers),
             ActiveAreaLayerKey = _activeAreaLayer?.LayerKey,
             ActiveAreaLayerIndex = _activeAreaLayer?.LayerIndex,
@@ -4504,6 +4641,7 @@ public partial class MapEditor
         ReplaceListContents(_liveTitles, state.Titles);
         ReplaceListContents(_liveWaterPolygons, state.WaterPolygons);
         ReplaceListContents(_liveLandPolygons, state.LandPolygons);
+        ReplaceListContents(_liveElevationPolygons, state.ElevationPolygons);
         ReplaceListContents(_areaLayers, state.AreaLayers);
 
         _activeAreaLayer = null;
@@ -4740,6 +4878,16 @@ public partial class MapEditor
     // pre-edit originals. keepChanges=true leaves mutations in place (right-click confirm).
     private void ClearEditSelection(bool keepChanges)
     {
+        // Elevation region edits are checked against the rules (and objects left on a cliff
+        // removed) as each one is made, so they are always kept; undo takes them back.
+        if (_editingPolygon is not null && ElevationRules.IsElevation(_editingPolygon))
+        {
+            keepChanges = true;
+        }
+        _elevationDragStartPoints = null;
+        _elevationDragStartAngles = null;
+        _elevationDragDescendants = null;
+
         if (!keepChanges && _editingPolygon is not null && _editingOriginalPoints is not null)
         {
             var restoredPoints = _editingOriginalPoints
@@ -5570,6 +5718,7 @@ public partial class MapEditor
 
     private AreaPolygonDto? FindSavedPolygonAtPoint(float mapX, float mapY)
     {
+        (mapX, mapY, _) = ToGround(mapX, mapY);
         AreaPolygonDto? selected = null;
         var selectedLayer = int.MinValue;
         var selectedOrder = -1;
@@ -6011,8 +6160,11 @@ public partial class MapEditor
 
     // Prefers the topmost (highest LayerIndex) polygon when multiple overlap; within the
     // same layer, the later entry in the list wins (last-placed = top).
+    // mapX/mapY is the flat point under the cursor; polygons lie on the ground, so the ground
+    // point drawn there is what is tested.
     private AreaPolygonDto? FindPolygonAtPoint(float mapX, float mapY, bool restrictToActiveLayer, string? featureTypeFilter)
     {
+        (mapX, mapY, _) = ToGround(mapX, mapY);
         var activeLayerIndex = restrictToActiveLayer ? _activeAreaLayer?.LayerIndex : null;
         var candidates = GetPolygonCandidates(featureTypeFilter);
         AreaPolygonDto? selected = null;
@@ -6095,7 +6247,7 @@ public partial class MapEditor
             var placed = DuplicatePointFeature(pointFeature);
             _statusMessage = placed
                 ? "Feature duplicated (unsaved)."
-                : "Duplicate failed (feature out of bounds).";
+                : "Duplicate failed (no room beside it: off the map or too steep).";
             if (placed)
             {
                 await DrawAsync();
@@ -6140,8 +6292,13 @@ public partial class MapEditor
             return false;
         }
 
-        PushUndoState();
         var (newX, newY) = GetAdjacentPoint(source.X, source.Y);
+        if (IsCliffAt(newX, newY))
+        {
+            return false;
+        }
+
+        PushUndoState();
 
         if (feature.Tree is not null)
         {
@@ -6536,6 +6693,24 @@ public partial class MapEditor
             return erased;
         }
 
+        if (_eraserTarget == EraserTarget.Elevation)
+        {
+            EnsureAreaLayers();
+            if (_activeAreaLayer is null)
+            {
+                status = "Select a layer before erasing.";
+                return false;
+            }
+
+            erased = TryEraseElevationAtPoint(mapX, mapY, out var elevationStatus);
+            if (showEmptyStatus || elevationStatus is not null)
+            {
+                status = elevationStatus ?? $"No elevation region on {GetLayerLabel(_activeAreaLayer)} here.";
+            }
+
+            return erased;
+        }
+
         if (_eraserTarget == EraserTarget.Water)
         {
             EnsureAreaLayers();
@@ -6636,7 +6811,7 @@ public partial class MapEditor
             return null;
         }
 
-        if (target == EraserTarget.Land)
+        if (target == EraserTarget.Land || target == EraserTarget.Elevation)
         {
             return null;
         }
@@ -6650,6 +6825,9 @@ public partial class MapEditor
         var considerCharacters = includeCharacters && (target == EraserTarget.All || target == EraserTarget.Character);
         // null = search all layers; set when the eraser is active (respects active layer selection).
         var activeLayerIndex = restrictToActiveLayer ? _activeAreaLayer?.LayerIndex : null;
+        // mapX/mapY is the flat point under the cursor; objects on raised or lowered ground are
+        // drawn raised by its height, so each is tested where it is drawn.
+        var terrain = CurrentElevation;
 
         void ConsiderTree(TreeFeatureDto tree, bool isStaged)
         {
@@ -6662,7 +6840,7 @@ public partial class MapEditor
             // natural height (registry, meters) x Size. Never smaller than the screen threshold.
             var (treeCenterOffsetY, treeHitRadius) = GetHitShape("tree", tree.TreeType, tree.AssetVersion, tree.Size, threshold);
             var dx = tree.X - mapX;
-            var dy = (tree.Y - treeCenterOffsetY) - mapY;
+            var dy = (DrawnY(terrain, tree.X, tree.Y) - treeCenterOffsetY) - mapY;
             var distance = (dx * dx) + (dy * dy);
             var scaledRadius = treeHitRadius;
             if (distance > scaledRadius * scaledRadius || distance >= bestDistance)
@@ -6690,7 +6868,7 @@ public partial class MapEditor
             // Same convention as trees.
             var (houseCenterOffsetY, houseHitRadius) = GetHitShape("house", house.HouseType, house.AssetVersion, house.Size, threshold);
             var dx = house.X - mapX;
-            var dy = (house.Y - houseCenterOffsetY) - mapY;
+            var dy = (DrawnY(terrain, house.X, house.Y) - houseCenterOffsetY) - mapY;
             var distance = (dx * dx) + (dy * dy);
             var scaledRadius = houseHitRadius;
             if (distance > scaledRadius * scaledRadius || distance >= bestDistance)
@@ -6719,7 +6897,7 @@ public partial class MapEditor
             // Size scaling, so we use the caller-supplied threshold rather than a scaled radius.
             var characterCenterOffsetY = GetHitShape("character", character.CharacterType, character.AssetVersion, 1f, threshold).CenterOffsetY;
             var dx = character.X - mapX;
-            var dy = (character.Y - characterCenterOffsetY) - mapY;
+            var dy = (DrawnY(terrain, character.X, character.Y) - characterCenterOffsetY) - mapY;
             var distance = (dx * dx) + (dy * dy);
             if (distance > thresholdSquared || distance >= bestDistance)
             {
@@ -6761,7 +6939,7 @@ public partial class MapEditor
 
             var (assetCenterOffsetY, assetHitRadius) = GetHitShape(asset.AssetType, asset.Style, asset.AssetVersion, asset.Size, threshold);
             var dx = asset.X - mapX;
-            var dy = (asset.Y - assetCenterOffsetY) - mapY;
+            var dy = (DrawnY(terrain, asset.X, asset.Y) - assetCenterOffsetY) - mapY;
             var distance = (dx * dx) + (dy * dy);
             if (distance > assetHitRadius * assetHitRadius || distance >= bestDistance)
             {
@@ -7195,11 +7373,18 @@ public partial class MapEditor
         return factor * GetPlacementFootprintMeters();
     }
 
-    private void PlacePointFeature(float mapX, float mapY)
+    // Returns false when nothing was placed. Ground steeper than the cliff angle is skipped
+    // (pass terrain when placing many at once, to skip looking it up for each).
+    private bool PlacePointFeature(float mapX, float mapY, ElevationModel? terrain = null)
     {
         if (!IsPointPlacement(_placementType))
         {
-            return;
+            return false;
+        }
+
+        if ((terrain ?? CurrentElevation).IsCliff(mapX, mapY))
+        {
+            return false;
         }
 
         EnsureAreaLayers();
@@ -7227,7 +7412,7 @@ public partial class MapEditor
         {
             if (string.IsNullOrEmpty(_selectedAssetTypeId))
             {
-                return;
+                return false;
             }
 
             _liveAssets.Add(new AssetFeatureDto
@@ -7271,6 +7456,8 @@ public partial class MapEditor
                 Seed = NewSeed()
             });
         }
+
+        return true;
     }
 
     // allowTargetSearch=true: tries to snap to a nearby tree/house and attach the title to it.
@@ -7408,6 +7595,8 @@ public partial class MapEditor
 
         var jitter = spacing * 0.35f;
         var placed = 0;
+        // Spots on a cliff are skipped silently.
+        var terrain = CurrentElevation;
 
         if ((maxX - minX) < spacing && (maxY - minY) < spacing)
         {
@@ -7415,8 +7604,7 @@ public partial class MapEditor
             var centerY = (minY + maxY) / 2f;
             if (IsPointInPolygon(centerX, centerY, polygon))
             {
-                PlacePointFeature(centerX, centerY);
-                return 1;
+                return PlacePointFeature(centerX, centerY, terrain) ? 1 : 0;
             }
         }
 
@@ -7434,7 +7622,11 @@ public partial class MapEditor
                     continue;
                 }
 
-                PlacePointFeature(candidateX, candidateY);
+                if (!PlacePointFeature(candidateX, candidateY, terrain))
+                {
+                    continue;
+                }
+
                 placed += 1;
 
                 if (placed >= PolygonMaxPoints)
@@ -7589,10 +7781,11 @@ public partial class MapEditor
     {
         var radius = GetBrushRadius();
         var spacing = GetBrushSpacing();
+        // Spots on a cliff are skipped silently.
+        var terrain = CurrentElevation;
         if (radius <= 0.1f || spacing <= 0.1f)
         {
-            PlacePointFeature(centerX, centerY);
-            return 1;
+            return PlacePointFeature(centerX, centerY, terrain) ? 1 : 0;
         }
 
         // Zoomed far out, the brush covers a huge area in meters: widen the spacing so the stamp's
@@ -7601,8 +7794,7 @@ public partial class MapEditor
 
         if (radius < spacing * 0.75f)
         {
-            PlacePointFeature(centerX, centerY);
-            return 1;
+            return PlacePointFeature(centerX, centerY, terrain) ? 1 : 0;
         }
 
         var radiusSquared = radius * radius;
@@ -7632,8 +7824,10 @@ public partial class MapEditor
 
                 var mapX = Math.Clamp(centerX + offsetX, 0f, MapWidth);
                 var mapY = Math.Clamp(centerY + offsetY, 0f, MapHeight);
-                PlacePointFeature(mapX, mapY);
-                placed += 1;
+                if (PlacePointFeature(mapX, mapY, terrain))
+                {
+                    placed += 1;
+                }
 
                 if (placed >= BrushMaxPointsPerStamp)
                 {
@@ -7642,9 +7836,8 @@ public partial class MapEditor
             }
         }
 
-        if (!centerPlaced)
+        if (!centerPlaced && PlacePointFeature(centerX, centerY, terrain))
         {
-            PlacePointFeature(centerX, centerY);
             placed += 1;
         }
 
@@ -7655,7 +7848,7 @@ public partial class MapEditor
 
     private async Task StartBrushAsync(MouseEventArgs args)
     {
-        if (!TryGetMapPoint(args, out var mapX, out var mapY))
+        if (!TryGetGroundPoint(args, out var mapX, out var mapY))
         {
             return;
         }
@@ -7676,7 +7869,7 @@ public partial class MapEditor
 
     private async Task ContinueBrushAsync(MouseEventArgs args)
     {
-        if (!TryGetMapPoint(args, out var mapX, out var mapY))
+        if (!TryGetGroundPoint(args, out var mapX, out var mapY))
         {
             return;
         }
@@ -7859,14 +8052,18 @@ public partial class MapEditor
             AreaLayers = _areaLayers
                 .OrderBy(layer => layer.LayerIndex)
                 .ToList(),
+            // Elevation regions travel with the other areas; the renderer builds the ground from them.
             AreaPolygons = _liveWaterPolygons
                 .Concat(_liveLandPolygons)
+                .Concat(_liveElevationPolygons)
                 .OrderBy(polygon => polygon.LayerIndex)
                 .ToList(),
             ActivePolygon = _activePolygonPoints.Count >= 1
                 ? new AreaPolygonDto
                 {
-                    FeatureType = IsTitlePlacement(_placementType)
+                    FeatureType = _activeTool == MapToolType.Elevation
+                        ? ElevationRules.FeatureType
+                        : IsTitlePlacement(_placementType)
                         ? "Title"
                         : IsPointPlacement(_placementType)
                             ? _placementType.ToString()
@@ -7882,12 +8079,16 @@ public partial class MapEditor
                 ? null
                 : new AreaPolygonDto
                 {
+                    Id = _editingPolygon.Id,
                     FeatureType = _editingPolygon.FeatureType,
                     LayerIndex = _editingPolygon.LayerIndex,
                     Points = _editingPolygon.Points
                         .Select(point => new MapPointDto { X = point.X, Y = point.Y })
                         .ToList()
                 },
+            EditElevationBase = IsEditingElevation ? _editingElevationBase : null,
+            ShowElevationOutlines = _activeTool is MapToolType.Edit or MapToolType.Elevation,
+            SelectedElevationId = IsEditingElevation && _editingPolygon!.Id > 0 ? _editingPolygon.Id : null,
             EditPointFeature = _editingPointFeature is null || _isPointFeatureEditorOpen
                 ? null
                 : _editingPointFeature.Tree is not null
@@ -7945,7 +8146,8 @@ public partial class MapEditor
             },
             ShowGrid = _showGrid,
             BackgroundColor = _backgroundColor,
-            MapStyle = _mapStyle
+            MapStyle = _mapStyle,
+            ElevationDisplay = _elevationDisplay
         };
     }
 
@@ -7985,7 +8187,8 @@ public partial class MapEditor
         Character,
         Land,
         Water,
-        Asset
+        Asset,
+        Elevation
     }
 
     private enum MapToolType
@@ -7994,6 +8197,7 @@ public partial class MapEditor
         Point,
         Brush,
         Polygon,
+        Elevation,
         Eraser,
         Edit,
         Duplicate,
@@ -8020,6 +8224,8 @@ public partial class MapEditor
         public List<TitleFeatureDto> Titles { get; init; } = new();
         public List<AreaPolygonDto> WaterPolygons { get; init; } = new();
         public List<AreaPolygonDto> LandPolygons { get; init; } = new();
+        public List<AreaPolygonDto> ElevationPolygons { get; init; } = new();
+        public ElevationDisplayDto ElevationDisplay { get; init; } = new();
         public string BackgroundColor { get; init; } = "#b8d4e8";
         public bool ShowGrid { get; init; } = true;
         public string MapStyle { get; init; } = "FullColor";
@@ -8037,6 +8243,7 @@ public partial class MapEditor
         public List<TitleFeatureDto> Titles { get; init; } = new();
         public List<AreaPolygonDto> WaterPolygons { get; init; } = new();
         public List<AreaPolygonDto> LandPolygons { get; init; } = new();
+        public List<AreaPolygonDto> ElevationPolygons { get; init; } = new();
         public List<AreaLayerDto> AreaLayers { get; init; } = new();
         public string? ActiveAreaLayerKey { get; init; }
         public int? ActiveAreaLayerIndex { get; init; }

@@ -40,7 +40,7 @@ Never approve an asset the owner hasn't approved. Never edit an approved version
 |---|---|---|
 | **Asset type** | What an object *is*: tree, house, mountain, well | Registry type id: `tree`, `house`, `mountain`. A folder under `wwwroot/assets/map/` with a `type.json`. |
 | **Style** | A visual variant of the same type: oak vs pine; thatched cottage vs stone farmhouse | Registry style id: `oak`, `stone-farmhouse`. Stored on each placed object (`TreeType`, `HouseType`, `CharacterType`, `LandType`, or `Style` for generic assets). |
-| **Biome/season variant** | The same style adjusted for snow, autumn, desert, tropical… | Registry variant id: `default`, `snow`, `autumn`. Every style has a `default` variant. Only generic assets store a variant on the placed object today. **Trees, houses, characters and land always draw `default`**, so for those types a biome or season version is made as **its own style** named `<style>-<variant>`: `tree/pine-snow/default`, `house/cottage-autumn/default`. Don't make a `snow` variant under a tree, house, character or land style; it would pass every check and never appear on the map. |
+| **Biome/season variant** | The same style adjusted for snow, autumn, desert, tropical… | Registry variant id: `default`, `snow`, `autumn`. Every style has a `default` variant. Only generic assets store a variant on the placed object today. **Trees, houses, characters, land and water always draw `default`**, so for those types a biome or season version is made as **its own style** named `<style>-<variant>`: `tree/pine-snow/default`, `house/cottage-autumn/default`. Don't make a `snow` variant under a tree, house, character, land or water style; it would pass every check and never appear on the map. |
 | **Snowcap variant** | Snow-covered peaks, made as their own variant; never automatic | A variant of a generic asset, for example `mountain/tall-peak/snowcap`. |
 | **Version** | A frozen revision of one style + variant | Folder `v0` (third-party placeholder), then `v1`, `v2`, … Each placed object stores the version that draws it (`AssetVersion`). |
 | **Macro icon** | A separate, simplified asset for continent scale (a town as a small cluster) | Just its own asset type (for example `town-icon`). There is no special macro support in the code. |
@@ -48,7 +48,7 @@ Never approve an asset the owner hasn't approved. Never edit an approved version
 
 **"Style" never means a rendering mode.** The code has a separate setting called `MapStyle` (`FullColor` or `Parchment`, chosen per map). That is the *map mode*, not an asset style. The old Land "Style" field holds the land texture's style id, which fits the definition above.
 
-**Built-in feature types vs generic assets.** The editor has built-in feature types: `Tree`, `House`, `Character`, `Land` (polygon fill), `Water` (polygon, flat color) and `Title` (text). The first four draw their look from the registry; `type.json` links them with `legacyFeature`. **Any other registry type is a generic asset** (`FeatureType = "Asset"`). It appears in the editor's Library automatically once it has an approved or placeholder style, with the tools its `type.json` allows. It needs no code or database change.
+**Built-in feature types vs generic assets.** The editor has built-in feature types: `Tree`, `House`, `Character`, `Land` (polygon fill), `Water` (polygon fill) and `Title` (text). All but Title draw their look from the registry; `type.json` links them with `legacyFeature`. Water polygons don't save a style yet (their `WaterType` is always `Lake` and the editor offers no choice), so they draw the `water` type's first style. **Any other registry type is a generic asset** (`FeatureType = "Asset"`). It appears in the editor's Library automatically once it has an approved or placeholder style, with the tools its `type.json` allows. It needs no code or database change.
 
 ---
 
@@ -124,12 +124,14 @@ These are generic assets (section 2): for example type `mountain` with styles `t
 - **Snowcaps** are separate variants, never automatic.
 - **Types:** as many as possible over time, added gradually. Examples: rolling hills, foothills, mountains, high peaks, ridge segments, mesas and plateaus, escarpments and cliff bands, volcanoes, rock spires, dunes, and depressions (craters, canyons, valleys, basins).
 
-### 7b. Elevation layer (to be built)
-The app has no elevation system yet. The database has an unused `ElevationType` column on land polygons (always `Low`); it is not an elevation system. The owner plans a painted or height-based terrain layer under the placed assets, rendered as continuous terrain (cliff edges, slope shading, ridge transitions). This is what will make landscapes blend like the reference. When you work on it:
-- Shading follows the same top-left light and the same palette as the placed assets, so the layer and the assets look like one artwork.
-- Elevation should be readable at a glance through steps between levels, cliff faces drawn from the high front angle, and slope shading.
-- **It must be reproducible:** any randomness is seeded and versioned (section 10).
-- This is a large, separate piece of work. Don't start it unless the owner asks.
+### 7b. Elevation regions (built)
+The ground itself can now be raised and lowered. An **elevation region** is a polygon drawn with the editor's Elevation tool: a height in real meters (negative for a basin) and a slope angle, with optional per-point angles. Regions can nest (a plateau on a plateau) but not partly overlap. The shape is defined in `InkAndRealm.Shared/ElevationModel.cs` and drawn by `wwwroot/js/terrain.js`: the camera's 45° front view at a 1:1 vertical scale, so raised ground moves up the screen and slopes that face the viewer show their **wall face**. Ground keeps its land texture; objects stand on the raised ground. Nothing may stand on a slope steeper than 60°.
+- The terrain is drawn in ink, not shaded: an inked rim along the top and foot of a slope, hachures down the slope, optional contour lines, and on steep slopes a cliff face. There is **no slope shading and no shadow** from terrain (the owner's decision); don't add them in assets meant to sit on it.
+- Cliff faces default to a built-in inked cliff drawn in code. Other looks are art assets: see section 9.8.
+- Placed elevation assets (7a) still draw on top as objects; they don't change the ground's height.
+- The old `ElevationType` column on land polygons (always `Low`) is unused and unrelated to elevation regions.
+- Any randomness in terrain drawing must stay seeded and reproducible (section 10); the inked cliff is.
+
 
 ---
 
@@ -177,7 +179,7 @@ tools/assets/
 ```
 - `kind`: `object` (an upright or placed thing with LODs, shadow and anchor) or `texture` (a tiling ground fill). **Paths are not a kind yet** (section 11).
 - `tools`: which editor placement tools may place it: `point`, `brush`, `polygon` (polygon = scatter-fill an area).
-- `legacyFeature`: only for the built-in `Tree`, `House`, `Character` and `Land` types. Leave it out for new types.
+- `legacyFeature`: only for the built-in `Tree`, `House`, `Character`, `Land` and `Water` types. Leave it out for new types.
 - `fixedSize`: `true` if users may not resize it (characters).
 - `styleOrder`: menu order. Styles not listed follow alphabetically.
 
@@ -217,6 +219,7 @@ Every existing tree, house, character and land texture is registered as a **v0 p
 
 ### 9.6 Ground textures (kind `texture`)
 Land polygons are filled with a repeating texture from the `land` type: currently the `plains`, `forest` and `desert` placeholders. `asset.json` has `"texture": { "file": "texture.svg", "tileMeters": 16 }`, where one tile covers `tileMeters` on the map. Tiles must repeat seamlessly. **Snow and other land types are added as needed** with `npm run new -- land snow`. `npm run new` reads `"kind": "texture"` from `land/type.json` and creates `texture.svg` and a texture `asset.json`. New land styles appear in the editor's Land menu automatically. Don't create land types in advance. Review textures with `npm run review` like any other asset; they get the texture sheet (section 1, step 4).
+- Water polygons are filled the same way from the `water` type (kind `texture`, first style `lake`). Until the registry and image load, they fall back to the old flat color. Water must stay darker and greyer than the light-blue map background (`#b8d4e8`) so lakes read against open map.
 - Draw from directly above. Keep it calm and low-contrast, because objects stand on it: no single features (a lone rock, a flower) that become an obvious repeating stamp when tiled.
 - Pick `tileMeters` so the pattern doesn't read as a grid when zoomed out. Panel 2 of the sheet shows this.
 
@@ -225,6 +228,13 @@ Land polygons are filled with a repeating texture from the `land` type: currentl
 - `wwwroot/js/mapDemo.js` draws placed objects and land from the registry. Its old hard-coded images and shapes are **fallbacks**, drawn only until the registry loads; keep them.
 - `InkAndRealm.Client/Assets/AssetCatalog.cs` gives the editor its menus, labels, previews, tools, natural sizes and latest versions. `Assets/MapRenderFeatures.cs` builds the viewer's and thumbnails' object lists.
 - Placed objects are saved by the API (`MapController`). Style ids are stored as open strings, so new styles need no server change.
+
+### 9.8 Cliff wall styles (type `cliff`, kind `texture`)
+The rock face drawn on steep slopes of elevation regions (section 7b) can use a registry texture instead of the built-in inked cliff. **No `cliff` type exists yet**; create it when the first wall style is made, with `"kind": "texture"` in `cliff/type.json` (so it never appears in the Library as a placeable object). Each style then shows in the Elevation tool's **Walls** menu and in the region inspector, automatically.
+- `asset.json` uses the texture form from 9.6: `"texture": { "file": "texture.svg", "tileMeters": 8 }`.
+- The tile is sampled in **wall space**: across by map x (east-west), and down by height, one tile per `tileMeters` of each. The top of the image is the higher rock. It repeats both ways, so it must be seamless both ways.
+- Drawn opaque: transparency is ignored. Draw it as seen straight on (the wall faces the viewer), lit by the same top-left light as everything else, with no cast shadows.
+- Until the image loads, and for styles that can't be resolved, walls fall back to the inked cliff.
 
 ---
 

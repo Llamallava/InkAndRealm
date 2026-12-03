@@ -403,6 +403,35 @@
                                         </select>
                                     </div>
                                 }
+                                else if (_activeTool == MapToolType.Elevation)
+                                {
+                                    <div class="map-ribbon-divider"></div>
+                                    <div class="map-ribbon-control" title="Positive raises the ground into a hill or plateau; negative lowers it into a basin.">
+                                        <span class="map-ribbon-control-label">Height</span>
+                                        <input class="map-ribbon-number" type="number" step="1"
+                                               min="@(-ElevationRules.MaxRelativeHeightMeters)" max="@ElevationRules.MaxRelativeHeightMeters"
+                                               aria-label="Height in meters (negative lowers the ground)"
+                                               @bind="NewElevationHeight" />
+                                        <span class="map-ribbon-control-label">m</span>
+                                    </div>
+                                    <div class="map-ribbon-control" title="How steep the edge is at its steepest. 90° is a sheer cliff.">
+                                        <span class="map-ribbon-control-label">Slope @($"{NewElevationAngle:0}°")</span>
+                                        <input class="map-ribbon-slider" type="range"
+                                               min="@ElevationRules.MinSlopeAngle" max="@ElevationRules.MaxSlopeAngle" step="1"
+                                               aria-label="Slope angle"
+                                               @bind="NewElevationAngle" @bind:event="oninput" />
+                                        <span class="map-ribbon-control-label map-ribbon-control-label--muted">@DescribeSlope(NewElevationHeight, NewElevationAngle)</span>
+                                    </div>
+                                    <div class="map-ribbon-control">
+                                        <span class="map-ribbon-control-label">Walls</span>
+                                        <select class="map-ribbon-select" aria-label="Cliff wall style" @bind="_newElevationWallStyle">
+                                            @foreach (var option in GetWallStyleOptions())
+                                            {
+                                                <option value="@option.Id">@option.Label</option>
+                                            }
+                                        </select>
+                                    </div>
+                                }
                                 @if (ShowTitleSize)
                                 {
                                     <div class="map-ribbon-divider"></div>
@@ -481,6 +510,134 @@
                             <button class="zoom-btn" disabled="@(!CanUseZoomControls)" @onclick="FitViewAsync" title="Fit map to screen (0)" aria-label="Fit map to screen">
                                 <Icon Name="fit" Size="16" />
                             </button>
+                        </div>
+                    }
+
+                    @* -- Elevation region inspector ----------------------------------------
+                       Shown while an elevation region is selected with the Edit tool. The map stays
+                       live, so the outline can be dragged while this is open.
+                    *@
+                    @if (_activeTool == MapToolType.Edit && EditingElevation is not null)
+                    {
+                        var elevation = EditingElevation;
+                        var isBasin = elevation.HeightMeters < 0f;
+                        <div class="elevation-inspector float-surface" role="region" aria-label="Elevation region">
+                            <div class="elevation-inspector-head">
+                                <span class="elevation-inspector-icon"><Icon Name="elevation" Size="18" /></span>
+                                <div class="elevation-inspector-title">
+                                    <div class="inspector-kicker">Elevation region</div>
+                                    <div class="elevation-inspector-name">@(isBasin ? "Basin" : "Rise") @ElevationRules.FormatHeight(elevation.HeightMeters)</div>
+                                </div>
+                                <button class="dialog-close" @onclick="DeselectElevationRegionAsync" title="Deselect (Esc)" aria-label="Deselect region"><Icon Name="x" Size="16" /></button>
+                            </div>
+                            <div class="elevation-inspector-body">
+                                <div class="elevation-field">
+                                    <label class="elevation-label" for="elev-height">Height</label>
+                                    <div class="elevation-input-row">
+                                        <input id="elev-height" class="form-control form-control-sm" type="number" step="1"
+                                               min="@(-ElevationRules.MaxRelativeHeightMeters)" max="@ElevationRules.MaxRelativeHeightMeters"
+                                               @bind="EditingElevationHeight" />
+                                        <span class="elevation-unit">m</span>
+                                    </div>
+                                    <div class="elevation-hint">
+                                        Above the ground it stands on; negative lowers it.
+                                        @if (MathF.Abs(_editingElevationBase) > 0.001f)
+                                        {
+                                            <span>Its top is @ElevationRules.FormatHeight(EditingElevationTopHeight) overall.</span>
+                                        }
+                                    </div>
+                                </div>
+
+                                <div class="elevation-field">
+                                    <label class="elevation-label" for="elev-angle">Slope <span class="elevation-value">@($"{EditingElevationAngle:0}°")</span></label>
+                                    <input id="elev-angle" class="form-range" type="range"
+                                           min="@ElevationRules.MinSlopeAngle" max="@ElevationRules.MaxSlopeAngle" step="1"
+                                           @bind="EditingElevationAngle" />
+                                    <div class="elevation-hint">@DescribeSlope(EditingElevationHeight, EditingElevationAngle). 90° is a sheer cliff.</div>
+                                </div>
+
+                                <div class="elevation-field">
+                                    @if (HasSelectedElevationVertex)
+                                    {
+                                        <div class="form-check form-switch mb-0">
+                                            <input class="form-check-input" type="checkbox" id="elev-vertex-own" @bind="SelectedVertexAngleOverridden" />
+                                            <label class="form-check-label" for="elev-vertex-own">Own slope at point @(_editingPointIndex + 1)</label>
+                                        </div>
+                                        @if (SelectedVertexAngleOverridden)
+                                        {
+                                            <label class="elevation-label" for="elev-vertex-angle">Slope here <span class="elevation-value">@($"{SelectedVertexAngle:0}°")</span></label>
+                                            <input id="elev-vertex-angle" class="form-range" type="range"
+                                                   min="@ElevationRules.MinSlopeAngle" max="@ElevationRules.MaxSlopeAngle" step="1"
+                                                   @bind="SelectedVertexAngle" />
+                                            <div class="elevation-hint">@DescribeSlope(EditingElevationHeight, SelectedVertexAngle) here, blending smoothly into its neighbours.</div>
+                                        }
+                                    }
+                                    else
+                                    {
+                                        <div class="elevation-hint">Click a point on the outline to give the slope a different angle there, so one side can be a cliff and another a gentle rise.</div>
+                                    }
+                                </div>
+
+                                <div class="elevation-field">
+                                    <label class="elevation-label" for="elev-walls-style">Wall style</label>
+                                    <select id="elev-walls-style" class="map-ribbon-select" @bind="EditingElevationWallStyle">
+                                        @foreach (var option in GetWallStyleOptions())
+                                        {
+                                            <option value="@option.Id">@option.Label</option>
+                                        }
+                                    </select>
+                                </div>
+
+                                <div class="elevation-field">
+                                    <div class="elevation-label">Drawing</div>
+                                    <div class="elevation-override-grid">
+                                        <label for="elev-ov-walls">Cliff faces</label>
+                                        <select id="elev-ov-walls" class="map-ribbon-select" value="@ToTriState(elevation.ShowWallFaces)" @onchange='e => SetElevationOverride("walls", e.Value?.ToString())'>
+                                            <option value="default">@DefaultLabel(_elevationDisplay.ShowWallFaces)</option>
+                                            <option value="on">On</option>
+                                            <option value="off">Off</option>
+                                        </select>
+                                        <label for="elev-ov-hatching">Hachures</label>
+                                        <select id="elev-ov-hatching" class="map-ribbon-select" value="@ToTriState(elevation.ShowHatching)" @onchange='e => SetElevationOverride("hatching", e.Value?.ToString())'>
+                                            <option value="default">@DefaultLabel(_elevationDisplay.ShowHatching)</option>
+                                            <option value="on">On</option>
+                                            <option value="off">Off</option>
+                                        </select>
+                                        <label for="elev-ov-contours">Contour lines</label>
+                                        <select id="elev-ov-contours" class="map-ribbon-select" value="@ToTriState(elevation.ShowContours)" @onchange='e => SetElevationOverride("contours", e.Value?.ToString())'>
+                                            <option value="default">@DefaultLabel(_elevationDisplay.ShowContours)</option>
+                                            <option value="on">On</option>
+                                            <option value="off">Off</option>
+                                        </select>
+                                        <label for="elev-ov-rim">Rim outline</label>
+                                        <select id="elev-ov-rim" class="map-ribbon-select" value="@ToTriState(elevation.ShowRimOutline)" @onchange='e => SetElevationOverride("rim", e.Value?.ToString())'>
+                                            <option value="default">@DefaultLabel(_elevationDisplay.ShowRimOutline)</option>
+                                            <option value="on">On</option>
+                                            <option value="off">Off</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-check form-switch mb-0">
+                                        <input class="form-check-input" type="checkbox" id="elev-own-contours" @bind="EditingElevationHasOwnContourInterval" />
+                                        <label class="form-check-label" for="elev-own-contours">Own contour spacing</label>
+                                    </div>
+                                    @if (EditingElevationHasOwnContourInterval)
+                                    {
+                                        <div class="elevation-input-row">
+                                            <input class="form-control form-control-sm" type="number" step="1"
+                                                   min="@ElevationRules.MinContourIntervalMeters" max="@ElevationRules.MaxContourIntervalMeters"
+                                                   aria-label="Contour spacing in meters"
+                                                   @bind="EditingElevationContourInterval" />
+                                            <span class="elevation-unit">m between lines</span>
+                                        </div>
+                                    }
+                                </div>
+
+                                <div class="elevation-inspector-actions">
+                                    <button class="btn btn-outline-danger btn-sm" @onclick="DeleteEditingElevationRegionAsync">
+                                        <Icon Name="trash" Size="14" /> Delete region
+                                    </button>
+                                </div>
+                            </div>
                         </div>
                     }
 
@@ -851,7 +1008,7 @@
                                     var isRenaming = _renamingLayer?.LayerIndex == layer.LayerIndex;
                                     var displayIndex = li + 1;
                                     <div class="layer-panel-item @(isActive ? "layer-panel-item--active" : "")"
-                                         title="@(isActive ? "Active layer: new land and water go here" : "Make this the active layer")"
+                                         title="@(isActive ? "Active layer: new land, water and elevation go here" : "Make this the active layer")"
                                          @onclick="() => SelectAreaLayer(layer)">
                                         <span class="layer-panel-item-index">@displayIndex</span>
                                         @if (isRenaming)
@@ -867,6 +1024,13 @@
                                         else
                                         {
                                             <span class="layer-panel-item-name">@GetLayerLabel(layer)</span>
+                                            var elevationCount = CountElevationRegionsOnLayer(layer.LayerIndex);
+                                            @if (elevationCount > 0)
+                                            {
+                                                <span class="layer-panel-item-badge" title="@elevationCount elevation region@(elevationCount == 1 ? "" : "s") on this layer">
+                                                    <Icon Name="elevation" Size="12" />@elevationCount
+                                                </span>
+                                            }
                                             <div class="layer-panel-item-actions">
                                                 <button class="layer-panel-action-btn layer-panel-rename-btn"
                                                         title="Rename"
@@ -1029,6 +1193,58 @@
                         <span class="style-settings-radio-label">Parchment</span>
                         <span class="style-settings-radio-desc">Aged paper and ink</span>
                     </label>
+                </div>
+
+                <div class="map-settings-modal-section-label">Terrain</div>
+                <p class="map-settings-modal-hint terrain-settings-lede">How raised and lowered ground is drawn across the map. Each elevation region can override these with the Edit tool.</p>
+                <div class="map-settings-modal-row">
+                    <label class="map-settings-modal-label" for="terrain-walls">
+                        Cliff faces
+                        <span class="map-settings-modal-hint">The rock face of steep slopes that face you</span>
+                    </label>
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" id="terrain-walls" @bind="ElevationShowWallFaces" />
+                    </div>
+                </div>
+                <div class="map-settings-modal-row">
+                    <label class="map-settings-modal-label" for="terrain-hatching">
+                        Hachures
+                        <span class="map-settings-modal-hint">Short ink strokes running down every slope</span>
+                    </label>
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" id="terrain-hatching" @bind="ElevationShowHatching" />
+                    </div>
+                </div>
+                <div class="map-settings-modal-row">
+                    <label class="map-settings-modal-label" for="terrain-rim">
+                        Rim outline
+                        <span class="map-settings-modal-hint">An inked line along the top and foot of each slope</span>
+                    </label>
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" id="terrain-rim" @bind="ElevationShowRimOutline" />
+                    </div>
+                </div>
+                <div class="map-settings-modal-row">
+                    <label class="map-settings-modal-label" for="terrain-contours">
+                        Contour lines
+                        <span class="map-settings-modal-hint">A line at every step of height</span>
+                    </label>
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" id="terrain-contours" @bind="ElevationShowContours" />
+                    </div>
+                </div>
+                <div class="map-settings-modal-row">
+                    <label class="map-settings-modal-label" for="terrain-contour-interval">
+                        Contour spacing
+                        <span class="map-settings-modal-hint">Meters of height between lines; every fifth is drawn heavier</span>
+                    </label>
+                    <input id="terrain-contour-interval"
+                           class="form-control form-control-sm map-settings-modal-number"
+                           type="number"
+                           min="@ElevationRules.MinContourIntervalMeters"
+                           max="@ElevationRules.MaxContourIntervalMeters"
+                           step="1"
+                           @bind="ElevationContourInterval" />
                 </div>
             </div>
         </div>

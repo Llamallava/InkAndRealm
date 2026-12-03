@@ -3463,6 +3463,189 @@ input[type="color"] {
     color: var(--text-1);
 }
 
+.map-ribbon-number {
+    width: 4.6rem;
+    height: 2rem;
+    padding: 0 0.45rem;
+    font-family: var(--font-ui);
+    font-size: 0.88rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-1);
+    background: var(--ink-950);
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+}
+
+.map-ribbon-number:focus {
+    outline: none;
+    border-color: var(--gold-600);
+}
+
+.map-ribbon-control-label--muted {
+    color: var(--text-3);
+    font-style: italic;
+}
+
+/* Elevation region inspector (Edit tool). Floats over the stage's left edge, below the tool
+   options, and leaves the map live so the region's outline can still be dragged. */
+.elevation-inspector {
+    position: absolute;
+    top: 66px;
+    left: 12px;
+    z-index: 22;
+    display: flex;
+    flex-direction: column;
+    width: 290px;
+    max-height: calc(100% - 132px);
+    overflow: hidden;
+    color: var(--text-1);
+    animation: drop-in 220ms var(--ease-out) both;
+}
+
+.elevation-inspector-head {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.7rem 0.6rem 0.65rem 0.8rem;
+    border-bottom: 1px solid var(--line);
+    background: radial-gradient(ellipse at 0% 0%, rgba(216, 173, 92, 0.12), transparent 65%);
+    flex-shrink: 0;
+}
+
+.elevation-inspector-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    color: var(--gold-300);
+    background: var(--ink-950);
+    border: 1px solid rgba(216, 173, 92, 0.35);
+    border-radius: 9px;
+}
+
+.elevation-inspector-title {
+    flex: 1;
+    min-width: 0;
+}
+
+.elevation-inspector-name {
+    font-family: var(--font-display);
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 1.1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+}
+
+.elevation-inspector-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.95rem;
+    padding: 0.8rem 0.85rem 0.9rem;
+    overflow-y: auto;
+}
+
+.elevation-field {
+    display: grid;
+    gap: 0.35rem;
+}
+
+.elevation-label {
+    margin: 0;
+    font-size: 0.76rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--gold-500);
+}
+
+.elevation-value {
+    margin-left: 0.3rem;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--gold-200);
+    font-variant-numeric: tabular-nums;
+}
+
+.elevation-input-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.elevation-input-row .form-control {
+    width: 6.5rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    background-color: var(--ink-950);
+}
+
+.elevation-unit,
+.elevation-hint {
+    font-size: 0.82rem;
+    color: var(--text-3);
+}
+
+.elevation-override-grid {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 0.35rem 0.6rem;
+    font-size: 0.86rem;
+    color: var(--text-2);
+}
+
+.elevation-override-grid label {
+    margin: 0;
+}
+
+.elevation-override-grid .map-ribbon-select,
+.elevation-field > .map-ribbon-select {
+    width: 100%;
+    min-width: 0;
+}
+
+.elevation-inspector-actions {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 0.2rem;
+    border-top: 1px solid var(--line);
+}
+
+.elevation-inspector-actions .btn {
+    margin-top: 0.6rem;
+}
+
+/* Elevation regions on a layer (Layers panel) */
+.layer-panel-item-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    flex-shrink: 0;
+    padding: 0.05rem 0.35rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text-2);
+    background: var(--ink-750);
+    border-radius: 999px;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Map style dialog: terrain settings */
+.terrain-settings-lede {
+    margin: -0.2rem 0 0.2rem;
+}
+
+#terrain-contour-interval {
+    width: 5.5rem;
+    flex-shrink: 0;
+}
+
 /* Bottom-left status line: surfaces the editor's guidance messages */
 .stage-hint {
     position: absolute;

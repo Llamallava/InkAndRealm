@@ -1,3 +1,4 @@
+using InkAndRealm.Shared;
 using Microsoft.EntityFrameworkCore;
 using System;
 
@@ -40,6 +41,14 @@ public sealed class MapEntity
     public string BackgroundColor { get; set; } = "#b8d4e8";
     public bool ShowGrid { get; set; } = true;
     public string MapStyle { get; set; } = "FullColor";
+
+    // How elevation regions are drawn map-wide (each region can override these).
+    public bool ElevationShowWallFaces { get; set; } = true;
+    public bool ElevationShowHatching { get; set; } = true;
+    public bool ElevationShowContours { get; set; }
+    public bool ElevationShowRimOutline { get; set; } = true;
+    public float ElevationContourIntervalMeters { get; set; } = ElevationRules.DefaultContourIntervalMeters;
+
     public MapShareEntity? Share { get; set; }
     public List<FeatureEntity> Features { get; set; } = new();
     public List<MapLayerEntity> Layers { get; set; } = new();
@@ -130,6 +139,22 @@ public sealed class LandFeatureEntity : AreaFeatureEntity
     public ElevationType ElevationType { get; set; }
 }
 
+// A raised or lowered area of ground (see InkAndRealm.Shared.ElevationModel). Points are the
+// footprint; each point's SlopeAngle is an optional per-vertex override of SlopeAngle.
+public sealed class ElevationFeatureEntity : AreaFeatureEntity
+{
+    public float HeightMeters { get; set; } = ElevationRules.DefaultHeightMeters;
+    public float SlopeAngle { get; set; } = ElevationRules.DefaultSlopeAngle;
+    // Registry style id of the "cliff" asset type for wall faces; null = built-in inked cliff.
+    public string? WallStyle { get; set; }
+    // Per-region overrides of the map's display settings (null = follow the map).
+    public bool? ShowWallFaces { get; set; }
+    public bool? ShowHatching { get; set; }
+    public bool? ShowContours { get; set; }
+    public bool? ShowRimOutline { get; set; }
+    public float? ContourIntervalMeters { get; set; }
+}
+
 public sealed class WaterFeatureEntity : AreaFeatureEntity
 {
     public WaterType WaterType { get; set; }
@@ -198,6 +223,8 @@ public sealed class FeaturePointEntity
     public float X { get; set; }
     public float Y { get; set; }
     public int SortOrder { get; set; }
+    // Elevation regions only: this vertex's edge angle override in degrees (null = region default).
+    public float? SlopeAngle { get; set; }
 }
 
 [Index(nameof(MapId), nameof(FeatureId), nameof(FeatureType), IsUnique = true)]

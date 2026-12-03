@@ -742,12 +742,15 @@
         var thresholdSq = threshold * threshold;
         CharacterFeatureDto? best = null;
         var bestDist = float.MaxValue;
+        // Characters on raised or lowered ground are drawn raised by its height (1:1).
+        var terrain = GetElevationModel();
         foreach (var character in _map.Characters)
         {
             // Feet at Y; test against the middle of the 1.8 m figure.
             const float characterCenterOffsetY = 0.9f;
             var dx = character.X - mapX;
-            var dy = (character.Y - characterCenterOffsetY) - mapY;
+            var drawnY = terrain.IsEmpty ? character.Y : character.Y - terrain.HeightAt(character.X, character.Y);
+            var dy = (drawnY - characterCenterOffsetY) - mapY;
             var dist = (dx * dx) + (dy * dy);
             if (dist < thresholdSq && dist < bestDist)
             {
@@ -757,6 +760,26 @@
         }
 
         return best;
+    }
+
+    // The map's ground, built once per loaded map (the viewer never changes it).
+    private ElevationModel? _elevationModel;
+    private MapDto? _elevationModelMap;
+
+    private ElevationModel GetElevationModel()
+    {
+        if (_map is null)
+        {
+            return ElevationModel.Empty;
+        }
+
+        if (_elevationModel is null || !ReferenceEquals(_elevationModelMap, _map))
+        {
+            _elevationModel = ElevationModel.Build(_map.AreaPolygons);
+            _elevationModelMap = _map;
+        }
+
+        return _elevationModel;
     }
 
     // ── Draw ─────────────────────────────────────────────────────────────────
@@ -816,7 +839,8 @@
             },
             BackgroundColor = map?.BackgroundColor ?? "#b8d4e8",
             ShowGrid = map?.ShowGrid ?? true,
-            MapStyle = map?.MapStyle ?? "FullColor"
+            MapStyle = map?.MapStyle ?? "FullColor",
+            ElevationDisplay = map?.ElevationDisplay ?? new ElevationDisplayDto()
         };
     }
 

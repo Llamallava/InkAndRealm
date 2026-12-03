@@ -1,5 +1,5 @@
 {
-  "includesDrafts": false,
+  "includesDrafts": true,
   "schema": 1,
   "types": {
     "character": {
@@ -785,6 +785,38 @@
         "brush",
         "polygon"
       ]
+    },
+    "water": {
+      "displayName": "Water",
+      "fixedSize": false,
+      "kind": "texture",
+      "legacyFeature": "Water",
+      "styleOrder": [
+        "lake"
+      ],
+      "styles": {
+        "lake": {
+          "displayName": "Lake",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Lake",
+                  "id": "water/lake/default/v1",
+                  "status": "draft",
+                  "texture": {
+                    "tileMeters": 24,
+                    "url": "/assets/map/water/lake/default/v1/texture.svg"
+                  },
+                  "version": 1
+                }
+              }
+            }
+          }
+        }
+      },
+      "tools": []
     }
   },
   "units": "meters"

@@ -6,7 +6,7 @@
 //   npm run art -- <asset> [<asset> ...]          write into the asset's newest version folder, which must be a draft
 //   npm run art -- <asset> --out <dir>            write a copy under <dir>/<type>/<style>/<variant>/ instead (experiments)
 //   npm run art -- <asset> --outline 1,3,5        multiply outline widths per LOD (LOD0,LOD1,LOD2) for comparisons
-// Assets: oak, cottage, villager, plains.
+// Assets: oak, cottage, villager, plains, lake.
 //
 // Approved versions are frozen. To change one, run `npm run new -- <type> <style>` first (it copies the
 // approved files into a new draft version), edit the drawing code below, then run this.
@@ -59,6 +59,32 @@ function blob(r, cx, cy, R, bumps, jitter = 0.14, sy = 1) {
         d += `A${n(rr)} ${n(rr)} 0 0 1 ${pt(b)}`;
     }
     return d + "Z";
+}
+
+// Helpers for seamless ground textures, drawn in meters on a TILE x TILE square. Anything near an edge is
+// repeated at the neighbouring tile offsets so it continues across the seam.
+function tileKit(TILE, r) {
+    const m = (v) => String(Math.round(v * 100) / 100);
+    const mp = (p) => `${m(p[0])} ${m(p[1])}`;
+    // Neighbour offsets at which something at (x, y) with the given reach is (partly) inside the tile.
+    const offsets = (x, y, reach) => {
+        const out = [];
+        for (const ox of [-TILE, 0, TILE]) for (const oy of [-TILE, 0, TILE]) {
+            const px = x + ox, py = y + oy;
+            if (px + reach >= 0 && px - reach <= TILE && py + reach >= 0 && py - reach <= TILE) out.push([ox, oy]);
+        }
+        return out;
+    };
+    // One path element per needed offset (for shapes whose path is built once, like blobs).
+    const wrap = (d, attrs, x, y, reach) => offsets(x, y, reach)
+        .map(([ox, oy]) => `<path transform="translate(${n(ox)} ${n(oy)})" d="${d}" ${attrs}/>`).join("");
+    // Jittered grid of points: even coverage, no clumps that read as a repeating stamp.
+    const scatter = (cell) => {
+        const pts = [];
+        for (let gx = 0; gx < TILE; gx += cell) for (let gy = 0; gy < TILE; gy += cell) pts.push([gx + r() * cell, gy + r() * cell]);
+        return pts;
+    };
+    return { m, mp, offsets, wrap, scatter };
 }
 
 function write(dir, files) {
@@ -499,23 +525,8 @@ function plains(dir) {
         light: "#9aa967", dark: "#7d8e53", dry: "#a8a66c",
         tuftDark: "#6c7e46", tuftLight: "#a9b675", fleck: "#b9b27a"
     };
-    // Everything is drawn in meters and repeated at the 8 neighbouring offsets so the tile wraps seamlessly.
-    const wrap = (d, attrs, x, y, reach) => {
-        let out = "";
-        for (const ox of [-TILE, 0, TILE]) for (const oy of [-TILE, 0, TILE]) {
-            const px = x + ox, py = y + oy;
-            if (px + reach < 0 || px - reach > TILE || py + reach < 0 || py - reach > TILE) continue;
-            out += `<path transform="translate(${n(ox)} ${n(oy)})" d="${d}" ${attrs}/>`;
-        }
-        return out;
-    };
-    // Jittered grid of points (even coverage, no clumps that read as a stamp).
-    const scatter = (cell) => {
-        const pts = [];
-        for (let gx = 0; gx < TILE; gx += cell) for (let gy = 0; gy < TILE; gy += cell) pts.push([gx + r() * cell, gy + r() * cell]);
-        return pts;
-    };
-    let s = `<rect x="0" y="0" width="${TILE}" height="${TILE}" fill="${pal.base}"/>\n`;
+    const { wrap, scatter, offsets, mp } = tileKit(TILE, r);
+    let s =`<rect x="0" y="0" width="${TILE}" height="${TILE}" fill="${pal.base}"/>\n`;
     // 1. Broad, soft mottling: large low-opacity blobs, several overlapping layers.
     for (const [col, cell, R, op] of [[pal.light, 6, 2.6, 0.22], [pal.dark, 6, 2.4, 0.22], [pal.dry, 8, 2.0, 0.14], [pal.light, 4, 1.3, 0.18], [pal.dark, 4, 1.2, 0.18]]) {
         for (const [x, y] of scatter(cell)) {
@@ -526,16 +537,6 @@ function plains(dir) {
     s += "\n";
     // 2. Grass tufts: a few short blades each, dark on the shaded (lower-right) side, light on the lit side.
     // Offsets are baked into the coordinates so each colour is a single path.
-    const m = (v) => String(Math.round(v * 100) / 100);
-    const mp = (p) => `${m(p[0])} ${m(p[1])}`;
-    const offsets = (x, y, reach) => {
-        const out = [];
-        for (const ox of [-TILE, 0, TILE]) for (const oy of [-TILE, 0, TILE]) {
-            const px = x + ox, py = y + oy;
-            if (px + reach >= 0 && px - reach <= TILE && py + reach >= 0 && py - reach <= TILE) out.push([ox, oy]);
-        }
-        return out;
-    };
     let dDark = "", dLight = "";
     for (const [x, y] of scatter(1.25)) {
         const blades = 3 + Math.floor(r() * 3), h = 0.18 + r() * 0.16;
@@ -568,12 +569,65 @@ function plains(dir) {
     fs.writeFileSync(path.join(dir, "asset.json"), JSON.stringify(json, null, 2) + "\n");
 }
 
+// ---------------------------------------------------------------- WATER: LAKE (ground texture)
+function lake(dir) {
+    const TILE = 24, UPM = 64, SIZE = TILE * UPM; // 1536 units = 24 m
+    const r = rng(4409);
+    // Blue-grey, darker and greyer than the map background (#b8d4e8) so water reads against open map.
+    const pal = {
+        base: "#6a8da1",
+        light: "#7b9cae", dark: "#5b7f94",
+        crest: "#a7c0cc", trough: "#4d7186", glint: "#c3d6de"
+    };
+    const { m, mp, offsets, wrap, scatter } = tileKit(TILE, r);
+    let s = `<rect x="0" y="0" width="${TILE}" height="${TILE}" fill="${pal.base}"/>\n`;
+    // 1. Broad, soft patches stretched sideways, like wind slicks on still water.
+    for (const [col, cell, R, op] of [[pal.light, 6, 3.0, 0.2], [pal.dark, 6, 2.8, 0.2], [pal.light, 4, 1.6, 0.15], [pal.dark, 4, 1.5, 0.15]]) {
+        for (const [x, y] of scatter(cell)) {
+            const d = blob(r, x, y, R * (0.7 + r() * 0.6), 9, 0.3, 0.4 + r() * 0.2);
+            s += wrap(d, `fill="${col}" opacity="${op}"`, x, y, R * 1.6);
+        }
+    }
+    s += "\n";
+    // 2. Ripples: a short lit crest (light from the top-left) with a darker trough just below it.
+    let dCrest = "", dTrough = "";
+    for (const [x, y] of scatter(1.6)) {
+        const L = 0.45 + r() * 0.6, h = 0.05 + r() * 0.04, drop = 0.07 + r() * 0.03, shift = 0.08 + r() * 0.1;
+        const withTrough = r() < 0.75;
+        for (const [ox, oy] of offsets(x, y, L)) {
+            const x0 = x + ox - L / 2, y0 = y + oy;
+            dCrest += `M${mp([x0, y0])}q${mp([L / 2, -h])} ${mp([L, 0])}`;
+            if (withTrough) dTrough += `M${mp([x0 + shift, y0 + drop])}q${mp([L * 0.4, -h * 0.8])} ${mp([L * 0.8, 0])}`;
+        }
+    }
+    s += `<path d="${dTrough}" fill="none" stroke="${pal.trough}" stroke-width="0.04" opacity="0.4"/>\n`;
+    s += `<path d="${dCrest}" fill="none" stroke="${pal.crest}" stroke-width="0.04" opacity="0.45"/>\n`;
+    // 3. Sparse glints: tiny bright dashes.
+    let dG = "";
+    for (const [x, y] of scatter(3)) {
+        const L = 0.12 + r() * 0.12;
+        for (const [ox, oy] of offsets(x, y, L)) dG += `M${mp([x + ox, y + oy])}h${m(L)}`;
+    }
+    s += `<path d="${dG}" fill="none" stroke="${pal.glint}" stroke-width="0.05" opacity="0.6"/>\n`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}">\n`
+        + `<g transform="scale(${UPM})" stroke-linecap="round">\n${s}</g>\n</svg>\n`;
+    write(dir, { "texture.svg": svg });
+    const json = JSON.parse(fs.readFileSync(path.join(dir, "asset.json"), "utf8"));
+    Object.assign(json, {
+        displayName: "Lake",
+        description: "Still freshwater seen from directly above: blue-grey with soft wind slicks, small ripples and glints.",
+        texture: { file: "texture.svg", tileMeters: TILE }
+    });
+    fs.writeFileSync(path.join(dir, "asset.json"), JSON.stringify(json, null, 2) + "\n");
+}
+
 // ---------------------------------------------------------------- CLI
 const ASSETS = {
     oak: { key: "tree/oak/default", draw: oak },
     cottage: { key: "house/cottage/default", draw: cottage },
     villager: { key: "character/villager/default", draw: villager },
-    plains: { key: "land/plains/default", draw: plains }
+    plains: { key: "land/plains/default", draw: plains },
+    lake: { key: "water/lake/default", draw: lake }
 };
 
 // The newest version folder of an asset (v1, v2, ...), with its asset.json.

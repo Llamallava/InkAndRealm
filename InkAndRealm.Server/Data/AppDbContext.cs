@@ -32,7 +32,8 @@ public sealed class AppDbContext : DbContext
             .HasValue<BridgeFeatureEntity>("Bridge")
             .HasValue<TownFeatureEntity>("Town")
             .HasValue<CharacterFeatureEntity>("Character")
-            .HasValue<AssetFeatureEntity>("Asset");
+            .HasValue<AssetFeatureEntity>("Asset")
+            .HasValue<ElevationFeatureEntity>("Elevation");
 
         modelBuilder.Entity<MapEntity>()
             .HasMany(map => map.Features)
@@ -124,6 +125,19 @@ public sealed class AppDbContext : DbContext
             asset.Property(a => a.AssetType).HasMaxLength(64);
             asset.Property(a => a.Style).HasMaxLength(64);
             asset.Property(a => a.Variant).HasMaxLength(64);
+        });
+
+        // Elevation regions: every column is prefixed so it can't collide with another feature type's.
+        modelBuilder.Entity<ElevationFeatureEntity>(elevation =>
+        {
+            elevation.Property(e => e.HeightMeters).HasColumnName("ElevationHeightMeters");
+            elevation.Property(e => e.SlopeAngle).HasColumnName("ElevationSlopeAngle");
+            elevation.Property(e => e.WallStyle).HasColumnName("ElevationWallStyle").HasMaxLength(64);
+            elevation.Property(e => e.ShowWallFaces).HasColumnName("ElevationShowWallFaces");
+            elevation.Property(e => e.ShowHatching).HasColumnName("ElevationShowHatching");
+            elevation.Property(e => e.ShowContours).HasColumnName("ElevationShowContours");
+            elevation.Property(e => e.ShowRimOutline).HasColumnName("ElevationShowRimOutline");
+            elevation.Property(e => e.ContourIntervalMeters).HasColumnName("ElevationContourIntervalMeters");
         });
 
         modelBuilder.Entity<FeatureRelationshipEntity>()

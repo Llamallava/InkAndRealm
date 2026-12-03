@@ -66,6 +66,9 @@ namespace InkAndRealm.Server.Migrations
                     b.Property<int>("FeatureId")
                         .HasColumnType("int");
 
+                    b.Property<float?>("SlopeAngle")
+                        .HasColumnType("real");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("int");
 
@@ -124,6 +127,21 @@ namespace InkAndRealm.Server.Migrations
                     b.Property<string>("BackgroundColor")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<float>("ElevationContourIntervalMeters")
+                        .HasColumnType("real");
+
+                    b.Property<bool>("ElevationShowContours")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ElevationShowHatching")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ElevationShowRimOutline")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ElevationShowWallFaces")
+                        .HasColumnType("bit");
 
                     b.Property<float>("Height")
                         .HasColumnType("real");
@@ -449,6 +467,46 @@ namespace InkAndRealm.Server.Migrations
                         .HasColumnType("int");
 
                     b.HasDiscriminator().HasValue("Character");
+                });
+
+            modelBuilder.Entity("InkAndRealm.Server.Data.ElevationFeatureEntity", b =>
+                {
+                    b.HasBaseType("InkAndRealm.Server.Data.FeatureEntity");
+
+                    b.Property<float?>("ContourIntervalMeters")
+                        .HasColumnType("real")
+                        .HasColumnName("ElevationContourIntervalMeters");
+
+                    b.Property<float>("HeightMeters")
+                        .HasColumnType("real")
+                        .HasColumnName("ElevationHeightMeters");
+
+                    b.Property<bool?>("ShowContours")
+                        .HasColumnType("bit")
+                        .HasColumnName("ElevationShowContours");
+
+                    b.Property<bool?>("ShowHatching")
+                        .HasColumnType("bit")
+                        .HasColumnName("ElevationShowHatching");
+
+                    b.Property<bool?>("ShowRimOutline")
+                        .HasColumnType("bit")
+                        .HasColumnName("ElevationShowRimOutline");
+
+                    b.Property<bool?>("ShowWallFaces")
+                        .HasColumnType("bit")
+                        .HasColumnName("ElevationShowWallFaces");
+
+                    b.Property<float>("SlopeAngle")
+                        .HasColumnType("real")
+                        .HasColumnName("ElevationSlopeAngle");
+
+                    b.Property<string>("WallStyle")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasColumnName("ElevationWallStyle");
+
+                    b.HasDiscriminator().HasValue("Elevation");
                 });
 
             modelBuilder.Entity("InkAndRealm.Server.Data.HouseFeatureEntity", b =>

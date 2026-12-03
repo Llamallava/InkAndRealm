@@ -1,0 +1,8 @@
+{
+  "displayName": "Water",
+  "kind": "texture",
+  "legacyFeature": "Water",
+  "styleOrder": [
+    "lake"
+  ]
+}

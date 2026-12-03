@@ -23,6 +23,8 @@ public sealed class MapDto
     public List<AreaLayerDto> AreaLayers { get; set; } = new();
     public List<AreaPolygonDto> AreaPolygons { get; set; } = new();
     public List<TreeNodePositionDto> TreeNodePositions { get; set; } = new();
+    // How elevation regions are drawn map-wide; a region can override each value.
+    public ElevationDisplayDto ElevationDisplay { get; set; } = new();
 }
 
 //This is a summary of a map, used for listing maps without loading all the details.
@@ -231,6 +233,10 @@ public sealed class MapEditsRequest
     public List<AreaPolygonDto> AddedLandPolygons { get; set; } = new();
     public List<int> DeletedLandPolygonIds { get; set; } = new();
     public List<AreaPolygonDto> UpdatedLandPolygons { get; set; } = new();
+    public List<AreaPolygonDto> AddedElevationPolygons { get; set; } = new();
+    public List<int> DeletedElevationPolygonIds { get; set; } = new();
+    public List<AreaPolygonDto> UpdatedElevationPolygons { get; set; } = new();
+    public ElevationDisplayDto? ElevationDisplay { get; set; }
 }
 
 public sealed class AddCharacterRelationshipDto
@@ -293,6 +299,44 @@ public sealed class AreaPolygonDto
     public List<MapPointDto> Points { get; set; } = new();
     public bool UseCurves { get; set; } = true;
     public string? Style { get; set; }
+    // Set only when FeatureType is "Elevation". Points are the region's footprint (where the
+    // slope meets the surrounding ground); the slope runs inward from it.
+    public ElevationDto? Elevation { get; set; }
+}
+
+// One elevation region: a raised or lowered area of ground. See ElevationModel for the shape.
+public sealed class ElevationDto
+{
+    // Meters, relative to the ground the region sits on (its parent region's top, or the map).
+    // Positive raises, negative lowers.
+    public float HeightMeters { get; set; } = ElevationRules.DefaultHeightMeters;
+
+    // Steepest angle of the edge slope in degrees; 90 is a vertical cliff.
+    public float SlopeAngle { get; set; } = ElevationRules.DefaultSlopeAngle;
+
+    // Per-vertex angle overrides, parallel to the polygon's Points (null = use SlopeAngle).
+    // The angle blends smoothly along each edge between its two vertices.
+    public List<float?> VertexSlopeAngles { get; set; } = new();
+
+    // Asset-registry style id of the "cliff" type used for wall faces; null = the built-in inked cliff.
+    public string? WallStyle { get; set; }
+
+    // Per-region overrides of the map-wide display settings (null = use the map's setting).
+    public bool? ShowWallFaces { get; set; }
+    public bool? ShowHatching { get; set; }
+    public bool? ShowContours { get; set; }
+    public bool? ShowRimOutline { get; set; }
+    public float? ContourIntervalMeters { get; set; }
+}
+
+// Map-wide elevation drawing settings.
+public sealed class ElevationDisplayDto
+{
+    public bool ShowWallFaces { get; set; } = true;
+    public bool ShowHatching { get; set; } = true;
+    public bool ShowContours { get; set; }
+    public bool ShowRimOutline { get; set; } = true;
+    public float ContourIntervalMeters { get; set; } = ElevationRules.DefaultContourIntervalMeters;
 }
 
 public sealed class MapPointDto
@@ -320,6 +364,14 @@ public sealed class MapRenderStateDto
     public bool ShowGrid { get; set; } = true;
     public string BackgroundColor { get; set; } = "#b8d4e8";
     public string MapStyle { get; set; } = "FullColor";
+    public ElevationDisplayDto ElevationDisplay { get; set; } = new();
+    // Elevation region outlines and vertex handles are drawn (Edit and Elevation tools).
+    public bool ShowElevationOutlines { get; set; }
+    // Id of the elevation region selected in the editor (its outline is highlighted).
+    public int? SelectedElevationId { get; set; }
+    // When EditPolygon is an elevation region: the height of the ground its outline sits on,
+    // kept fixed by the editor while the region is selected so its handles stay under the cursor.
+    public float? EditElevationBase { get; set; }
 }
 
 public sealed class BrushPreviewDto

@@ -1,0 +1,11 @@
+{
+  "description": "Still freshwater seen from directly above: blue-grey with soft wind slicks, small ripples and glints.",
+  "displayName": "Lake",
+  "kind": "texture",
+  "schema": 1,
+  "status": "draft",
+  "texture": {
+    "file": "texture.svg",
+    "tileMeters": 24
+  }
+}
