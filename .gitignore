@@ -1,7 +1,9 @@
 # Build outputs
 bin/
 obj/
+artifacts/
 TestResults/
+*.log
 
 # Visual Studio
 .vs/
@@ -10,8 +12,11 @@ TestResults/
 *.userosscache
 *.sln.docstates
 
-# VS Code
-.vscode/
+# VS Code (shared launch/task configs are tracked)
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
+!.vscode/settings.json
 
 # Rider/IntelliJ
 .idea/
@@ -29,6 +34,11 @@ appsettings.Development.json
 wwwroot/_framework/
 wwwroot/_content/
 
-# Asset tooling (tools/assets): dependencies and review-sheet output
-tools/assets/node_modules/
+# Node
+node_modules/
+
+# Client TypeScript bundles (built by `npm run build`, see InkAndRealm.Client/package.json)
+InkAndRealm.Client/wwwroot/js/dist/
+
+# Asset tooling (tools/assets): review-sheet output
 tools/assets/out/

@@ -1,10 +1,12 @@
-<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+﻿<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+    <!-- The TypeScript sources and their node_modules are build inputs, not project items. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);ts\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -17,5 +19,48 @@
   <ItemGroup>
     <ProjectReference Include="..\InkAndRealm.Shared\InkAndRealm.Shared.csproj" />
   </ItemGroup>
+
+  <!--
+    TypeScript bundles (ts/ to wwwroot/js/dist/) via esbuild.
+    Incremental: npm install runs only when package.json/package-lock.json change, and the bundle
+    only when a source file changes. Set SkipTsBuild=true to skip (e.g. while `npm run watch` runs).
+  -->
+  <PropertyGroup>
+    <TsDir>$(MSBuildProjectDirectory)\ts\</TsDir>
+    <TsDistDir>$(MSBuildProjectDirectory)\wwwroot\js\dist\</TsDistDir>
+    <TsBuildScript Condition="'$(Configuration)' == 'Release'">build:release</TsBuildScript>
+    <TsBuildScript Condition="'$(Configuration)' != 'Release'">build</TsBuildScript>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <TsInputs Include="ts\src\**\*.ts;ts\build.mjs;ts\tsconfig.json;ts\package.json" />
+  </ItemGroup>
+
+  <Target Name="TsNpmInstall"
+          Condition="'$(SkipTsBuild)' != 'true'"
+          Inputs="ts\package.json;ts\package-lock.json"
+          Outputs="ts\node_modules\.package-lock.json">
+    <Exec Command="npm install --no-audit --no-fund" WorkingDirectory="$(TsDir)" />
+    <Touch Files="ts\node_modules\.package-lock.json" />
+  </Target>
+
+  <Target Name="TsBuild"
+          DependsOnTargets="TsNpmInstall"
+          Condition="'$(SkipTsBuild)' != 'true'"
+          Inputs="@(TsInputs);$(MSBuildProjectFullPath);$(TsDistDir)editor.js"
+          Outputs="$(IntermediateOutputPath)ts-bundle.stamp">
+    <!-- editor.js is an input too, so switching Debug/Release (which rewrites it) re-bundles. -->
+    <Exec Command="npm run $(TsBuildScript)" WorkingDirectory="$(TsDir)" />
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Touch Files="$(IntermediateOutputPath)ts-bundle.stamp" AlwaysCreate="true" />
+  </Target>
+
+  <!-- Bundles created during this build were not there when the wwwroot glob was evaluated. -->
+  <Target Name="TsIncludeBundles" DependsOnTargets="TsBuild" BeforeTargets="BeforeBuild;ResolveStaticWebAssetsInputs">
+    <ItemGroup>
+      <_TsBundle Include="wwwroot\js\dist\**\*.js;wwwroot\js\dist\**\*.js.map" />
+      <Content Include="@(_TsBundle)" Exclude="@(Content)" />
+    </ItemGroup>
+  </Target>
 
 </Project>

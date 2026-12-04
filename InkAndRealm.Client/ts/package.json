@@ -1,0 +1,19 @@
+{
+  "name": "inkandrealm-client-ts",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Ink & Realm editor renderer, input and workers (bundled into wwwroot/js/dist by esbuild).",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:release": "node build.mjs --release",
+    "watch": "node build.mjs --watch",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

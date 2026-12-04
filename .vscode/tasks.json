@@ -40,6 +40,49 @@
         "${workspaceFolder}/InkAndRealm.Server/InkAndRealm.Server.csproj"
       ],
       "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "watch-ts",
+      "type": "shell",
+      "command": "npm run watch",
+      "options": { "cwd": "${workspaceFolder}/InkAndRealm.Client/ts" },
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "esbuild",
+        "pattern": { "regexp": "^✘ \\[ERROR\\] (.*)$", "message": 1 },
+        "background": {
+          "activeAtBeginning": true,
+          "beginsPattern": "\\[watch\\] build started",
+          "endsPattern": "watching for changes|\\[watch\\] build finished"
+        }
+      }
+    },
+    {
+      "label": "watch-client",
+      "command": "dotnet",
+      "type": "process",
+      "args": [
+        "watch",
+        "run",
+        "--project",
+        "${workspaceFolder}/InkAndRealm.Client/InkAndRealm.Client.csproj",
+        "--property:SkipTsBuild=true"
+      ],
+      "problemMatcher": "$msCompile",
+      "isBackground": true
+    },
+    {
+      "label": "watch-all",
+      "dependsOn": ["watch-server", "watch-client", "watch-ts"],
+      "dependsOrder": "parallel"
+    },
+    {
+      "label": "test",
+      "command": "dotnet",
+      "type": "process",
+      "args": ["test", "${workspaceFolder}/InkAndRealm.sln"],
+      "problemMatcher": "$msCompile",
+      "group": "test"
     }
   ]
 }

@@ -2091,15 +2091,17 @@ public sealed class MapController : ControllerBase
                 return null;
             }
 
+            // A token must belong to the user the request claims to be (when it names one).
+            if (userId.HasValue && userId.Value != sessionUser.Id)
+            {
+                return null;
+            }
+
             return sessionUser;
         }
 
-        if (userId is null)
-        {
-            return null;
-        }
-
-        return await _context.Users.FirstOrDefaultAsync(user => user.Id == userId.Value);
+        // No token, no user: a bare userId is never trusted.
+        return null;
     }
 
     private static void CollectDeletedIds(List<int>? values, HashSet<int> target)
