@@ -1,0 +1,122 @@
+// The main thread's copy of the map: the document mirror, the height field (for picking and for
+// drawing previews on the ground) and an index of placed things for hit testing.
+
+import { AssetRegistry } from "../shared/assets";
+import { EMPTY_TERRAIN, TerrainModel, buildTerrain } from "../shared/heightField";
+import { AnyEntity, Change, MapMirror } from "../shared/mirror";
+import { PlaceIndex, PlaceItem } from "../shared/placeIndex";
+import { fromCharacter, fromObject, hitRectOf } from "../shared/placement";
+import type { Character, Delta, MapSnapshot, PlacedObject, Title } from "../shared/types";
+
+export interface Hit {
+  id: string;
+  kind: "object" | "character" | "title";
+}
+
+export class Scene {
+  readonly mirror = new MapMirror();
+  readonly index: PlaceIndex;
+  private terrain: TerrainModel = EMPTY_TERRAIN;
+  private terrainVersion = -1;
+  revision = 0;
+  access: "owner" | "viewer" = "owner";
+
+  constructor(readonly registry: AssetRegistry) {
+    this.index = new PlaceIndex(registry, () => this.model);
+  }
+
+  get model(): TerrainModel {
+    if (this.terrainVersion !== this.mirror.elevationVersion) {
+      this.terrain = buildTerrain(this.mirror.elevation.values(), (id) => this.mirror.isLayerVisible(id), this.mirror.elevationVersion);
+      this.terrainVersion = this.mirror.elevationVersion;
+    }
+    return this.terrain;
+  }
+
+  get settings() {
+    return this.mirror.settings;
+  }
+
+  load(snapshot: MapSnapshot): void {
+    this.revision = snapshot.revision;
+    this.access = snapshot.access;
+    this.mirror.load(snapshot);
+    this.reindex();
+  }
+
+  reindex(): void {
+    const s = this.mirror.settings;
+    this.index.reset(s?.width ?? 1000, s?.height ?? 1000);
+    for (const o of this.mirror.objects.values()) this.index.add(fromObject(o));
+    for (const c of this.mirror.characters.values()) this.index.add(fromCharacter(c));
+  }
+
+  apply(delta: Delta): Change<AnyEntity>[] {
+    const changes = this.mirror.apply(delta);
+    for (const change of changes) {
+      if (change.kind === "object") {
+        if (change.after) this.index.add(fromObject(change.after as PlacedObject));
+        else this.index.remove(change.id);
+      } else if (change.kind === "character") {
+        if (change.after) this.index.add(fromCharacter(change.after as Character));
+        else this.index.remove(change.id);
+      } else if (change.kind === "settings" && change.before) {
+        const before = change.before as { width: number; height: number };
+        const after = change.after as { width: number; height: number };
+        if (before.width !== after.width || before.height !== after.height) this.reindex();
+      }
+    }
+    return changes;
+  }
+
+  // The ground point under a drawn (screen-projected) point.
+  pick(x: number, y: number, pxInMeters: number): { x: number; y: number; z: number; onWall: boolean } {
+    return this.model.pick(x, y, pxInMeters);
+  }
+
+  heightAt(x: number, y: number): number {
+    const model = this.model;
+    return model.isEmpty ? 0 : model.heightAt(x, y);
+  }
+
+  isSelectable(layerId: string): boolean {
+    return this.mirror.isLayerVisible(layerId) && !this.mirror.isLayerLocked(layerId);
+  }
+
+  // The front-most placed thing at a drawn point (the nearest, i.e. southmost, wins).
+  hitTest(x: number, y: number, tolerance: number, includeLocked = false): PlaceItem | null {
+    let best: PlaceItem | null = null;
+    this.index.query(x, y, x, y, tolerance, (item) => {
+      const layerOk = includeLocked ? this.mirror.isLayerVisible(item.p.layerId) : this.isSelectable(item.p.layerId);
+      if (!layerOk) return;
+      const r = hitRectOf(this.registry, item.p);
+      const dx = item.p.x, dy = item.p.y - item.z;
+      if (x < dx + r.x0 - tolerance || x > dx + r.x1 + tolerance || y < dy + r.y0 - tolerance || y > dy + r.y1 + tolerance) return;
+      if (!best || item.p.y > best.p.y) best = item;
+    });
+    return best;
+  }
+
+  // Placed things whose ground point lies in a drawn-space rect.
+  inRect(x0: number, y0: number, x1: number, y1: number): PlaceItem[] {
+    const result: PlaceItem[] = [];
+    this.index.query(x0, y0, x1, y1, 0, (item) => {
+      if (!this.isSelectable(item.p.layerId)) return;
+      const dx = item.p.x, dy = item.p.y - item.z;
+      if (dx >= x0 && dx <= x1 && dy >= y0 && dy <= y1) result.push(item);
+    });
+    return result;
+  }
+
+  titleAt(x: number, y: number, zoom: number, measure: (title: Title) => number): Title | null {
+    let best: Title | null = null;
+    for (const title of this.mirror.titles.values()) {
+      if (!this.isSelectable(title.layerId)) continue;
+      const fontPx = Math.max(8, 16 * title.size);
+      const halfWidth = measure(title) / 2 / zoom;
+      const height = fontPx / zoom;
+      if (x >= title.x - halfWidth && x <= title.x + halfWidth && y >= title.y - height && y <= title.y + 2 / zoom) best = title;
+    }
+    return best;
+  }
+}

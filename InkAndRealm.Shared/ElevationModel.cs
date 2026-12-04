@@ -1,7 +1,7 @@
 namespace InkAndRealm.Shared;
 
 // The ground's height, built from a map's elevation regions. The canvas renderer
-// (wwwroot/js/terrain.js) uses the same formulas; keep the two in step.
+// (ts/src/shared/terrain.ts) uses the same formulas; keep the two in step.
 //
 // One region is a polygon (its footprint) with a height h relative to the ground it sits on.
 // For a point inside it:
@@ -41,13 +41,13 @@ public sealed class ElevationModel
 
     public IReadOnlyList<Region> Regions => _regions;
 
-    public static ElevationModel Build(IEnumerable<AreaPolygonDto> polygons)
+    public static ElevationModel Build(IEnumerable<RegionSpec> specs)
     {
         var regions = new List<Region>();
-        foreach (var polygon in polygons)
+        foreach (var spec in specs)
         {
-            if (!ElevationRules.IsElevation(polygon) || polygon.Points is null || polygon.Points.Count < 3) continue;
-            regions.Add(new Region(polygon));
+            if (spec.Points is null || spec.Points.Count < 3) continue;
+            regions.Add(new Region(spec));
         }
 
         if (regions.Count == 0) return Empty;
@@ -60,9 +60,9 @@ public sealed class ElevationModel
     public float HeightAt(float x, float y) => (float)HeightAtCore(x, y, null);
 
     // Ground height ignoring one region (and everything nested in it).
-    public float HeightAtExcluding(float x, float y, int excludedRegionId) => (float)HeightAtCore(x, y, excludedRegionId);
+    public float HeightAtExcluding(float x, float y, Guid excludedRegionId) => (float)HeightAtCore(x, y, excludedRegionId);
 
-    private double HeightAtCore(double x, double y, int? excludedRegionId)
+    private double HeightAtCore(double x, double y, Guid? excludedRegionId)
     {
         if (_regions.Count == 0) return 0d;
         double z = 0d;
@@ -122,12 +122,12 @@ public sealed class ElevationModel
         }
     }
 
-    // The region built from this polygon object, or null.
-    public Region? RegionFor(AreaPolygonDto polygon)
+    // The region with this id, or null.
+    public Region? RegionFor(Guid id)
     {
         foreach (var region in _regions)
         {
-            if (ReferenceEquals(region.Polygon, polygon)) return region;
+            if (region.Id == id) return region;
         }
         return null;
     }
@@ -204,21 +204,20 @@ public sealed class ElevationModel
 
     // Checks a whole set of elevation regions against the rules. Returns a message for the user,
     // or null when the set is valid.
-    public static string? Validate(IReadOnlyList<AreaPolygonDto> polygons)
+    public static string? Validate(IReadOnlyList<RegionSpec> specs)
     {
         var regions = new List<Region>();
-        foreach (var polygon in polygons)
+        foreach (var spec in specs)
         {
-            if (!ElevationRules.IsElevation(polygon)) continue;
-            if (polygon.Points is null || polygon.Points.Count < 3)
+            if (spec.Points is null || spec.Points.Count < 3)
             {
                 return "An elevation region needs at least three points.";
             }
-            if (polygon.Points.Count > ElevationRules.MaxPoints)
+            if (spec.Points.Count > ElevationRules.MaxPoints)
             {
                 return $"An elevation region can have at most {ElevationRules.MaxPoints:#,0} points.";
             }
-            var region = new Region(polygon);
+            var region = new Region(spec);
             if (region.Area < 0.01d)
             {
                 return "That elevation region is too small.";
@@ -306,6 +305,14 @@ public sealed class ElevationModel
 
     public readonly record struct GroundPick(float X, float Y, float Z, bool OnWall);
 
+    // One region as the model needs it (built from an elevation source of kind "region").
+    public sealed record RegionSpec(
+        Guid Id,
+        IReadOnlyList<Document.MapPoint> Points,
+        float HeightMeters,
+        float SlopeAngle,
+        IReadOnlyList<float?>? VertexSlopeAngles);
+
     public sealed class Region
     {
         private readonly double[] _xs;
@@ -313,25 +320,24 @@ public sealed class ElevationModel
         private readonly double[] _angles;
         internal readonly List<Region> ChildList = new();
 
-        public Region(AreaPolygonDto polygon)
+        public Region(RegionSpec spec)
         {
-            Polygon = polygon;
-            Id = polygon.Id;
-            var count = polygon.Points.Count;
+            Spec = spec;
+            Id = spec.Id;
+            var count = spec.Points.Count;
             _xs = new double[count];
             _ys = new double[count];
             _angles = new double[count];
-            var settings = polygon.Elevation ?? new ElevationDto();
-            Height = ElevationRules.ClampHeight(settings.HeightMeters);
-            DefaultAngle = ElevationRules.ClampAngle(settings.SlopeAngle);
+            Height = ElevationRules.ClampHeight(spec.HeightMeters);
+            DefaultAngle = ElevationRules.ClampAngle(spec.SlopeAngle);
             MinX = MinY = double.MaxValue;
             MaxX = MaxY = double.MinValue;
             for (var i = 0; i < count; i++)
             {
-                _xs[i] = polygon.Points[i].X;
-                _ys[i] = polygon.Points[i].Y;
-                var vertexAngle = settings.VertexSlopeAngles is not null && i < settings.VertexSlopeAngles.Count
-                    ? settings.VertexSlopeAngles[i]
+                _xs[i] = spec.Points[i].X;
+                _ys[i] = spec.Points[i].Y;
+                var vertexAngle = spec.VertexSlopeAngles is not null && i < spec.VertexSlopeAngles.Count
+                    ? spec.VertexSlopeAngles[i]
                     : null;
                 _angles[i] = vertexAngle.HasValue ? ElevationRules.ClampAngle(vertexAngle.Value) : DefaultAngle;
                 MinX = Math.Min(MinX, _xs[i]);
@@ -349,9 +355,9 @@ public sealed class ElevationModel
             Area = Math.Abs(area) * 0.5d;
         }
 
-        // The polygon this region was built from (the same object, not a copy).
-        public AreaPolygonDto Polygon { get; }
-        public int Id { get; }
+        // What this region was built from.
+        public RegionSpec Spec { get; }
+        public Guid Id { get; }
         public double Height { get; }
         public double DefaultAngle { get; }
         public double Area { get; }

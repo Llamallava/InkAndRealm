@@ -176,8 +176,12 @@ h1, h2, h3, h4, h5, h6 {
     letter-spacing: 0.005em;
 }
 
-h1:focus {
+/* FocusOnNavigate focuses the page heading (tabindex -1) for screen readers; no ring for that. */
+h1:focus,
+h1[tabindex="-1"]:focus,
+h1[tabindex="-1"]:focus-visible {
     outline: none;
+    box-shadow: none;
 }
 
 .fw-semibold {
@@ -3156,6 +3160,35 @@ input[type="color"] {
     --s: 2.6;
 }
 
+/* Drawn (non sprite-sheet) asset previews, the same box as .sprite-frame. */
+.asset-thumb {
+    --s: 2;
+    display: inline-flex;
+    align-items: flex-end;
+    justify-content: center;
+    width: calc(20px * var(--s));
+    height: calc(20px * var(--s));
+    flex-shrink: 0;
+}
+
+.asset-thumb > img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+}
+
+.asset-thumb--sm {
+    --s: 1.6;
+}
+
+.asset-thumb--lg {
+    --s: 2.6;
+}
+
+.tool-options-asset .asset-thumb {
+    --s: 1.2;
+}
+
 /* Stage (canvas area) */
 .map-editor-main {
     position: relative;
@@ -3793,7 +3826,7 @@ input[type="color"] {
     z-index: 25;
     display: flex;
     flex-direction: column;
-    width: 236px;
+    width: 252px;
     max-height: calc(100% - 84px);
     overflow: hidden;
     color: var(--text-1);
@@ -3963,14 +3996,35 @@ input[type="color"] {
     color: var(--text-1);
 }
 
+/* Shown over the row's right end on hover, so names keep the full width otherwise. */
 .layer-panel-item-actions {
+    position: absolute;
+    top: 50%;
+    right: 0.25rem;
+    transform: translateY(-50%);
     display: flex;
     align-items: center;
-    gap: 0.15rem;
-    flex-shrink: 0;
+    gap: 0.1rem;
+    padding: 0.1rem 0.15rem 0.1rem 0.6rem;
+    background: linear-gradient(to right, rgba(24, 28, 38, 0), rgb(24, 28, 38) 0.6rem);
+    border-radius: 6px;
     opacity: 0;
     pointer-events: none;
     transition: opacity 120ms ease;
+}
+
+.layer-panel-item-actions .layer-panel-action-btn:not(.layer-panel-delete-btn) {
+    color: var(--text-2);
+}
+
+.layer-panel-item-actions .layer-panel-action-btn:not(.layer-panel-delete-btn):hover:not(:disabled) {
+    color: var(--text-1);
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.layer-panel-action-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
 }
 
 .layer-panel-action-btn {
@@ -4771,4 +4825,99 @@ input[type="color"] {
         animation-iteration-count: 1 !important;
         transition-duration: 1ms !important;
     }
+}
+
+/* ── Editor rewrite (refactor-plan.md): canvas host, save states, small additions ─────────── */
+
+.map-editor-canvas-host {
+    position: absolute;
+    inset: 0;
+    outline: none;
+}
+
+.map-editor-canvas-host canvas:focus {
+    outline: none;
+}
+
+.map-editor-canvas-loading {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+button.editor-title-name {
+    padding: 0.1rem 0.25rem;
+    margin: -0.1rem -0.25rem;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    cursor: text;
+    text-align: left;
+}
+
+button.editor-title-name:hover {
+    border-color: var(--line);
+}
+
+.editor-title-input {
+    font-family: var(--font-display);
+    font-size: 1.2rem;
+    max-width: 26vw;
+    min-width: 12rem;
+}
+
+.map-ribbon-author {
+    font-size: 0.85rem;
+    color: var(--text-3);
+    white-space: nowrap;
+}
+
+.save-chip--error {
+    color: #e8907a;
+}
+
+.save-chip--error .ir-icon {
+    color: #e8907a;
+}
+
+.layer-panel-item--hidden .layer-panel-item-name {
+    opacity: 0.5;
+}
+
+.layer-panel-action-btn.is-off {
+    opacity: 0.55;
+}
+
+.ir-icon.flip-y {
+    transform: scaleY(-1);
+}
+
+.confirm-modal {
+    max-width: 30rem;
+}
+
+.new-map-base {
+    margin-top: 0.35rem;
+}
+
+.new-map-base-preview {
+    display: block;
+    height: 64px;
+    border-radius: 8px;
+}
+
+.new-map-base-preview--land {
+    background:
+        radial-gradient(circle at 70% 60%, #6f9fc4 0 18%, transparent 19%),
+        linear-gradient(135deg, #8fb26b, #a9c27e);
+}
+
+.new-map-base-preview--water {
+    background:
+        radial-gradient(ellipse at 38% 50%, #9dbb74 0 22%, transparent 23%),
+        radial-gradient(ellipse at 72% 40%, #9dbb74 0 10%, transparent 11%),
+        linear-gradient(135deg, #5b8db5, #7fa7c4);
 }

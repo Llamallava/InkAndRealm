@@ -1,0 +1,147 @@
+@{
+    var s = Ctx.Settings;
+}
+<div class="map-settings-modal-backdrop" @onclick="OnClose"></div>
+<div class="map-settings-modal" role="dialog" aria-modal="true" aria-label="Map settings">
+    <div class="map-settings-modal-header">
+        <span class="map-settings-modal-title">Map settings</span>
+        <button class="dialog-close" @onclick="OnClose" aria-label="Close"><Icon Name="x" Size="18" /></button>
+    </div>
+    <div class="map-settings-modal-body">
+        <div class="map-settings-modal-section-label">Appearance</div>
+        <div class="map-settings-modal-row">
+            <label class="map-settings-modal-label" for="ms-bg-color">
+                Background
+                <span class="map-settings-modal-hint">Around the edge of your map, and beneath it</span>
+            </label>
+            <input id="ms-bg-color" type="color" class="map-settings-modal-color" value="@s.Background"
+                   @onchange="e => SetBackground(e.Value?.ToString())" />
+        </div>
+        <div class="swatch-row" role="group" aria-label="Background presets">
+            @foreach (var preset in Presets)
+            {
+                var active = string.Equals(preset.Hex, s.Background, StringComparison.OrdinalIgnoreCase);
+                <button class="swatch @(active ? "is-active" : "")" style="background:@preset.Hex" title="@preset.Name"
+                        aria-label="@preset.Name" aria-pressed="@active" @onclick="() => SetBackground(preset.Hex)"></button>
+            }
+        </div>
+        <div class="map-settings-modal-row">
+            <label class="map-settings-modal-label" for="ms-grid-toggle">
+                Grid lines
+                <span class="map-settings-modal-hint">A drawing guide. Also shown in exports, so turn it off for a clean image</span>
+            </label>
+            <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" id="ms-grid-toggle" checked="@s.ShowGrid"
+                       @onchange='e => Ctx.Execute(e.Value is true ? "Show grid" : "Hide grid", Ctx.Document.Replace(Ctx.Settings with { ShowGrid = e.Value is true }))' />
+            </div>
+        </div>
+
+        <div class="map-settings-modal-section-label">Dimensions</div>
+        <div class="map-settings-modal-specs">
+            <div class="map-settings-modal-spec-item">
+                <span class="map-settings-modal-spec-label">Width</span>
+                <span class="map-settings-modal-spec-value">@MapScale.FormatDistance(s.Width)</span>
+            </div>
+            <div class="map-settings-modal-spec-item">
+                <span class="map-settings-modal-spec-label">Height</span>
+                <span class="map-settings-modal-spec-value">@MapScale.FormatDistance(s.Height)</span>
+            </div>
+            <div class="map-settings-modal-spec-item">
+                <span class="map-settings-modal-spec-label">Base</span>
+                <span class="map-settings-modal-spec-value">@(s.BaseIsLand ? "Land" : "Water")</span>
+            </div>
+        </div>
+        <div class="map-settings-modal-resize-note">
+            Resizing changes the canvas, not your content: it grows or shrinks from the bottom-right corner.
+            Sizes are in meters, from @MapScale.FormatDistance(MapScale.MinMapSizeMeters) to @MapScale.FormatDistance(MapScale.MaxMapSizeMeters) per side.
+        </div>
+        <div class="map-settings-modal-resize-inputs">
+            <div class="map-settings-modal-resize-field">
+                <label class="map-settings-modal-label" for="ms-width">Width (m)</label>
+                <input id="ms-width" class="form-control form-control-sm map-settings-modal-number" type="number"
+                       min="@((int)MapScale.MinMapSizeMeters)" max="@((int)MapScale.MaxMapSizeMeters)" step="100" @bind="_width" />
+            </div>
+            <div class="map-settings-modal-resize-field">
+                <label class="map-settings-modal-label" for="ms-height">Height (m)</label>
+                <input id="ms-height" class="form-control form-control-sm map-settings-modal-number" type="number"
+                       min="@((int)MapScale.MinMapSizeMeters)" max="@((int)MapScale.MaxMapSizeMeters)" step="100" @bind="_height" />
+            </div>
+            <button class="btn btn-primary btn-sm map-settings-modal-apply-btn" @onclick="Resize"
+                    disabled="@(_width == (int)s.Width && _height == (int)s.Height)">Resize</button>
+        </div>
+        @if (_problem is not null)
+        {
+            <div class="small text-warning">@_problem</div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public EditorContext Ctx { get; set; } = null!;
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private int _width;
+    private int _height;
+    private string? _problem;
+
+    public static readonly IReadOnlyList<(string Hex, string Name)> Presets = new List<(string, string)>
+    {
+        ("#b8d4e8", "Shallows"),
+        ("#7fa7c4", "Open sea"),
+        ("#3d5a6c", "Deep ocean"),
+        ("#e9dcc0", "Parchment"),
+        ("#a9c49a", "Meadow"),
+        ("#2b2f3a", "Night")
+    };
+
+    protected override void OnInitialized()
+    {
+        _width = (int)Ctx.Settings.Width;
+        _height = (int)Ctx.Settings.Height;
+    }
+
+    private void SetBackground(string? hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex) || hex.Length != 7 || hex[0] != '#') return;
+        if (string.Equals(hex, Ctx.Settings.Background, StringComparison.OrdinalIgnoreCase)) return;
+        Ctx.Execute("Change background", Ctx.Document.Replace(Ctx.Settings with { Background = hex.ToLowerInvariant() }));
+    }
+
+    private void Resize()
+    {
+        _problem = null;
+        var w = MapScale.ClampMapSize(_width);
+        var h = MapScale.ClampMapSize(_height);
+        if (w != _width || h != _height)
+        {
+            _width = (int)w;
+            _height = (int)h;
+            _problem = $"Sizes go from {MapScale.FormatDistance(MapScale.MinMapSizeMeters)} to {MapScale.FormatDistance(MapScale.MaxMapSizeMeters)}; adjusted.";
+        }
+        if (w == Ctx.Settings.Width && h == Ctx.Settings.Height) return;
+        var outside = CountOutside(w, h);
+        if (outside > 0)
+        {
+            _problem = $"{outside:#,0} item{(outside == 1 ? "" : "s")} would fall off the map at that size. Move or delete {(outside == 1 ? "it" : "them")} first.";
+            return;
+        }
+        Ctx.Execute("Resize map", Ctx.Document.Replace(Ctx.Settings with { Width = w, Height = h }));
+    }
+
+    // Things the server would refuse at the new size (it allows a margin of 10% around the map).
+    private int CountOutside(float w, float h)
+    {
+        var margin = MathF.Max(w, h) * 0.1f + 10f;
+        bool Out(float x, float y) => x < -margin || y < -margin || x > w + margin || y > h + margin;
+        var doc = Ctx.Document;
+        var count = doc.Objects.Values.Count(o => Out(o.X, o.Y))
+            + doc.Characters.Values.Count(c => Out(c.X, c.Y))
+            + doc.Titles.Values.Count(t => Out(t.X, t.Y));
+        foreach (var source in doc.ElevationSources.Values)
+        {
+            var region = InkAndRealm.Shared.Elevation.RegionSource.FromEntity(source);
+            if (region is not null && region.Points.Any(p => Out(p.X, p.Y))) count += 1;
+        }
+        return count;
+    }
+}

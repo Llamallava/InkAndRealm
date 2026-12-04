@@ -61,11 +61,39 @@ const probe = () => {
     wrapped.__wrapped = true;
     holder[name] = wrapped;
   };
+  // Old editor (route old): one big drawMap per frame; the first with a full map ends the load.
   let demo;
   Object.defineProperty(window, "inkAndRealmDemo", {
     configurable: true,
     get: () => demo,
     set: (value) => { demo = value; wrap(demo, "drawMap"); },
+  });
+  // New editor (route new): drawMap composites cached tiles; the load ends when every visible tile
+  // is drawn (whenSettled). Tile work happens in workers and is reported from editor.stats().
+  let editor;
+  Object.defineProperty(window, "inkAndRealmEditor", {
+    configurable: true,
+    get: () => editor,
+    set: (value) => {
+      editor = value;
+      if (!editor || editor.__benched) return;
+      editor.__benched = true;
+      const renderer = editor.renderer;
+      const draw = renderer.drawMap;
+      renderer.drawMap = function (...a) {
+        const start = performance.now();
+        const result = draw.apply(this, a);
+        stats.draws.push(performance.now() - start);
+        return result;
+      };
+      const load = editor.load;
+      editor.load = function (bytes) {
+        stats.payloadBytes = bytes?.length ?? 0;
+        const result = load.call(this, bytes);
+        this.whenSettled(600_000).then(() => { stats.firstBigDraw = performance.now(); });
+        return result;
+      };
+    },
   });
   new PerformanceObserver((list) => {
     for (const entry of list.getEntries()) stats.longTasks.push({ start: entry.startTime, duration: entry.duration });
@@ -86,14 +114,28 @@ const percentile = (values, p) => {
 };
 const round = (v) => Math.round(v * 10) / 10;
 
+const tileStats = (page) => page.evaluate(() => {
+  const e = window.inkAndRealmEditor;
+  if (!e) return null;
+  const s = e.stats();
+  return { tiles: s.ground.delivered + s.objects.delivered, tileMs: s.ground.renderMs + s.objects.renderMs, tileMax: Math.max(s.ground.maxMs, s.objects.maxMs) };
+});
+
 async function measure(page, label, action) {
   await page.evaluate(() => {
     const s = window.__bench;
     s.frames.length = 0; s.draws.length = 0; s.longTasks.length = 0; s.recording = true; s.t0 = performance.now();
+    const e = window.inkAndRealmEditor;
+    if (e) { e.renderer.ground.stats.maxMs = 0; e.renderer.objects.stats.maxMs = 0; }
   });
+  const tilesBefore = await tileStats(page);
   const started = Date.now();
   await action();
-  // Let queued work drain so a lagging renderer is charged for it.
+  // Let queued work drain so a lagging renderer is charged for it (new editor: until every
+  // visible tile is current).
+  const settleStart = Date.now();
+  await page.evaluate(() => window.inkAndRealmEditor?.whenSettled(600_000));
+  const settleMs = Date.now() - settleStart;
   await page.evaluate(() => new Promise((resolve) => {
     let quiet = 0;
     const check = () => {
@@ -109,6 +151,10 @@ async function measure(page, label, action) {
     return { frames: s.frames.slice(), draws: s.draws.slice(), longTasks: s.longTasks.filter((l) => l.start >= s.t0) };
   });
   const frameTotal = s.frames.reduce((a, b) => a + b, 0);
+  const tilesAfter = await tileStats(page);
+  const tiles = tilesBefore && tilesAfter
+    ? { tiles: tilesAfter.tiles - tilesBefore.tiles, tileMsAvg: round((tilesAfter.tileMs - tilesBefore.tileMs) / Math.max(1, tilesAfter.tiles - tilesBefore.tiles)), tileMax: round(tilesAfter.tileMax), settleMs }
+    : {};
   return {
     scenario: label,
     wallMs: wall,
@@ -121,6 +167,7 @@ async function measure(page, label, action) {
     draws: s.draws.length,
     drawP50: round(percentile(s.draws, 0.5)),
     drawMax: round(Math.max(0, ...s.draws)),
+    ...tiles,
   };
 }
 
@@ -181,21 +228,23 @@ for (const id of mapIds) {
     for (let i = 0; i < 12; i++) { await page.mouse.wheel({ deltaY: -120 }); await new Promise((r) => setTimeout(r, 30)); }
   }));
   scenarios.push(await measure(page, "pan (zoomed in)", () => drag(page, cx - 200, cy, 400, 150, 3000)));
-  if (route === "old") {
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("b");
-    scenarios.push(await measure(page, "brush hover", () => hover(page, cx, cy, 2000)));
-  }
+  // The scatter brush ("b") in both editors: the old one redrew the whole map per pointer move.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("b");
+  await new Promise((r) => setTimeout(r, 300));
+  scenarios.push(await measure(page, "brush hover", () => hover(page, cx, cy, 2000)));
   results.push({ ...row, scenarios });
   console.log(JSON.stringify({ ...row, scenarios }, null, 1));
   await page.close();
 }
 
 await browser.close();
-console.log("\n| Map | Load ms (cold) | Load ms (warm) | Payload KB | Scenario | FPS | p50 ms | p95 ms | max ms | long tasks | longest ms | draws | draw p50 ms | draw max ms | wall ms |");
-console.log("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+const tileColumns = route !== "old";
+console.log(`\n| Map | Load ms (cold) | Load ms (warm) | Payload KB | Scenario | FPS | p50 ms | p95 ms | max ms | long tasks | longest ms | draws | draw p50 ms | draw max ms | wall ms |${tileColumns ? " tiles | tile avg ms | tile max ms | settle ms |" : ""}`);
+console.log(`|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|${tileColumns ? "---|---|---|---|" : ""}`);
 for (const r of results) {
   for (const s of r.scenarios) {
-    console.log(`| ${r.map} | ${r.loadMs} | ${r.warmMs} | ${r.payloadKB} | ${s.scenario} | ${s.fps} | ${s.frameP50} | ${s.frameP95} | ${s.frameMax} | ${s.longTasks} | ${s.longestTask} | ${s.draws} | ${s.drawP50} | ${s.drawMax} | ${s.wallMs} |`);
+    const extra = tileColumns ? ` ${s.tiles ?? ""} | ${s.tileMsAvg ?? ""} | ${s.tileMax ?? ""} | ${s.settleMs ?? ""} |` : "";
+    console.log(`| ${r.map} | ${r.loadMs} | ${r.warmMs} | ${r.payloadKB} | ${s.scenario} | ${s.fps} | ${s.frameP50} | ${s.frameP95} | ${s.frameMax} | ${s.longTasks} | ${s.longestTask} | ${s.draws} | ${s.drawP50} | ${s.drawMax} | ${s.wallMs} |${extra}`);
   }
 }

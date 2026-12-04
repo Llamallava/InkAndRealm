@@ -1,0 +1,437 @@
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<div class="relationship-tree-overlay">
+    <div class="relationship-tree-card" role="dialog" aria-modal="true" aria-label="Character tree">
+        <div class="relationship-tree-header">
+            <div>
+                <div class="tree-title">Character tree</div>
+                <span class="tree-subtitle">Drag to rearrange · drag the background to pan · scroll to zoom · click someone to open their story</span>
+            </div>
+            <div class="relationship-tree-header-actions">
+                @if (_confirmArrange)
+                {
+                    <span class="small text-muted me-1">Re-arrange everyone automatically?</span>
+                    <button class="btn btn-warning btn-sm" @onclick="Arrange">Re-arrange</button>
+                    <button class="btn btn-outline-secondary btn-sm me-2" @onclick="() => _confirmArrange = false">Cancel</button>
+                }
+                else if (!Ctx.ReadOnly && _nodes.Count > 1)
+                {
+                    <button class="btn btn-outline-secondary btn-sm me-2" @onclick="() => _confirmArrange = true">
+                        <Icon Name="refresh" Size="15" /> Auto-arrange
+                    </button>
+                }
+                <button class="dialog-close" @onclick="OnClose" aria-label="Close"><Icon Name="x" Size="18" /></button>
+            </div>
+        </div>
+        <div class="relationship-tree-body">
+            @if (_nodes.Count == 0)
+            {
+                <div class="empty-state empty-state--compact" style="margin:1.5rem">
+                    <Icon Name="users" Size="48" Stroke="1.2" Class="empty-state-art" />
+                    <h2 class="empty-state-title">No characters yet</h2>
+                    <p class="empty-state-text">Choose a character in the library and place it with the Place tool. Everyone appears here with whoever they're connected to.</p>
+                </div>
+            }
+            else
+            {
+                <div class="relationship-tree-canvas-shell @(_panning ? "relationship-tree-canvas-shell-panning" : "")" @ref="_shell"
+                     @onmousedown="BeginPan" @onmousedown:preventDefault="true"
+                     @onmousemove="MouseMove" @onmouseup="MouseUp" @onmouseleave="MouseUp"
+                     @onwheel="Wheel" @onwheel:preventDefault="true" @onwheel:stopPropagation="true">
+                    <svg class="relationship-tree-canvas" width="100%" height="100%">
+                        <defs>
+                            <marker id="relationship-tree-arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                <path d="M 0 0 L 10 5 L 0 10 z" class="relationship-tree-arrowhead" />
+                            </marker>
+                        </defs>
+                        <g transform="translate(@F(_panX) @F(_panY)) scale(@F(_zoom))">
+                            @foreach (var edge in _edges)
+                            {
+                                if (!_byId.TryGetValue(edge.A, out var a) || !_byId.TryGetValue(edge.B, out var b)) continue;
+                                var (x1, y1, x2, y2) = Trim(a, b);
+                                <line x1="@F(x1)" y1="@F(y1)" x2="@F(x2)" y2="@F(y2)" class="relationship-tree-edge"
+                                      marker-start="@(edge.BToA.Count > 0 ? "url(#relationship-tree-arrowhead)" : null)"
+                                      marker-end="@(edge.AToB.Count > 0 ? "url(#relationship-tree-arrowhead)" : null)">
+                                    <title>@Tooltip(edge)</title>
+                                </line>
+                                @if (edge.AToB.Count > 0)
+                                {
+                                    var (lx, ly) = LabelAt(a, b, -12f);
+                                    <foreignObject x="@F(lx - 100f)" y="@F(ly - 11f)" width="200" height="22">
+                                        <div xmlns="http://www.w3.org/1999/xhtml" class="relationship-tree-edge-label">@string.Join(", ", edge.AToB.Select(r => r.Type))</div>
+                                    </foreignObject>
+                                }
+                                @if (edge.BToA.Count > 0)
+                                {
+                                    var (lx, ly) = LabelAt(b, a, 12f);
+                                    <foreignObject x="@F(lx - 100f)" y="@F(ly - 11f)" width="200" height="22">
+                                        <div xmlns="http://www.w3.org/1999/xhtml" class="relationship-tree-edge-label">@string.Join(", ", edge.BToA.Select(r => r.Type))</div>
+                                    </foreignObject>
+                                }
+                            }
+                            @foreach (var node in _nodes)
+                            {
+                                var radius = node.IsCharacter ? 18f : 13f;
+                                <g class="relationship-tree-node @(node.IsCharacter ? "relationship-tree-node-character" : "relationship-tree-node-feature")"
+                                   @onmousedown="e => BeginDrag(node, e)" @onmousedown:stopPropagation="true">
+                                    <circle cx="@F(node.X)" cy="@F(node.Y)" r="@F(radius)"><title>@node.Label</title></circle>
+                                    <text x="@F(node.X)" y="@F(node.Y)" class="relationship-tree-node-initial" font-size="@F(radius * 0.95f)">@Initial(node.Label)</text>
+                                    <foreignObject x="@F(node.X - 65f)" y="@F(node.Y + radius + 4f)" width="130" height="28">
+                                        <div xmlns="http://www.w3.org/1999/xhtml" class="relationship-tree-node-label">@node.Label</div>
+                                    </foreignObject>
+                                </g>
+                            }
+                        </g>
+                    </svg>
+                    <div class="tree-legend float-surface">
+                        <span class="tree-legend-item"><span class="tree-legend-dot"></span> Character</span>
+                        <span class="tree-legend-item"><span class="tree-legend-dot tree-legend-dot--feature"></span> Place or feature</span>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public EditorContext Ctx { get; set; } = null!;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<Guid> OnOpen { get; set; }
+
+    private sealed class Node
+    {
+        public Guid Id;
+        public string Label = string.Empty;
+        public bool IsCharacter;
+        public float X, Y;
+        public bool Stored;
+    }
+
+    private sealed class Edge
+    {
+        public Guid A, B;
+        public List<Relationship> AToB = new();
+        public List<Relationship> BToA = new();
+    }
+
+    private readonly List<Node> _nodes = new();
+    private readonly Dictionary<Guid, Node> _byId = new();
+    private readonly List<Edge> _edges = new();
+    private ElementReference _shell;
+    private IJSObjectReference? _module;
+    private (double Left, double Top, double Width, double Height) _rect;
+    private float _panX, _panY, _zoom = 1f;
+    private bool _panning;
+    private bool _confirmArrange;
+    private bool _fitted;
+    private Node? _dragging;
+    private bool _moved;
+    private double _lastX, _lastY;
+    private long _builtVersion = -1;
+
+    private static string F(float v) => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+    private static string Initial(string label) => string.IsNullOrWhiteSpace(label) ? "?" : label.Trim()[0].ToString().ToUpperInvariant();
+
+    protected override void OnParametersSet()
+    {
+        // Rebuild when the map changed (not while a node is being dragged).
+        if (_dragging is null && _builtVersion != Ctx.Document.Version) Build();
+    }
+
+    private string Label(IMapEntity? entity) => entity switch
+    {
+        Character c => string.IsNullOrWhiteSpace(c.Name) ? $"Unnamed {(Ctx.Assets.GetStyleDisplayName(Placement.CharacterType, c.Style) ?? "character").ToLowerInvariant()}" : c.Name,
+        Title t => t.Name,
+        PlacedObject o => Ctx.Document.TitlesTargeting(o.Id).Select(id => Ctx.Document.Get<Title>(id)?.Name).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n))
+                          ?? Ctx.Assets.GetStyleDisplayName(o.AssetType, o.Style) ?? o.Style,
+        _ => "?"
+    };
+
+    private void Build()
+    {
+        _builtVersion = Ctx.Document.Version;
+        var doc = Ctx.Document;
+        var previous = _nodes.ToDictionary(n => n.Id);
+        _nodes.Clear();
+        _byId.Clear();
+        _edges.Clear();
+
+        void Add(Guid id, bool isCharacter)
+        {
+            if (_byId.ContainsKey(id)) return;
+            var stored = doc.TreeNodeFor(id);
+            var node = new Node { Id = id, IsCharacter = isCharacter, Label = Label(doc.Get(id)) };
+            if (stored is not null) { node.X = stored.X; node.Y = stored.Y; node.Stored = true; }
+            else if (previous.TryGetValue(id, out var old)) { node.X = old.X; node.Y = old.Y; }
+            else node.X = float.NaN;
+            _nodes.Add(node);
+            _byId[id] = node;
+        }
+
+        foreach (var c in doc.Characters.Values.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)) Add(c.Id, true);
+        var edges = new Dictionary<(Guid, Guid), Edge>();
+        foreach (var r in doc.Relationships.Values)
+        {
+            if (!doc.Contains(r.SourceId) || !doc.Contains(r.TargetId)) continue;
+            Add(r.SourceId, doc.Get(r.SourceId) is Character);
+            Add(r.TargetId, doc.Get(r.TargetId) is Character);
+            var forward = r.SourceId.CompareTo(r.TargetId) < 0;
+            var key = forward ? (r.SourceId, r.TargetId) : (r.TargetId, r.SourceId);
+            if (!edges.TryGetValue(key, out var edge))
+            {
+                edge = new Edge { A = key.Item1, B = key.Item2 };
+                edges[key] = edge;
+            }
+            (forward ? edge.AToB : edge.BToA).Add(r);
+        }
+        _edges.AddRange(edges.Values);
+
+        // Unplaced nodes go on a ring around what is placed.
+        var unplaced = _nodes.Where(n => float.IsNaN(n.X)).ToList();
+        if (unplaced.Count > 0)
+        {
+            var placed = _nodes.Where(n => !float.IsNaN(n.X)).ToList();
+            var cx = placed.Count > 0 ? placed.Average(n => n.X) : 0f;
+            var cy = placed.Count > 0 ? placed.Average(n => n.Y) : 0f;
+            var radius = MathF.Max(160f, (placed.Count + unplaced.Count) * 48f / MathF.Tau);
+            if (placed.Count > 0) radius = MathF.Max(radius, placed.Max(n => MathF.Sqrt((n.X - cx) * (n.X - cx) + (n.Y - cy) * (n.Y - cy))) + 120f);
+            for (var i = 0; i < unplaced.Count; i += 1)
+            {
+                var angle = i * MathF.Tau / unplaced.Count;
+                unplaced[i].X = cx + MathF.Cos(angle) * radius;
+                unplaced[i].Y = cy + MathF.Sin(angle) * radius;
+            }
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_fitted || _nodes.Count == 0) return;
+        _fitted = true;
+        await MeasureAsync();
+        Fit();
+        StateHasChanged();
+    }
+
+    private async Task MeasureAsync()
+    {
+        try
+        {
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/dist/editor.js");
+            var r = await _module.InvokeAsync<Rect>("elementRect", _shell);
+            _rect = (r.Left, r.Top, r.Width, r.Height);
+        }
+        catch (JSException)
+        {
+            _rect = (0, 0, 900, 560);
+        }
+    }
+
+    private sealed record Rect(double Left, double Top, double Width, double Height);
+
+    private void Fit()
+    {
+        if (_nodes.Count == 0 || _rect.Width <= 0) return;
+        var minX = _nodes.Min(n => n.X) - 80f;
+        var maxX = _nodes.Max(n => n.X) + 80f;
+        var minY = _nodes.Min(n => n.Y) - 60f;
+        var maxY = _nodes.Max(n => n.Y) + 80f;
+        _zoom = (float)Math.Clamp(Math.Min(_rect.Width / (maxX - minX), _rect.Height / (maxY - minY)), 0.15, 2.0);
+        _panX = (float)(_rect.Width / 2 - (minX + maxX) / 2 * _zoom);
+        _panY = (float)(_rect.Height / 2 - (minY + maxY) / 2 * _zoom);
+    }
+
+    // The line between two nodes, stopping at their circles.
+    private static (float, float, float, float) Trim(Node a, Node b)
+    {
+        var dx = b.X - a.X;
+        var dy = b.Y - a.Y;
+        var d = MathF.Max(1e-3f, MathF.Sqrt(dx * dx + dy * dy));
+        var ra = (a.IsCharacter ? 18f : 13f) + 3f;
+        var rb = (b.IsCharacter ? 18f : 13f) + 5f;
+        return (a.X + dx / d * ra, a.Y + dy / d * ra, b.X - dx / d * rb, b.Y - dy / d * rb);
+    }
+
+    private static (float, float) LabelAt(Node from, Node to, float offset)
+    {
+        var dx = to.X - from.X;
+        var dy = to.Y - from.Y;
+        var d = MathF.Max(1e-3f, MathF.Sqrt(dx * dx + dy * dy));
+        return (from.X + dx * 0.36f - dy / d * offset, from.Y + dy * 0.36f + dx / d * offset);
+    }
+
+    private string Tooltip(Edge edge)
+    {
+        var a = _byId[edge.A].Label;
+        var b = _byId[edge.B].Label;
+        var lines = edge.AToB.Select(r => $"{a} → {b}: {r.Type}{(string.IsNullOrWhiteSpace(r.Description) ? "" : $" ({r.Description})")}")
+            .Concat(edge.BToA.Select(r => $"{b} → {a}: {r.Type}{(string.IsNullOrWhiteSpace(r.Description) ? "" : $" ({r.Description})")}"));
+        return string.Join("\n", lines);
+    }
+
+    // ---- Interaction ----
+
+    private async Task BeginPan(MouseEventArgs e)
+    {
+        if (e.Button != 0) return;
+        await MeasureAsync();
+        _panning = true;
+        _lastX = e.ClientX;
+        _lastY = e.ClientY;
+    }
+
+    private async Task BeginDrag(Node node, MouseEventArgs e)
+    {
+        if (e.Button != 0) return;
+        await MeasureAsync();
+        _dragging = node;
+        _moved = false;
+        _lastX = e.ClientX;
+        _lastY = e.ClientY;
+    }
+
+    private void MouseMove(MouseEventArgs e)
+    {
+        var dx = (float)(e.ClientX - _lastX);
+        var dy = (float)(e.ClientY - _lastY);
+        if (_dragging is { } node)
+        {
+            if (!_moved && Math.Abs(dx) + Math.Abs(dy) < 3) return;
+            _moved = true;
+            if (Ctx.ReadOnly) return;
+            node.X += dx / _zoom;
+            node.Y += dy / _zoom;
+        }
+        else if (_panning)
+        {
+            _panX += dx;
+            _panY += dy;
+        }
+        else
+        {
+            return;
+        }
+        _lastX = e.ClientX;
+        _lastY = e.ClientY;
+    }
+
+    private async Task MouseUp(MouseEventArgs e)
+    {
+        _panning = false;
+        if (_dragging is not { } node) return;
+        _dragging = null;
+        if (!_moved)
+        {
+            if (Ctx.Document.Get(node.Id) is not null) await OnOpen.InvokeAsync(node.Id);
+            return;
+        }
+        if (!Ctx.ReadOnly) Save(new[] { node });
+    }
+
+    private async Task Wheel(WheelEventArgs e)
+    {
+        if (_rect.Width <= 0) await MeasureAsync();
+        var factor = (float)Math.Exp(-e.DeltaY * 0.0015);
+        var next = Math.Clamp(_zoom * factor, 0.1f, 3f);
+        var mx = (float)(e.ClientX - _rect.Left);
+        var my = (float)(e.ClientY - _rect.Top);
+        _panX = mx - (mx - _panX) * (next / _zoom);
+        _panY = my - (my - _panY) * (next / _zoom);
+        _zoom = next;
+    }
+
+    // Tree layout is saved with the map but is not an undoable edit.
+    private void Save(IEnumerable<Node> nodes)
+    {
+        var changes = new List<EntityChange>();
+        foreach (var node in nodes)
+        {
+            if (!Ctx.Document.Contains(node.Id)) continue;
+            var existing = Ctx.Document.TreeNodeFor(node.Id);
+            var after = existing is null
+                ? new TreeNodePosition(Guid.NewGuid(), node.Id, node.X, node.Y)
+                : existing with { X = node.X, Y = node.Y };
+            changes.Add(existing is null ? EntityChange.Create(after) : EntityChange.Update(existing, after));
+            node.Stored = true;
+        }
+        if (changes.Count > 0) Ctx.ExecuteUnrecorded("Arrange character tree", changes.ToArray());
+        _builtVersion = Ctx.Document.Version;
+    }
+
+    // A few hundred steps of a spring layout: connected nodes pull together, all nodes push apart.
+    private void Arrange()
+    {
+        _confirmArrange = false;
+        var n = _nodes.Count;
+        if (n < 2) return;
+        var index = _nodes.Select((node, i) => (node.Id, i)).ToDictionary(p => p.Id, p => p.i);
+        var x = new float[n];
+        var y = new float[n];
+        for (var i = 0; i < n; i += 1)
+        {
+            var angle = i * MathF.Tau / n;
+            var r = MathF.Max(160f, n * 48f / MathF.Tau);
+            x[i] = MathF.Cos(angle) * r;
+            y[i] = MathF.Sin(angle) * r;
+        }
+        var links = _edges.Where(e => index.ContainsKey(e.A) && index.ContainsKey(e.B)).Select(e => (index[e.A], index[e.B])).ToList();
+        const float ideal = 150f;
+        var temperature = 80f;
+        var iterations = n > 200 ? 60 : 200;
+        var fx = new float[n];
+        var fy = new float[n];
+        for (var it = 0; it < iterations; it += 1)
+        {
+            Array.Clear(fx);
+            Array.Clear(fy);
+            for (var i = 0; i < n; i += 1)
+            {
+                for (var j = i + 1; j < n; j += 1)
+                {
+                    var dx = x[i] - x[j];
+                    var dy = y[i] - y[j];
+                    var d2 = MathF.Max(1f, dx * dx + dy * dy);
+                    var f = ideal * ideal / d2;
+                    fx[i] += dx * f; fy[i] += dy * f;
+                    fx[j] -= dx * f; fy[j] -= dy * f;
+                }
+            }
+            foreach (var (a, b) in links)
+            {
+                var dx = x[a] - x[b];
+                var dy = y[a] - y[b];
+                var d = MathF.Max(1f, MathF.Sqrt(dx * dx + dy * dy));
+                var f = d / ideal;
+                fx[a] -= dx * f; fy[a] -= dy * f;
+                fx[b] += dx * f; fy[b] += dy * f;
+            }
+            for (var i = 0; i < n; i += 1)
+            {
+                // A weak pull to the middle keeps unconnected people from drifting away.
+                fx[i] -= x[i] * 0.01f;
+                fy[i] -= y[i] * 0.01f;
+                var len = MathF.Max(1e-3f, MathF.Sqrt(fx[i] * fx[i] + fy[i] * fy[i]));
+                var step = MathF.Min(len, temperature);
+                x[i] += fx[i] / len * step;
+                y[i] += fy[i] / len * step;
+            }
+            temperature = MathF.Max(2f, temperature * 0.97f);
+        }
+        for (var i = 0; i < n; i += 1)
+        {
+            _nodes[i].X = MathF.Round(x[i]);
+            _nodes[i].Y = MathF.Round(y[i]);
+        }
+        if (!Ctx.ReadOnly) Save(_nodes);
+        Fit();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is not null)
+        {
+            try { await _module.DisposeAsync(); } catch (JSDisconnectedException) { }
+        }
+    }
+}

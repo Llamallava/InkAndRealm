@@ -1,0 +1,145 @@
+@inject MapsApi Api
+@inject IJSRuntime JS
+
+<div class="map-settings-modal-backdrop" @onclick="OnClose"></div>
+<div class="map-settings-modal post-settings-modal" role="dialog" aria-modal="true" aria-label="Share your realm">
+    <div class="map-settings-modal-header">
+        <span class="map-settings-modal-title">Share your realm</span>
+        <button class="dialog-close" @onclick="OnClose" aria-label="Close"><Icon Name="x" Size="18" /></button>
+    </div>
+    <div class="map-settings-modal-body">
+        @if (_status is null && _message is null)
+        {
+            <div class="post-settings-loading"><Icon Name="loader" Size="18" Class="spin" /> Loading sharing options…</div>
+        }
+        else if (_status is { } status)
+        {
+            <div class="share-section">
+                <span class="share-section-icon"><Icon Name="globe" Size="20" /></span>
+                <div class="share-section-body">
+                    <div class="share-section-title">
+                        Publish to Explore
+                        @if (status.IsPublished)
+                        {
+                            <span class="publish-active-badge">Live</span>
+                        }
+                    </div>
+                    <p class="post-section-desc">Anyone can find, view and like this map in the public gallery.</p>
+                    @if (status.IsPublished)
+                    {
+                        <button class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick='() => Run(() => Api.UnpublishAsync(MapId), "Removed from Explore.")'>Remove from Explore</button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick='() => Run(() => Api.PublishAsync(MapId), "Published to Explore.")'><Icon Name="globe" Size="15" /> Publish</button>
+                    }
+                </div>
+            </div>
+
+            <div class="share-section">
+                <span class="share-section-icon"><Icon Name="link" Size="20" /></span>
+                <div class="share-section-body">
+                    <div class="share-section-title">Private share code</div>
+                    <p class="post-section-desc">Only people with the code can view this map. Codes last 7 days.</p>
+                    @if (status.IsOpen && !string.IsNullOrWhiteSpace(status.ShareCode))
+                    {
+                        <div class="share-code-row">
+                            <code class="share-code-display">@status.ShareCode</code>
+                            <button class="btn btn-outline-primary btn-sm" title="Copy code" @onclick="() => Copy(status.ShareCode!)"><Icon Name="copy" Size="15" /> Copy</button>
+                        </div>
+                        @if (status.ExpiresUtc is { } expires)
+                        {
+                            <div class="share-expiry">Expires @expires.ToLocalTime().ToString("g")</div>
+                        }
+                        <button class="btn btn-outline-danger btn-sm" disabled="@_busy" @onclick='() => Run(() => Api.CloseShareAsync(MapId), "Sharing stopped.")'>Stop sharing</button>
+                    }
+                    else if (!string.IsNullOrWhiteSpace(status.ShareCode))
+                    {
+                        <div class="share-code-row"><code class="share-code-display share-code-closed">@status.ShareCode</code></div>
+                        <div class="share-expiry">This code is closed.</div>
+                        <button class="btn btn-outline-success btn-sm" disabled="@_busy" @onclick="() => Run(() => Api.OpenShareAsync(MapId), null)">Re-open sharing</button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-outline-success btn-sm" disabled="@_busy" @onclick="() => Run(() => Api.OpenShareAsync(MapId), null)"><Icon Name="link" Size="15" /> Generate a share code</button>
+                    }
+                </div>
+            </div>
+
+            <div class="map-settings-modal-section-label">Engagement</div>
+            <div class="post-engagement-stats">
+                <div class="post-engagement-stat">
+                    <span class="post-engagement-icon"><Icon Name="eye" Size="16" /></span>
+                    <span class="post-engagement-value">@status.ViewCount</span>
+                    <span class="post-engagement-label">Views</span>
+                </div>
+                <div class="post-engagement-stat">
+                    <span class="post-engagement-icon"><Icon Name="heart" Size="16" /></span>
+                    <span class="post-engagement-value">@status.LikeCount</span>
+                    <span class="post-engagement-label">Likes</span>
+                </div>
+            </div>
+        }
+        @if (_message is not null)
+        {
+            <div class="post-status-msg">@_message</div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public Guid MapId { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private ShareStatus? _status;
+    private string? _message;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _status = await Api.ShareStatusAsync(MapId);
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException)
+        {
+            _message = "Sharing options couldn't be loaded. Try again in a moment.";
+        }
+    }
+
+    private async Task Run(Func<Task<ShareStatus>> action, string? done)
+    {
+        _busy = true;
+        _message = null;
+        try
+        {
+            _status = await action();
+            _message = done;
+        }
+        catch (ApiException ex)
+        {
+            _message = string.IsNullOrWhiteSpace(ex.Message) ? "That didn't work. Try again." : ex.Message;
+        }
+        catch (HttpRequestException)
+        {
+            _message = "Can't reach the server. Try again in a moment.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task Copy(string code)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", code);
+            _message = "Code copied.";
+        }
+        catch (JSException)
+        {
+            _message = "Copy failed; select the code and copy it yourself.";
+        }
+    }
+}

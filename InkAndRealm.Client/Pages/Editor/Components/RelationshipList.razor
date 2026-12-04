@@ -1,0 +1,110 @@
+@using InkAndRealm.Client.Pages.Editor.State
+@using InkAndRealm.Client.Pages.Editor.Tools
+@using InkAndRealm.Shared.Document
+
+@{
+    var relationships = Ctx.Document.RelationshipsOf(EntityId)
+        .OrderBy(r => r.SourceId == EntityId ? 0 : 1)
+        .ThenBy(r => Label(r.SourceId == EntityId ? r.TargetId : r.SourceId), StringComparer.OrdinalIgnoreCase)
+        .ToList();
+}
+@if (relationships.Count == 0)
+{
+    <div class="empty-hint">
+        <Icon Name="users" Size="26" Stroke="1.4" />
+        No relationships yet. Who are they bound to: kin, rivals, a debt owed?
+    </div>
+}
+else
+{
+    <div class="relationship-list">
+        @foreach (var rel in relationships)
+        {
+            var outgoing = rel.SourceId == EntityId;
+            var other = outgoing ? rel.TargetId : rel.SourceId;
+            var editing = _editing == rel.Id;
+            <div class="relationship-item">
+                <div class="relationship-item-header">
+                    <div class="relationship-item-info">
+                        <span class="small fw-semibold">
+                            @if (!outgoing)
+                            {
+                                <span class="text-muted">From </span>
+                            }
+                            <button class="btn btn-link btn-sm p-0 align-baseline" @onclick="() => OnOpen.InvokeAsync(other)">@Label(other)</button>
+                        </span>
+                        <div class="relationship-type-tags">
+                            @foreach (var t in rel.Types)
+                            {
+                                <span class="badge bg-secondary">@t</span>
+                            }
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(rel.Description))
+                        {
+                            <div class="small text-muted relationship-item-desc">@rel.Description</div>
+                        }
+                    </div>
+                    @if (Editable)
+                    {
+                        <div class="relationship-item-actions">
+                            <button class="btn btn-link btn-sm p-0 text-secondary" type="button" title="Edit" aria-label="Edit relationship" @onclick="() => BeginEdit(rel)">
+                                <Icon Name="pencil" Size="15" />
+                            </button>
+                            <button class="btn btn-link btn-sm p-0 text-danger" type="button" title="Delete" aria-label="Delete relationship"
+                                    @onclick='() => Ctx.Execute("Delete relationship", EntityChange.Delete(rel))'>
+                                <Icon Name="trash" Size="15" />
+                            </button>
+                        </div>
+                    }
+                </div>
+                @if (editing && Editable)
+                {
+                    <div class="relationship-edit-inline">
+                        <input class="form-control form-control-sm mb-2" placeholder="Types (comma-separated)" @bind="_types" @bind:event="oninput" />
+                        <textarea class="form-control form-control-sm mb-2" rows="2" placeholder="Description (optional)" @bind="_description" @bind:event="oninput"></textarea>
+                        <div class="d-flex gap-2">
+                            <button class="btn btn-primary btn-sm" type="button" @onclick="() => ApplyEdit(rel)">Save</button>
+                            <button class="btn btn-outline-secondary btn-sm" type="button" @onclick="() => _editing = null">Cancel</button>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public EditorContext Ctx { get; set; } = null!;
+    [Parameter] public Guid EntityId { get; set; }
+    [Parameter] public bool Editable { get; set; }
+    [Parameter] public EventCallback<Guid> OnOpen { get; set; }
+
+    private Guid? _editing;
+    private string _types = string.Empty;
+    private string _description = string.Empty;
+
+    private string Label(Guid id) => Ctx.Document.Get(id) switch
+    {
+        Character c => string.IsNullOrWhiteSpace(c.Name) ? $"Unnamed {(Ctx.Assets.GetStyleDisplayName(Placement.CharacterType, c.Style) ?? "character").ToLowerInvariant()}" : c.Name,
+        Title t => t.Name,
+        PlacedObject o => Ctx.Document.TitlesTargeting(o.Id).Select(tid => Ctx.Document.Get<Title>(tid)?.Name).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n))
+                          ?? Ctx.Assets.GetStyleDisplayName(o.AssetType, o.Style) ?? o.Style,
+        null => "(deleted)",
+        _ => "Something on the map"
+    };
+
+    private void BeginEdit(Relationship rel)
+    {
+        _editing = rel.Id;
+        _types = rel.Type;
+        _description = rel.Description;
+    }
+
+    private void ApplyEdit(Relationship rel)
+    {
+        var types = Relationships.NormalizeTypes(_types);
+        if (types.Length == 0 || Ctx.Document.Get<Relationship>(rel.Id) is not { } current) return;
+        Ctx.Execute("Edit relationship", Ctx.Document.Replace(current with { Type = types, Description = Relationships.Clip(_description.Trim(), 1000) }));
+        _editing = null;
+    }
+}

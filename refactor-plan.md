@@ -498,6 +498,23 @@ Work happens on a long-lived `refactor/editor` branch, merged to `main` at the e
 
 **Exit:** bypass closed; toolchain builds with `dotnet build`; baseline numbers written into this document.
 
+**Baseline (old editor, recorded 2026-12-03).** Release server and client, headless Chrome at 1600 × 960, `tools/bench/bench.mjs --route old`, benchmark maps with 20 elevation regions. Load is from navigation to the first full draw. Frames are measured with requestAnimationFrame; `draw` is one `drawMap` call.
+
+| Map | Load cold / warm | Payload | Scenario | FPS | Frame p50 / p95 / max (ms) | Long tasks (longest ms) | drawMap p50 / max (ms) |
+|---|---|---|---|---|---|---|---|
+| 1k objects | 3.8 s / 3.4 s | 234 KB | pan (fit) | 4.4 | 240 / 280 / 680 | 191 (428) | 34 / 49 |
+| | | | hover | 50 | 20 / 20 / 20 | 0 | – |
+| | | | wheel zoom ×8 | 10.6 | 20 / 500 / 540 | 12 (545) | 279 / 325 |
+| | | | pan (zoomed in) | 2.5 | 420 / 580 / 840 | 194 (619) | 218 / 414 |
+| | | | scatter brush hover | 4.5 | 240 / 261 / 680 | 127 (420) | 32 / 65 |
+| 5k objects | 6.5 s / 6.4 s | 1,008 KB | pan (fit) | 1.2 | 860 / 2,360 / 2,540 | 200 (1,666) | 77 / 113 |
+| | | | hover | 50 | 20 / 20 / 20 | 0 | – |
+| | | | wheel zoom ×8 | 3.5 | 20 / 1,260 / 1,820 | 13 (1,832) | 339 / 365 |
+| | | | pan (zoomed in) | 0.8 | 1,140 / 2,800 / 3,340 | 204 (2,026) | 269 / 483 |
+| | | | scatter brush hover | 0.9 | 1,020 / 2,940 / 3,500 | 135 (2,425) | 73 / 140 |
+
+The 20k and 50k maps were not completed: at under 1 fps each scripted 3 s drag ran for many minutes, and the run was cut off after more than an hour on the 20k map. Already at 5k objects the old editor is far from the targets in section 6 (60 fps, no task over 50 ms), so the larger maps would only add more of the same. Every pointer move during a pan or brush hover redrew the whole map on the main thread.
+
 ### Phase 1: Schema reset, document, history, save, auth (large)
 - Sections A, B, C, D and H; the `IHeightField` interface (section L); the layer model with a minimal layer list (no bulk actions yet).
 - The new `Pages/Editor` skeleton, using a temporary thin adapter to the old `drawMap` for drawing.
@@ -517,6 +534,22 @@ Work happens on a long-lived `refactor/editor` branch, merged to `main` at the e
 - No interop on plain pointer moves.
 - Main-thread long tasks under 50 ms during a pan.
 - Memory stays flat over a 1-hour scripted session.
+
+**Results (new editor, recorded 2026-12-04).** Same setup as the baseline (Release, headless Chrome at 1600 × 960, `tools/bench/bench.mjs --route new`). Headless Chrome paces requestAnimationFrame at 50 Hz, so 50 fps is the ceiling of this measurement. Load runs from navigation (including the ~1.2 s Blazor start) until every visible tile is drawn.
+
+| Map | Load cold / warm | Payload | Pan (fit) | Wheel zoom ×8 | Pan (zoomed in) | Brush hover | Long tasks (longest ms) | Worker tile max (ms) |
+|---|---|---|---|---|---|---|---|---|
+| 1k objects | 2.0 s / 1.4 s | 278 KB | 50 fps | 50 fps | 50 fps | 50 fps | 0 | 111 |
+| 5k objects | 1.5 s / 1.5 s | 1.3 MB | 48.8 fps | 50 fps | 50 fps | 50 fps | 0 | 105 |
+| 20k objects | 2.8 s / 2.0 s | 5.0 MB | 49.1 fps | 50 fps | 50 fps | 50 fps | 1 (77, at the start of the first pan) | 112 |
+| 50k objects | 3.1 s / 3.5 s | 12.6 MB | 50 fps | 50 fps | 50 fps | 50 fps | 0 | 163 |
+
+On the main thread, a frame's map draw is at most 4.4 ms; tiles render in workers. On the 20k map, the time from the snapshot arriving to a fully drawn view is about 1.4 s (target: < 1.5 s). Three fixes got the load there; before them, the 20k map took 5.5 s and the 50k map 18 s:
+- **Object pack.** The browser parses the snapshot JSON and hands C# the placed objects as a compact binary pack (`ObjectPack`). System.Text.Json in the WebAssembly interpreter needed 3.8 s for 20k objects; a source-generated context did not help.
+- **Buffered snapshot reads.** Snapshot responses are read buffered, not streamed: streaming took 7 s for 12 MB.
+- **Lazy position index.** The C# position index builds on first use.
+
+Not yet measured: memory over a 1-hour session.
 
 ### Phase 3: Component breakup, layer panel, viewer and export (medium)
 - Sections I, J and K: full layer panel with bulk actions; viewer, thumbnails and export on the new renderer; New Map dialog with Land/Water base; feature parity (characters, relationship tree, titles, sharing, publishing).

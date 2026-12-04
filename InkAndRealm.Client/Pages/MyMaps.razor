@@ -1,14 +1,15 @@
 @page "/my-maps"
 @using System
 @using System.Net
-@using System.Net.Http.Json
 @using InkAndRealm.Shared
+@using InkAndRealm.Shared.Api
+@using InkAndRealm.Client.Services
 @using InkAndRealm.Client.State
-@inject HttpClient Http
+@inject MapsApi Api
 @inject NavigationManager Navigation
 @inject UserState UserState
 @inject IJSRuntime JS
-@implements IDisposable
+@implements IAsyncDisposable
 
 <PageTitle>My Maps · Ink & Realm</PageTitle>
 
@@ -140,8 +141,8 @@
                                 }
                                 @if (stats is not null)
                                 {
-                                    <span class="meta-item" title="Characters"><Icon Name="users" Size="14" /> @stats.Characters</span>
-                                    <span class="meta-item" title="Trees and buildings"><Icon Name="pin" Size="14" /> @stats.Features</span>
+                                    <span class="meta-item" title="Characters"><Icon Name="users" Size="14" /> @stats.Characters.ToString("#,0")</span>
+                                    <span class="meta-item" title="Trees, buildings and other objects"><Icon Name="pin" Size="14" /> @stats.Features.ToString("#,0")</span>
                                 }
                                 else if (!map.IsPublished)
                                 {
@@ -221,17 +222,35 @@
     <div class="modal-backdrop-custom" @onclick="CloseModals"></div>
     <div class="modal-custom" role="dialog" aria-modal="true" aria-label="New map">
         <div class="modal-custom-header">
-            <span>Name your realm</span>
+            <span>A new realm</span>
             <button class="modal-close-btn" @onclick="CloseModals" aria-label="Close"><Icon Name="x" Size="18" /></button>
         </div>
         <div class="modal-custom-body">
-            <p class="dialog-lede">You can always rename it later.</p>
-            <input class="form-control"
+            <label class="form-label" for="new-map-name">Name</label>
+            <input id="new-map-name"
+                   class="form-control"
                    placeholder="e.g. The Shattered Isles"
+                   maxlength="128"
                    autofocus
                    @bind="_newMapName"
                    @bind:event="oninput"
                    @onkeydown="OnNewMapKeyDown" />
+            <span class="map-settings-modal-hint mt-1">You can always rename it later.</span>
+            <div class="form-label mt-3">Start with</div>
+            <div class="style-settings-radio-group new-map-base" role="radiogroup" aria-label="What the map starts as">
+                <label class="style-settings-radio-option @(_newMapLand ? "style-settings-radio-option--active" : "")">
+                    <input type="radio" name="newMapBase" checked="@_newMapLand" @onchange="() => _newMapLand = true" />
+                    <span class="style-preview new-map-base-preview new-map-base-preview--land"></span>
+                    <span class="style-settings-radio-label">Land</span>
+                    <span class="style-settings-radio-desc">Paint lakes and seas into it</span>
+                </label>
+                <label class="style-settings-radio-option @(!_newMapLand ? "style-settings-radio-option--active" : "")">
+                    <input type="radio" name="newMapBase" checked="@(!_newMapLand)" @onchange="() => _newMapLand = false" />
+                    <span class="style-preview new-map-base-preview new-map-base-preview--water"></span>
+                    <span class="style-settings-radio-label">Water</span>
+                    <span class="style-settings-radio-desc">Raise islands and continents from it</span>
+                </label>
+            </div>
         </div>
         <div class="modal-custom-footer">
             <button class="btn btn-secondary" @onclick="CreateMapAsync">Skip for now</button>
@@ -275,46 +294,46 @@
 }
 
 @code {
-    private const float ThumbnailWidth = 500f;
-    private const float ThumbnailHeight = 300f;
-    private const float MapWidth = MapScale.DefaultMapWidthMeters;
-    private const float MapHeight = MapScale.DefaultMapHeightMeters;
-    // Thumbnails need the full map; fetch a few at a time instead of all at once so
-    // large atlases don't flood the server and cards appear progressively.
-    private const int ThumbnailConcurrency = 6;
+    // Thumbnails need the whole map; fetch a few at a time so a large atlas doesn't flood the server
+    // and cards appear progressively.
+    private const int ThumbnailConcurrency = 4;
 
     private bool _isCreating;
     private bool _isLoading;
     private bool _thumbnailsRendered;
     private bool _isRenderingThumbnails;
     private bool _showNewMapModal;
+    private bool _newMapLand = true;
     private string _statusMessage = string.Empty;
     private string _newMapName = string.Empty;
-    private List<MapSummaryDto> _maps = new();
-    private int? _openMenuMapId;
-    private MapSummaryDto? _renameMap;
+    private List<MapSummary> _maps = new();
+    private Guid? _openMenuMapId;
+    private MapSummary? _renameMap;
     private string _renameValue = string.Empty;
-    private MapSummaryDto? _deleteMap;
+    private MapSummary? _deleteMap;
     private string _deleteConfirmValue = string.Empty;
 
     private string _search = string.Empty;
     private string _sort = "newest";
     private int? _loadedForUserId;
-    private readonly HashSet<int> _thumbReady = new();
-    private readonly Dictionary<int, MapStats> _mapStats = new();
+    private readonly HashSet<Guid> _thumbReady = new();
+    private readonly Dictionary<Guid, MapStats> _mapStats = new();
+    private IJSObjectReference? _module;
+    private readonly CancellationTokenSource _cancel = new();
 
     private sealed record MapStats(int Characters, int Features);
+    private sealed record ThumbnailResult(int Characters, int Objects);
 
     // Filtering hides cards (rather than removing them) so their drawn canvases survive.
-    private bool IsVisible(MapSummaryDto map) =>
+    private bool IsVisible(MapSummary map) =>
         string.IsNullOrWhiteSpace(_search)
         || map.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase);
 
-    private IEnumerable<MapSummaryDto> SortedMaps => _sort switch
+    private IEnumerable<MapSummary> SortedMaps => _sort switch
     {
-        "oldest" => _maps.OrderBy(m => m.Id),
+        "oldest" => _maps.OrderBy(m => m.UpdatedUtc),
         "name" => _maps.OrderBy(m => m.Name, StringComparer.CurrentCultureIgnoreCase),
-        _ => _maps.OrderByDescending(m => m.Id)
+        _ => _maps.OrderByDescending(m => m.UpdatedUtc)
     };
 
     protected override async Task OnInitializedAsync()
@@ -327,7 +346,7 @@
 
         if (UserState.CurrentUser is null)
         {
-            Navigation.NavigateTo("/");
+            Navigation.NavigateTo("");
             return;
         }
 
@@ -347,23 +366,35 @@
 
     private async Task RenderThumbnailsAsync()
     {
+        try
+        {
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/dist/editor.js");
+        }
+        catch (JSException)
+        {
+            return;
+        }
+
         using var gate = new SemaphoreSlim(ThumbnailConcurrency);
         var tasks = _maps.Select(async map =>
         {
             await gate.WaitAsync();
             try
             {
-                var dto = await Http.GetFromJsonAsync<MapDto>(GetMapUrl(map.Id));
-                if (dto is not null)
+                if (_cancel.IsCancellationRequested) return;
+                var bytes = await Api.GetSnapshotBytesAsync(map.Id, _cancel.Token);
+                var result = await _module.InvokeAsync<ThumbnailResult?>("renderThumbnail", _cancel.Token, $"thumb-{map.Id}", bytes);
+                if (result is not null)
                 {
-                    _mapStats[map.Id] = new MapStats(dto.Characters.Count, dto.Trees.Count + dto.Houses.Count + dto.Assets.Count);
-                    var renderState = BuildThumbnailRenderState(dto);
-                    await JS.InvokeVoidAsync("inkAndRealmDemo.drawMap", $"thumb-{map.Id}", renderState);
+                    _mapStats[map.Id] = new MapStats(result.Characters, result.Objects);
                     _thumbReady.Add(map.Id);
                     StateHasChanged();
                 }
             }
-            catch { /* thumbnail failure is non-critical */ }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // A missing thumbnail is not worth an error message.
+            }
             finally
             {
                 gate.Release();
@@ -373,51 +404,10 @@
         await Task.WhenAll(tasks);
     }
 
-    private static MapRenderStateDto BuildThumbnailRenderState(MapDto map)
-    {
-        // Fit the whole map into the thumbnail (maps can be resized) and centre it.
-        var mapWidth = map.Width > 0 ? map.Width : MapWidth;
-        var mapHeight = map.Height > 0 ? map.Height : MapHeight;
-        var zoom = Math.Min(ThumbnailWidth / mapWidth, ThumbnailHeight / mapHeight);
-        var viewX = -((ThumbnailWidth / zoom) - mapWidth) / 2f;
-        var viewY = -((ThumbnailHeight / zoom) - mapHeight) / 2f;
-
-        var pointFeatures = MapRenderFeatures.FromMap(map);
-
-        var titleFeatures = map.Titles.Select(t => new MapTitleFeatureDto
-        {
-            Id = t.Id,
-            Name = t.Name,
-            X = t.X,
-            Y = t.Y,
-            Size = t.Size,
-            Points = t.Points
-        }).ToList();
-
-        return new MapRenderStateDto
-        {
-            PointFeatures = pointFeatures,
-            TitleFeatures = titleFeatures,
-            AreaLayers = map.AreaLayers,
-            AreaPolygons = map.AreaPolygons,
-            BackgroundColor = map.BackgroundColor,
-            ShowGrid = false,
-            MapStyle = map.MapStyle,
-            ElevationDisplay = map.ElevationDisplay ?? new ElevationDisplayDto(),
-            ViewState = new MapViewStateDto
-            {
-                ViewX = viewX,
-                ViewY = viewY,
-                Zoom = zoom,
-                MapWidth = mapWidth,
-                MapHeight = mapHeight
-            }
-        };
-    }
-
     private void OpenNewMapModal()
     {
         _newMapName = string.Empty;
+        _newMapLand = true;
         _showNewMapModal = true;
     }
 
@@ -434,38 +424,26 @@
         _showNewMapModal = false;
         _isCreating = true;
         _statusMessage = "Creating a new map…";
-
-        var response = await Http.PostAsJsonAsync("api/map/new", new CreateMapRequest
+        try
         {
-            UserId = UserState.CurrentUser?.UserId,
-            SessionToken = UserState.CurrentUser?.SessionToken,
-            Name = string.IsNullOrWhiteSpace(_newMapName) ? null : _newMapName.Trim()
-        });
-
-        if (response.IsSuccessStatusCode)
-        {
-            var map = await response.Content.ReadFromJsonAsync<MapDto>();
-            if (map is not null)
+            var map = await Api.CreateAsync(new CreateMapRequest
             {
-                _newMapName = string.Empty;
-                Navigation.NavigateTo($"/map-demo/{map.Id}");
-                return;
-            }
-
-            await LoadMapsAsync();
-            return;
+                Name = string.IsNullOrWhiteSpace(_newMapName) ? null : _newMapName.Trim(),
+                BaseIsLand = _newMapLand
+            });
+            _newMapName = string.Empty;
+            Navigation.NavigateTo($"editor/{map.Id}");
         }
-
-        if (response.StatusCode == HttpStatusCode.Unauthorized)
+        catch (ApiException ex) when (ex.Status == HttpStatusCode.Unauthorized)
         {
             await UserState.SetUserAsync(null);
-            Navigation.NavigateTo("/");
-            return;
+            Navigation.NavigateTo("");
         }
-
-        var message = await response.Content.ReadAsStringAsync();
-        _statusMessage = string.IsNullOrWhiteSpace(message) ? "Failed to create a new map." : message;
-        _isCreating = false;
+        catch (Exception ex) when (ex is ApiException or HttpRequestException)
+        {
+            _statusMessage = ex is ApiException { Message.Length: > 0 } ? ex.Message : "The map couldn't be created. Try again in a moment.";
+            _isCreating = false;
+        }
     }
 
     private async Task LoadMapsAsync()
@@ -476,48 +454,45 @@
         _isRenderingThumbnails = false;
         _thumbReady.Clear();
         _statusMessage = string.Empty;
-
-        using var response = await Http.GetAsync(GetMapsUrl());
-        if (response.IsSuccessStatusCode)
+        try
         {
-            var maps = await response.Content.ReadFromJsonAsync<List<MapSummaryDto>>();
-            _maps = maps ?? new List<MapSummaryDto>();
-            if (_maps.Count > 0)
-                _isRenderingThumbnails = true;
-            _isLoading = false;
-            return;
+            _maps = await Api.ListAsync();
+            _isRenderingThumbnails = _maps.Count > 0;
         }
-
-        if (response.StatusCode == HttpStatusCode.Unauthorized)
+        catch (ApiException ex) when (ex.Status == HttpStatusCode.Unauthorized)
         {
             await UserState.SetUserAsync(null);
-            Navigation.NavigateTo("/");
+            Navigation.NavigateTo("");
             return;
         }
-
-        var message = await response.Content.ReadAsStringAsync();
-        _maps = new List<MapSummaryDto>();
-        _statusMessage = string.IsNullOrWhiteSpace(message) ? "Failed to load maps." : message;
-        _isLoading = false;
+        catch (Exception ex) when (ex is ApiException or HttpRequestException)
+        {
+            _maps = new List<MapSummary>();
+            _statusMessage = "Your maps couldn't be loaded. Check your connection and refresh.";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
     }
 
-    private void OpenMap(int mapId) => Navigation.NavigateTo($"/map-demo/{mapId}");
+    private void OpenMap(Guid mapId) => Navigation.NavigateTo($"editor/{mapId}");
 
     private void CloseMenu() => _openMenuMapId = null;
 
-    private void ToggleMenu(int mapId, MouseEventArgs e)
+    private void ToggleMenu(Guid mapId, MouseEventArgs e)
     {
         _openMenuMapId = _openMenuMapId == mapId ? null : mapId;
     }
 
-    private void StartRename(MapSummaryDto map)
+    private void StartRename(MapSummary map)
     {
         _openMenuMapId = null;
         _renameMap = map;
         _renameValue = map.Name;
     }
 
-    private void StartDelete(MapSummaryDto map)
+    private void StartDelete(MapSummary map)
     {
         _openMenuMapId = null;
         _deleteMap = map;
@@ -553,94 +528,45 @@
     private async Task ConfirmRenameAsync()
     {
         if (_renameMap is null || string.IsNullOrWhiteSpace(_renameValue)) return;
-
-        var mapId = _renameMap.Id;
+        var map = _renameMap;
         var newName = _renameValue.Trim();
         CloseModals();
-
-        var response = await Http.PostAsJsonAsync("api/map/rename", new RenameMapRequest
+        try
         {
-            UserId = UserState.CurrentUser?.UserId,
-            SessionToken = UserState.CurrentUser?.SessionToken,
-            MapId = mapId,
-            Name = newName
-        });
-
-        if (response.StatusCode == HttpStatusCode.Unauthorized)
+            await Api.RenameAsync(map.Id, newName);
+            map.Name = newName;
+        }
+        catch (ApiException ex) when (ex.Status == HttpStatusCode.Unauthorized)
         {
             await UserState.SetUserAsync(null);
-            Navigation.NavigateTo("/");
-            return;
+            Navigation.NavigateTo("");
         }
-
-        if (response.IsSuccessStatusCode)
+        catch (Exception ex) when (ex is ApiException or HttpRequestException)
         {
-            var updated = await response.Content.ReadFromJsonAsync<MapSummaryDto>();
-            if (updated is not null)
-            {
-                var idx = _maps.FindIndex(m => m.Id == mapId);
-                if (idx >= 0) _maps[idx] = updated;
-            }
-        }
-        else
-        {
-            var msg = await response.Content.ReadAsStringAsync();
-            _statusMessage = string.IsNullOrWhiteSpace(msg) ? "Failed to rename map." : msg;
+            _statusMessage = ex is ApiException { Message.Length: > 0 } ? ex.Message : "The map couldn't be renamed.";
         }
     }
 
     private async Task ConfirmDeleteAsync()
     {
         if (_deleteMap is null) return;
-
         var mapId = _deleteMap.Id;
         var confirmName = _deleteConfirmValue;
         CloseModals();
-
-        var response = await Http.PostAsJsonAsync("api/map/delete", new DeleteMapRequest
+        try
         {
-            UserId = UserState.CurrentUser?.UserId,
-            SessionToken = UserState.CurrentUser?.SessionToken,
-            MapId = mapId,
-            ConfirmName = confirmName
-        });
-
-        if (response.StatusCode == HttpStatusCode.Unauthorized)
-        {
-            await UserState.SetUserAsync(null);
-            Navigation.NavigateTo("/");
-            return;
-        }
-
-        if (response.IsSuccessStatusCode)
-        {
+            await Api.DeleteAsync(mapId, confirmName);
             _maps.RemoveAll(m => m.Id == mapId);
         }
-        else
+        catch (ApiException ex) when (ex.Status == HttpStatusCode.Unauthorized)
         {
-            var msg = await response.Content.ReadAsStringAsync();
-            _statusMessage = string.IsNullOrWhiteSpace(msg) ? "Failed to delete map." : msg;
+            await UserState.SetUserAsync(null);
+            Navigation.NavigateTo("");
         }
-    }
-
-    private string GetMapsUrl()
-    {
-        var sessionToken = UserState.CurrentUser?.SessionToken;
-        if (!string.IsNullOrWhiteSpace(sessionToken))
-            return $"api/map?sessionToken={Uri.EscapeDataString(sessionToken)}";
-
-        var userId = UserState.CurrentUser?.UserId;
-        return userId is null ? "api/map" : $"api/map?userId={userId.Value}";
-    }
-
-    private string GetMapUrl(int mapId)
-    {
-        var sessionToken = UserState.CurrentUser?.SessionToken;
-        if (!string.IsNullOrWhiteSpace(sessionToken))
-            return $"api/map/{mapId}?sessionToken={Uri.EscapeDataString(sessionToken)}";
-
-        var userId = UserState.CurrentUser?.UserId;
-        return userId is null ? $"api/map/{mapId}" : $"api/map/{mapId}?userId={userId.Value}";
+        catch (Exception ex) when (ex is ApiException or HttpRequestException)
+        {
+            _statusMessage = ex is ApiException { Message.Length: > 0 } ? ex.Message : "The map couldn't be deleted.";
+        }
     }
 
     private void OnUserChanged()
@@ -649,7 +575,7 @@
         {
             if (UserState.CurrentUser is null)
             {
-                Navigation.NavigateTo("/");
+                Navigation.NavigateTo("");
                 return;
             }
             // Session restore re-announces the same user; don't reload the atlas for that.
@@ -663,8 +589,14 @@
         });
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         UserState.Changed -= OnUserChanged;
+        _cancel.Cancel();
+        if (_module is not null)
+        {
+            try { await _module.DisposeAsync(); } catch (JSDisconnectedException) { }
+        }
+        _cancel.Dispose();
     }
 }

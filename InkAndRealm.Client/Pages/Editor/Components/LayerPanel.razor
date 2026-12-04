@@ -1,0 +1,263 @@
+@using InkAndRealm.Client.Pages.Editor.State
+@using InkAndRealm.Shared.Document
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@{
+    var doc = Ctx.Document;
+    var rows = Rows();
+}
+<div class="layer-panel @(Ctx.Session.LayersCollapsed ? "is-collapsed" : "")">
+    <div class="layer-panel-header">
+        <button class="layer-panel-toggle" @onclick="ToggleCollapsed" aria-expanded="@(!Ctx.Session.LayersCollapsed)">
+            <Icon Name="layers" Size="16" />
+            <span class="layer-panel-title">Layers</span>
+            <span class="layer-panel-count">@doc.Layers.Count</span>
+            <Icon Name="chevron-down" Size="15" Class="layer-panel-chevron" />
+        </button>
+        @if (!Ctx.ReadOnly)
+        {
+            <button class="layer-panel-add-btn" @onclick="AddLayer" title="Add layer" aria-label="Add layer"><Icon Name="plus" Size="15" /></button>
+        }
+    </div>
+    @if (!Ctx.Session.LayersCollapsed)
+    {
+        <div class="layer-panel-body">
+            @foreach (var (layer, depth, index, siblings) in rows)
+            {
+                var id = layer.Id;
+                var active = Ctx.Session.ActiveLayerId == id;
+                var hiddenByParent = layer.Visible && !doc.IsLayerVisible(id);
+                var lockedByParent = !layer.Locked && doc.IsLayerLocked(id);
+                var counts = doc.CountsOf(id);
+                var hasChildren = doc.ChildLayers(id).Count > 0;
+                <div class="layer-panel-item @(active ? "layer-panel-item--active" : "") @(!doc.IsLayerVisible(id) ? "layer-panel-item--hidden" : "")"
+                     style="padding-left:@(0.5 + depth * 0.9)rem"
+                     title="@(active ? "Active layer: new things go here" : "Make this the active layer")"
+                     @onclick="() => SetActive(id)">
+                    <button class="layer-panel-action-btn @(layer.Visible ? "" : "is-off")" title="@(layer.Visible ? "Hide" : "Show")"
+                            aria-label="@(layer.Visible ? "Hide layer" : "Show layer")" aria-pressed="@(!layer.Visible)"
+                            disabled="@Ctx.ReadOnly"
+                            @onclick:stopPropagation="true" @onclick="() => ToggleVisible(layer)">
+                        <Icon Name="@(layer.Visible && !hiddenByParent ? "eye" : "eye-off")" Size="14" />
+                    </button>
+                    @if (_renaming == id)
+                    {
+                        <input class="layer-panel-rename-input" value="@_renameText" aria-label="Layer name" maxlength="60"
+                               @ref="_renameInput"
+                               @oninput="e => _renameText = e.Value?.ToString() ?? string.Empty"
+                               @onblur="CommitRename" @onkeydown="RenameKey" @onclick:stopPropagation="true" />
+                    }
+                    else
+                    {
+                        <span class="layer-panel-item-name" @ondblclick="() => StartRename(layer)">
+                            @if (hasChildren)
+                            {
+                                <Icon Name="folder" Size="13" />
+                            }
+                            @layer.Name
+                        </span>
+                        @if (counts.Total > 0)
+                        {
+                            <span class="layer-panel-item-badge" title="@Describe(counts)">@counts.Total.ToString("#,0")</span>
+                        }
+                        @if (layer.Locked || lockedByParent)
+                        {
+                            <span class="layer-panel-item-badge" title="@(lockedByParent ? "Locked by its group" : "Locked")"><Icon Name="lock" Size="12" /></span>
+                        }
+                        @if (!Ctx.ReadOnly)
+                        {
+                            <div class="layer-panel-item-actions">
+                                <button class="layer-panel-action-btn" title="@(layer.Locked ? "Unlock" : "Lock")" aria-label="@(layer.Locked ? "Unlock layer" : "Lock layer")"
+                                        @onclick:stopPropagation="true" @onclick="() => ToggleLocked(layer)"><Icon Name="@(layer.Locked ? "unlock" : "lock")" Size="13" /></button>
+                                <button class="layer-panel-action-btn" title="Move up" aria-label="Move layer up" disabled="@(index == siblings - 1)"
+                                        @onclick:stopPropagation="true" @onclick="() => Move(layer, +1)"><Icon Name="chevron-down" Size="13" Class="flip-y" /></button>
+                                <button class="layer-panel-action-btn" title="Move down" aria-label="Move layer down" disabled="@(index == 0)"
+                                        @onclick:stopPropagation="true" @onclick="() => Move(layer, -1)"><Icon Name="chevron-down" Size="13" /></button>
+                                <button class="layer-panel-action-btn layer-panel-rename-btn" title="Rename" aria-label="Rename layer"
+                                        @onclick:stopPropagation="true" @onclick="() => StartRename(layer)"><Icon Name="pencil" Size="13" /></button>
+                                @if (doc.Layers.Count > 1)
+                                {
+                                    <button class="layer-panel-action-btn layer-panel-delete-btn" title="Delete layer" aria-label="Delete layer"
+                                            @onclick:stopPropagation="true" @onclick="() => AskDelete(layer)"><Icon Name="trash" Size="13" /></button>
+                                }
+                            </div>
+                        }
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public EditorContext Ctx { get; set; } = null!;
+    [Parameter] public EventCallback<ConfirmRequest> OnAsk { get; set; }
+
+    private Guid? _renaming;
+    private string _renameText = string.Empty;
+    private ElementReference _renameInput;
+    private bool _focusRename;
+    private IJSObjectReference? _module;
+
+    // autofocus does nothing on an element Blazor inserts later: focus (and select) it here, so
+    // typing goes into the name instead of to the button that started the rename.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusRename || _renaming is null) return;
+        _focusRename = false;
+        try
+        {
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/dist/editor.js");
+            await _module.InvokeVoidAsync("selectText", _renameInput);
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException)
+        {
+        }
+    }
+
+    // Top of the list = drawn on top: the reverse of drawing order, children under their group.
+    private List<(Layer Layer, int Depth, int Index, int Siblings)> Rows()
+    {
+        var rows = new List<(Layer, int, int, int)>();
+        void Walk(Guid? parent, int depth)
+        {
+            var children = Ctx.Document.ChildLayers(parent);
+            for (var i = children.Count - 1; i >= 0; i -= 1)
+            {
+                rows.Add((children[i], depth, i, children.Count));
+                Walk(children[i].Id, depth + 1);
+            }
+        }
+        Walk(null, 0);
+        return rows;
+    }
+
+    private static string Describe(LayerCounts c)
+    {
+        var parts = new List<string>();
+        if (c.Objects > 0) parts.Add($"{c.Objects:#,0} objects");
+        if (c.Characters > 0) parts.Add($"{c.Characters:#,0} characters");
+        if (c.Titles > 0) parts.Add($"{c.Titles:#,0} titles");
+        if (c.Elevation > 0) parts.Add($"{c.Elevation:#,0} elevation regions");
+        if (c.Biomes > 0) parts.Add($"{c.Biomes:#,0} biomes");
+        if (c.Rivers > 0) parts.Add($"{c.Rivers:#,0} rivers");
+        return string.Join(", ", parts);
+    }
+
+    private void ToggleCollapsed()
+    {
+        Ctx.Session.LayersCollapsed = !Ctx.Session.LayersCollapsed;
+        Ctx.RequestUi();
+    }
+
+    private void SetActive(Guid id)
+    {
+        Ctx.Session.ActiveLayerId = id;
+        Ctx.RequestUi();
+    }
+
+    private void AddLayer()
+    {
+        var top = Ctx.Document.ChildLayers(null);
+        var order = top.Count == 0 ? 0 : top[^1].Order + 1;
+        var n = Ctx.Document.Layers.Count + 1;
+        var name = $"Layer {n}";
+        while (Ctx.Document.Layers.Values.Any(l => l.Name == name)) name = $"Layer {++n}";
+        var layer = new Layer(Guid.NewGuid(), null, name, order, true, false);
+        Ctx.Execute("Add layer", EntityChange.Create(layer));
+        Ctx.Session.ActiveLayerId = layer.Id;
+        Ctx.Session.LayersCollapsed = false;
+        StartRename(layer);
+    }
+
+    private void ToggleVisible(Layer layer) =>
+        Ctx.ExecuteUnrecorded(layer.Visible ? "Hide layer" : "Show layer", Ctx.Document.Replace(layer with { Visible = !layer.Visible }));
+
+    private void ToggleLocked(Layer layer) =>
+        Ctx.ExecuteUnrecorded(layer.Locked ? "Unlock layer" : "Lock layer", Ctx.Document.Replace(layer with { Locked = !layer.Locked }));
+
+    // dir +1 = up (drawn later), -1 = down. One write: the midpoint between the new neighbours.
+    private void Move(Layer layer, int dir)
+    {
+        var siblings = Ctx.Document.ChildLayers(layer.ParentId);
+        var i = siblings.ToList().FindIndex(l => l.Id == layer.Id);
+        var j = i + dir;
+        if (i < 0 || j < 0 || j >= siblings.Count) return;
+        double order;
+        if (dir > 0)
+        {
+            var beyond = j + 1 < siblings.Count ? siblings[j + 1].Order : siblings[j].Order + 2;
+            order = (siblings[j].Order + beyond) / 2;
+        }
+        else
+        {
+            var beyond = j - 1 >= 0 ? siblings[j - 1].Order : siblings[j].Order - 2;
+            order = (beyond + siblings[j].Order) / 2;
+        }
+        Ctx.Execute(dir > 0 ? "Move layer up" : "Move layer down", Ctx.Document.Replace(layer with { Order = order }));
+    }
+
+    private void StartRename(Layer layer)
+    {
+        _renaming = layer.Id;
+        _renameText = layer.Name;
+        _focusRename = true;
+    }
+
+    private void CommitRename()
+    {
+        if (_renaming is not { } id) return;
+        _renaming = null;
+        var name = _renameText.Trim();
+        if (name.Length == 0 || Ctx.Document.Layers.GetValueOrDefault(id) is not { } layer || layer.Name == name) return;
+        Ctx.Execute("Rename layer", Ctx.Document.Replace(layer with { Name = name.Length > 60 ? name[..60] : name }));
+    }
+
+    private void RenameKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") CommitRename();
+        else if (e.Key == "Escape") _renaming = null;
+    }
+
+    private async Task AskDelete(Layer layer)
+    {
+        var ids = new List<Guid>();
+        Collect(layer.Id, ids);
+        var items = ids.Count(id => Ctx.Document.Get(id) is not Layer);
+        var message = items == 0
+            ? $"“{layer.Name}” is empty."
+            : $"Everything on “{layer.Name}” ({items:#,0} item{(items == 1 ? "" : "s")}) is deleted with it. You can undo this.";
+        await OnAsk.InvokeAsync(new ConfirmRequest
+        {
+            Title = "Delete layer?",
+            Message = message,
+            ConfirmLabel = "Delete layer",
+            OnConfirm = () =>
+            {
+                if (Ctx.Document.Layers.Count <= 1) return Task.CompletedTask;
+                Ctx.Execute($"Delete layer “{layer.Name}”", Ctx.Document.DeleteWithCascade(ids));
+                return Task.CompletedTask;
+            }
+        });
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_module is not null) await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    // The layer, its child layers and every member of each.
+    private void Collect(Guid layerId, List<Guid> ids)
+    {
+        ids.Add(layerId);
+        ids.AddRange(Ctx.Document.MembersOf(layerId));
+        foreach (var child in Ctx.Document.ChildLayers(layerId)) Collect(child.Id, ids);
+    }
+}

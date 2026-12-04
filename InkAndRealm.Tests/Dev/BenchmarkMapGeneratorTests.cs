@@ -14,9 +14,9 @@ public sealed class BenchmarkMapGeneratorTests
 
         Assert.Equal(objects, map.Objects.Count + map.Characters.Count);
         Assert.Equal(BenchmarkMapGenerator.ElevationRegionCount, map.Regions.Count);
-        Assert.Null(ElevationModel.Validate(map.Regions.Select(BenchmarkMapGenerator.ToPolygon).ToList()));
+        Assert.Null(ElevationModel.Validate(map.Regions.Select(BenchmarkMapGenerator.ToSpec).ToList()));
 
-        var model = ElevationModel.Build(map.Regions.Select(BenchmarkMapGenerator.ToPolygon));
+        var model = ElevationModel.Build(map.Regions.Select(BenchmarkMapGenerator.ToSpec));
         Assert.All(map.Objects.Take(500), o => Assert.False(model.IsCliff(o.X, o.Y)));
     }
 

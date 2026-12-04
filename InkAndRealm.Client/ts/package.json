@@ -15,5 +15,8 @@
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "clipper2-ts": "^3.0.0"
   }
 }

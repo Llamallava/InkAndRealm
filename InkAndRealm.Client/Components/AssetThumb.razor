@@ -1,0 +1,30 @@
+@using InkAndRealm.Client.Assets
+@inject AssetCatalog Catalog
+
+@* A registry asset's preview image. Sprite sheets (entries with a crop, e.g. the pixel-art
+   characters) show their first frame; drawn assets show the whole image. *@
+@{
+    var entry = Catalog.Resolve(Type, Style);
+    var url = entry?.Lods.FirstOrDefault()?.Url ?? entry?.Texture?.Url;
+    var sizeClass = Size is "sm" or "lg" ? Size : null;
+}
+@if (url is null)
+{
+    <span class="asset-thumb @(sizeClass is null ? "" : $"asset-thumb--{sizeClass}") @Class"></span>
+}
+else if (entry?.Image?.Crop is { Length: 4 })
+{
+    <span class="sprite-frame @(sizeClass is null ? "" : $"sprite-frame--{sizeClass}") @Class"><img src="@url" alt="" /></span>
+}
+else
+{
+    <span class="asset-thumb @(sizeClass is null ? "" : $"asset-thumb--{sizeClass}") @Class"><img src="@url" alt="" /></span>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Type { get; set; } = string.Empty;
+    [Parameter] public string? Style { get; set; }
+    // null (normal), "sm" or "lg".
+    [Parameter] public string? Size { get; set; }
+    [Parameter] public string? Class { get; set; }
+}

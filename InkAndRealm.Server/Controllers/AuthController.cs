@@ -1,8 +1,9 @@
+using InkAndRealm.Server.Auth;
 using InkAndRealm.Server.Data;
 using InkAndRealm.Shared;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using System;
 
 namespace InkAndRealm.Server.Controllers;
 
@@ -10,21 +11,25 @@ namespace InkAndRealm.Server.Controllers;
 [Route("api/auth")]
 public sealed class AuthController : ControllerBase
 {
-    private const int SessionDays = 14;
-    private readonly AppDbContext _context;
+    private readonly AppDbContext _db;
 
-    public AuthController(AppDbContext context)
+    public AuthController(AppDbContext db)
     {
-        _context = context;
+        _db = db;
     }
 
     [HttpPost("register")]
     public async Task<ActionResult<AuthResponse>> Register([FromBody] RegisterRequest request)
     {
-        var trimmedUsername = (request.Username ?? string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(trimmedUsername) || string.IsNullOrWhiteSpace(request.Password))
+        var username = (request.Username ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(request.Password))
         {
             return BadRequest("Username and password are required.");
+        }
+
+        if (username.Length > 64)
+        {
+            return BadRequest("Username can be at most 64 characters.");
         }
 
         if (request.Password.Length < 6)
@@ -32,117 +37,64 @@ public sealed class AuthController : ControllerBase
             return BadRequest("Password must be at least 6 characters.");
         }
 
-        var normalized = trimmedUsername.ToUpperInvariant();
-        var exists = await _context.Users.AnyAsync(user => user.UsernameNormalized == normalized);
-        if (exists)
+        var normalized = username.ToUpperInvariant();
+        if (await _db.Users.AnyAsync(u => u.UsernameNormalized == normalized))
         {
             return Conflict("Username is already taken.");
         }
 
-        var userEntity = new UserEntity
+        var user = new UserRow
         {
-            Username = trimmedUsername,
+            Username = username,
             UsernameNormalized = normalized,
-            PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password)
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
+            CreatedUtc = DateTime.UtcNow
         };
+        _db.Users.Add(user);
+        await _db.SaveChangesAsync();
 
-        _context.Users.Add(userEntity);
-        await _context.SaveChangesAsync();
-
-        var session = await CreateSessionAsync(userEntity.Id);
-
-        return Ok(new AuthResponse
-        {
-            UserId = userEntity.Id,
-            Username = userEntity.Username,
-            SessionToken = session.Token
-        });
+        var token = await SessionTokens.CreateSessionAsync(_db, user.Id);
+        return Ok(new AuthResponse { UserId = user.Id, Username = user.Username, SessionToken = token });
     }
 
     [HttpPost("login")]
     public async Task<ActionResult<AuthResponse>> Login([FromBody] LoginRequest request)
     {
-        var trimmedUsername = (request.Username ?? string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(trimmedUsername) || string.IsNullOrWhiteSpace(request.Password))
+        var normalized = (request.Username ?? string.Empty).Trim().ToUpperInvariant();
+        if (string.IsNullOrWhiteSpace(normalized) || string.IsNullOrWhiteSpace(request.Password))
         {
             return BadRequest("Username and password are required.");
         }
 
-        var normalized = trimmedUsername.ToUpperInvariant();
-        var userEntity = await _context.Users.FirstOrDefaultAsync(user => user.UsernameNormalized == normalized);
-        if (userEntity is null)
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.UsernameNormalized == normalized);
+        if (user is null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
         {
             return Unauthorized("Invalid username or password.");
         }
 
-        if (!BCrypt.Net.BCrypt.Verify(request.Password, userEntity.PasswordHash))
-        {
-            return Unauthorized("Invalid username or password.");
-        }
-
-        var session = await CreateSessionAsync(userEntity.Id);
-
-        return Ok(new AuthResponse
-        {
-            UserId = userEntity.Id,
-            Username = userEntity.Username,
-            SessionToken = session.Token
-        });
+        var token = await SessionTokens.CreateSessionAsync(_db, user.Id);
+        return Ok(new AuthResponse { UserId = user.Id, Username = user.Username, SessionToken = token });
     }
 
+    // Validates the bearer token and returns who it belongs to.
+    [Authorize]
     [HttpGet("session")]
-    public async Task<ActionResult<AuthResponse>> ValidateSession([FromQuery] string? token)
+    public ActionResult<AuthResponse> Session()
     {
-        var trimmedToken = (token ?? string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(trimmedToken))
-        {
-            return Unauthorized("Invalid session.");
-        }
-
-        var session = await _context.Sessions
-            .FirstOrDefaultAsync(existing => existing.Token == trimmedToken);
-        if (session is null)
-        {
-            return Unauthorized("Invalid session.");
-        }
-
-        var now = DateTime.UtcNow;
-        if (session.ExpiresUtc.HasValue && session.ExpiresUtc.Value <= now)
-        {
-            _context.Sessions.Remove(session);
-            await _context.SaveChangesAsync();
-            return Unauthorized("Session expired.");
-        }
-
-        var userEntity = await _context.Users
-            .FirstOrDefaultAsync(user => user.Id == session.UserId);
-        if (userEntity is null)
-        {
-            _context.Sessions.Remove(session);
-            await _context.SaveChangesAsync();
-            return Unauthorized("Session is no longer valid.");
-        }
-
-        return Ok(new AuthResponse
-        {
-            UserId = userEntity.Id,
-            Username = userEntity.Username,
-            SessionToken = session.Token
-        });
+        var token = SessionTokens.FromHeader(Request.Headers.Authorization.ToString()) ?? string.Empty;
+        return Ok(new AuthResponse { UserId = User.UserId(), Username = User.Identity?.Name ?? string.Empty, SessionToken = token });
     }
 
-    private async Task<SessionEntity> CreateSessionAsync(int userId)
+    [Authorize]
+    [HttpPost("logout")]
+    public async Task<IActionResult> Logout()
     {
-        var session = new SessionEntity
+        var token = SessionTokens.FromHeader(Request.Headers.Authorization.ToString());
+        if (token is not null)
         {
-            UserId = userId,
-            Token = Guid.NewGuid().ToString("N"),
-            CreatedUtc = DateTime.UtcNow,
-            ExpiresUtc = DateTime.UtcNow.AddDays(SessionDays)
-        };
-
-        _context.Sessions.Add(session);
-        await _context.SaveChangesAsync();
-        return session;
+            var hash = SessionTokens.Hash(token);
+            await _db.Sessions.Where(s => s.TokenHash == hash).ExecuteDeleteAsync();
+        }
+        return NoContent();
     }
 }

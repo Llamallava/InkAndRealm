@@ -1,5 +1,9 @@
+using InkAndRealm.Server.Auth;
 using InkAndRealm.Server.Data;
-using InkAndRealm.Shared;
+using InkAndRealm.Server.Services;
+using InkAndRealm.Shared.Api;
+using InkAndRealm.Shared.Document;
+using InkAndRealm.Shared.Elevation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,16 +18,18 @@ public sealed class DevController : ControllerBase
     private const string BenchUsername = "benchmark";
     private const string BenchPassword = "benchmark";
 
-    private readonly AppDbContext _context;
+    private readonly AppDbContext _db;
+    private readonly MapCatalogService _catalog;
     private readonly IWebHostEnvironment _environment;
 
-    public DevController(AppDbContext context, IWebHostEnvironment environment)
+    public DevController(AppDbContext db, MapCatalogService catalog, IWebHostEnvironment environment)
     {
-        _context = context;
+        _db = db;
+        _catalog = catalog;
         _environment = environment;
     }
 
-    public sealed record BenchmarkMapResponse(int MapId, int UserId, string Username, string SessionToken, int Objects, int Characters, int Regions);
+    public sealed record BenchmarkMapResponse(Guid MapId, int UserId, string Username, string SessionToken, int Objects, int Characters, int Regions);
 
     // POST api/dev/benchmark-map?objects=20000 → a new map owned by the "benchmark" user.
     [HttpPost("benchmark-map")]
@@ -35,85 +41,67 @@ public sealed class DevController : ControllerBase
         }
 
         objects = Math.Clamp(objects, 1, 200_000);
-        var user = await _context.Users.FirstOrDefaultAsync(u => u.UsernameNormalized == BenchUsername.ToUpperInvariant());
+        var normalized = BenchUsername.ToUpperInvariant();
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.UsernameNormalized == normalized);
         if (user is null)
         {
-            user = new UserEntity
+            user = new UserRow
             {
                 Username = BenchUsername,
-                UsernameNormalized = BenchUsername.ToUpperInvariant(),
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword(BenchPassword)
+                UsernameNormalized = normalized,
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword(BenchPassword),
+                CreatedUtc = DateTime.UtcNow
             };
-            _context.Users.Add(user);
-            await _context.SaveChangesAsync();
+            _db.Users.Add(user);
+            await _db.SaveChangesAsync();
         }
 
-        var session = new SessionEntity
-        {
-            UserId = user.Id,
-            Token = Guid.NewGuid().ToString("N"),
-            CreatedUtc = DateTime.UtcNow,
-            ExpiresUtc = DateTime.UtcNow.AddDays(14)
-        };
-        _context.Sessions.Add(session);
-
+        var token = await SessionTokens.CreateSessionAsync(_db, user.Id);
         var spec = BenchmarkMapGenerator.Generate(objects);
-        var map = new MapEntity
+        var summary = await _catalog.CreateAsync(user.Id, new CreateMapRequest
         {
-            UserId = user.Id,
             Name = spec.Name,
             Width = spec.Width,
-            Height = spec.Height
-        };
+            Height = spec.Height,
+            BaseIsLand = true
+        });
 
-        var land = new LandFeatureEntity { LandType = "plains" };
-        AddPoints(land, spec.Land);
-        map.Features.Add(land);
+        var layers = await _db.Layers.AsNoTracking().Where(l => l.MapId == summary.Id).ToListAsync();
+        Guid LayerNamed(string name) => layers.First(l => l.Name == name).Id;
+        var terrain = LayerNamed("Terrain");
+        var settlements = LayerNamed("Settlements");
+        var people = LayerNamed("Characters");
 
+        _db.ChangeTracker.AutoDetectChangesEnabled = false;
         foreach (var region in spec.Regions)
         {
-            var feature = new ElevationFeatureEntity { HeightMeters = region.HeightMeters, SlopeAngle = region.SlopeAngle };
-            AddPoints(feature, region.Points);
-            map.Features.Add(feature);
+            var source = RegionSource.Create(region.Points, region.HeightMeters, region.SlopeAngle).ToEntity(region.Id, terrain);
+            var row = new ElevationSourceRow { Id = source.Id, MapId = summary.Id };
+            row.CopyFrom(source);
+            _db.ElevationSources.Add(row);
         }
 
+        var rng = new Random(objects);
         foreach (var item in spec.Objects)
         {
-            PointFeatureEntity feature = item.AssetType == "house"
-                ? new HouseFeatureEntity { HouseType = item.Style, Size = item.Size }
-                : new TreeFeatureEntity { TreeType = item.Style, Size = item.Size };
-            feature.Seed = item.Seed;
-            feature.Points.Add(new FeaturePointEntity { X = item.X, Y = item.Y });
-            map.Features.Add(feature);
+            var row = new PlacedObjectRow { Id = Guid.NewGuid(), MapId = summary.Id };
+            row.CopyFrom(new PlacedObject(row.Id, item.AssetType == "house" ? settlements : terrain, item.AssetType, item.Style,
+                "default", 0, item.X, item.Y, item.Size, 0f, rng.NextDouble() < 0.5, item.Seed));
+            _db.PlacedObjects.Add(row);
         }
 
         var index = 0;
         foreach (var item in spec.Characters)
         {
             index += 1;
-            var character = new CharacterFeatureEntity
-            {
-                CharacterType = item.Style,
-                Name = $"Bench character {index}",
-                Seed = item.Seed
-            };
-            character.Points.Add(new FeaturePointEntity { X = item.X, Y = item.Y });
-            map.Features.Add(character);
+            var row = new CharacterRow { Id = Guid.NewGuid(), MapId = summary.Id };
+            row.CopyFrom(new Character(row.Id, people, item.Style, 0, item.X, item.Y, 1f, item.Seed,
+                $"Bench character {index}", string.Empty, string.Empty, string.Empty));
+            _db.Characters.Add(row);
         }
 
-        _context.ChangeTracker.AutoDetectChangesEnabled = false;
-        _context.Maps.Add(map);
-        await _context.SaveChangesAsync();
-
-        return Ok(new BenchmarkMapResponse(map.Id, user.Id, user.Username, session.Token,
+        await _db.SaveChangesAsync();
+        return Ok(new BenchmarkMapResponse(summary.Id, user.Id, user.Username, token,
             spec.Objects.Count, spec.Characters.Count, spec.Regions.Count));
-    }
-
-    private static void AddPoints(FeatureEntity feature, List<MapPointDto> points)
-    {
-        for (var i = 0; i < points.Count; i += 1)
-        {
-            feature.Points.Add(new FeaturePointEntity { X = points[i].X, Y = points[i].Y, SortOrder = i });
-        }
     }
 }

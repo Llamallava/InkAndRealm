@@ -1,0 +1,223 @@
+@using InkAndRealm.Shared.Elevation
+@using System.Collections.Immutable
+
+@{
+    var source = Ctx.Document.Get<ElevationSource>(RegionId);
+    var region = source is null ? null : RegionSource.FromEntity(source);
+}
+@if (source is not null && region is not null)
+{
+    var editable = Ctx.CanEdit(source.LayerId);
+    var isBasin = region.HeightMeters < 0f;
+    var baseZ = ElevationEditTool.BaseOf(Ctx, RegionId);
+    var vertex = Ctx.Session.EditingVertex is { } v && v < region.Points.Length ? v : (int?)null;
+    var display = Ctx.Settings.Elevation;
+    <div class="elevation-inspector float-surface" role="region" aria-label="Elevation region">
+        <div class="elevation-inspector-head">
+            <span class="elevation-inspector-icon"><Icon Name="elevation" Size="18" /></span>
+            <div class="elevation-inspector-title">
+                <div class="inspector-kicker">Elevation region</div>
+                <div class="elevation-inspector-name">@(isBasin ? "Basin" : "Rise") @ElevationRules.FormatHeight(region.HeightMeters)</div>
+            </div>
+            <button class="dialog-close" @onclick="OnClose" title="Deselect (Esc)" aria-label="Deselect region"><Icon Name="x" Size="16" /></button>
+        </div>
+        <div class="elevation-inspector-body">
+            @if (!editable)
+            {
+                <div class="elevation-hint"><Icon Name="lock" Size="13" /> Its layer is locked. Unlock it in Layers to make changes.</div>
+            }
+            <div class="elevation-field">
+                <label class="elevation-label" for="elev-height">Height</label>
+                <div class="elevation-input-row">
+                    <input id="elev-height" class="form-control form-control-sm" type="number" step="1" disabled="@(!editable)"
+                           min="@(-ElevationRules.MaxRelativeHeightMeters)" max="@ElevationRules.MaxRelativeHeightMeters"
+                           value="@region.HeightMeters" @onchange="e => SetHeight(e.Value)" />
+                    <span class="elevation-unit">m</span>
+                </div>
+                <div class="elevation-hint">
+                    Above the ground it stands on; negative lowers it.
+                    @if (MathF.Abs(baseZ) > 0.001f)
+                    {
+                        <span>Its top is @ElevationRules.FormatHeight(baseZ + region.HeightMeters) overall.</span>
+                    }
+                </div>
+            </div>
+
+            <div class="elevation-field">
+                <label class="elevation-label" for="elev-angle">Slope <span class="elevation-value">@($"{region.SlopeAngle:0}°")</span></label>
+                <input id="elev-angle" class="form-range" type="range" disabled="@(!editable)"
+                       min="@ElevationRules.MinSlopeAngle" max="@ElevationRules.MaxSlopeAngle" step="1"
+                       value="@region.SlopeAngle" @oninput='e => Edit("angle", r => r with { SlopeAngle = Number(e.Value, r.SlopeAngle) })' @onchange="Ctx.CommitLive" />
+                <div class="elevation-hint">@ElevationText.DescribeSlope(region.HeightMeters, region.SlopeAngle). 90° is a sheer cliff.</div>
+            </div>
+
+            <div class="elevation-field">
+                @if (vertex is { } index)
+                {
+                    var own = index < region.VertexSlopeAngles.Length ? region.VertexSlopeAngles[index] : null;
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" id="elev-vertex-own" checked="@own.HasValue" disabled="@(!editable)"
+                               @onchange="e => SetVertexAngle(index, e.Value is true ? region.SlopeAngle : null, live: false)" />
+                        <label class="form-check-label" for="elev-vertex-own">Own slope at point @(index + 1)</label>
+                    </div>
+                    @if (own is { } angle)
+                    {
+                        <label class="elevation-label" for="elev-vertex-angle">Slope here <span class="elevation-value">@($"{angle:0}°")</span></label>
+                        <input id="elev-vertex-angle" class="form-range" type="range" disabled="@(!editable)"
+                               min="@ElevationRules.MinSlopeAngle" max="@ElevationRules.MaxSlopeAngle" step="1"
+                               value="@angle" @oninput="e => SetVertexAngle(index, Number(e.Value, angle), live: true)" @onchange="Ctx.CommitLive" />
+                        <div class="elevation-hint">@ElevationText.DescribeSlope(region.HeightMeters, angle) here, blending smoothly into its neighbours.</div>
+                    }
+                }
+                else
+                {
+                    <div class="elevation-hint">Click a point on the outline to give the slope a different angle there, so one side can be a cliff and another a gentle rise.</div>
+                }
+            </div>
+
+            <div class="elevation-field">
+                <label class="elevation-label" for="elev-walls-style">Wall style</label>
+                <select id="elev-walls-style" class="map-ribbon-select" disabled="@(!editable)" value="@(region.WallStyle ?? string.Empty)"
+                        @onchange='e => Commit("Change wall style", r => r with { WallStyle = string.IsNullOrEmpty(e.Value?.ToString()) ? null : e.Value!.ToString() })'>
+                    @foreach (var option in ElevationText.WallStyles(Ctx.Assets))
+                    {
+                        <option value="@option.Id">@option.Label</option>
+                    }
+                </select>
+            </div>
+
+            <div class="elevation-field">
+                <div class="elevation-label">Drawing</div>
+                <div class="elevation-override-grid">
+                    <label for="elev-ov-walls">Cliff faces</label>
+                    <select id="elev-ov-walls" class="map-ribbon-select" disabled="@(!editable)" value="@ElevationText.TriState(region.ShowWallFaces)"
+                            @onchange='e => Commit("Change drawing", r => r with { ShowWallFaces = ElevationText.FromTriState(e.Value?.ToString()) })'>
+                        <option value="default">@DefaultLabel(display.ShowWallFaces)</option>
+                        <option value="on">On</option>
+                        <option value="off">Off</option>
+                    </select>
+                    <label for="elev-ov-hatching">Hachures</label>
+                    <select id="elev-ov-hatching" class="map-ribbon-select" disabled="@(!editable)" value="@ElevationText.TriState(region.ShowHatching)"
+                            @onchange='e => Commit("Change drawing", r => r with { ShowHatching = ElevationText.FromTriState(e.Value?.ToString()) })'>
+                        <option value="default">@DefaultLabel(display.ShowHatching)</option>
+                        <option value="on">On</option>
+                        <option value="off">Off</option>
+                    </select>
+                    <label for="elev-ov-contours">Contour lines</label>
+                    <select id="elev-ov-contours" class="map-ribbon-select" disabled="@(!editable)" value="@ElevationText.TriState(region.ShowContours)"
+                            @onchange='e => Commit("Change drawing", r => r with { ShowContours = ElevationText.FromTriState(e.Value?.ToString()) })'>
+                        <option value="default">@DefaultLabel(display.ShowContours)</option>
+                        <option value="on">On</option>
+                        <option value="off">Off</option>
+                    </select>
+                    <label for="elev-ov-rim">Rim outline</label>
+                    <select id="elev-ov-rim" class="map-ribbon-select" disabled="@(!editable)" value="@ElevationText.TriState(region.ShowRimOutline)"
+                            @onchange='e => Commit("Change drawing", r => r with { ShowRimOutline = ElevationText.FromTriState(e.Value?.ToString()) })'>
+                        <option value="default">@DefaultLabel(display.ShowRimOutline)</option>
+                        <option value="on">On</option>
+                        <option value="off">Off</option>
+                    </select>
+                </div>
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" id="elev-own-contours" checked="@region.ContourIntervalMeters.HasValue" disabled="@(!editable)"
+                           @onchange='e => Commit("Change contour spacing", r => r with { ContourIntervalMeters = e.Value is true ? display.ContourIntervalMeters : null })' />
+                    <label class="form-check-label" for="elev-own-contours">Own contour spacing</label>
+                </div>
+                @if (region.ContourIntervalMeters is { } interval)
+                {
+                    <div class="elevation-input-row">
+                        <input class="form-control form-control-sm" type="number" step="1" disabled="@(!editable)"
+                               min="@ElevationRules.MinContourIntervalMeters" max="@ElevationRules.MaxContourIntervalMeters"
+                               aria-label="Contour spacing in meters" value="@interval"
+                               @onchange='e => Commit("Change contour spacing", r => r with { ContourIntervalMeters = Number(e.Value, interval) })' />
+                        <span class="elevation-unit">m between lines</span>
+                    </div>
+                }
+            </div>
+
+            @if (editable)
+            {
+                <div class="elevation-inspector-actions">
+                    <button class="btn btn-outline-danger btn-sm" @onclick="OnDelete">
+                        <Icon Name="trash" Size="14" /> Delete region
+                    </button>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public EditorContext Ctx { get; set; } = null!;
+    [Parameter] public Guid RegionId { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+    [Parameter] public EventCallback OnDelete { get; set; }
+
+    private static string DefaultLabel(bool on) => on ? "Map default (on)" : "Map default (off)";
+
+    private static float Number(object? value, float fallback) =>
+        float.TryParse(value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && float.IsFinite(v) ? v : fallback;
+
+    private (ElevationSource Source, RegionSource Region)? Current()
+    {
+        var source = Ctx.Document.Get<ElevationSource>(RegionId);
+        var region = source is null ? null : RegionSource.FromEntity(source);
+        return source is null || region is null ? null : (source, region);
+    }
+
+    // Validated against every other visible region; an invalid edit is refused with a message.
+    private bool TryBuild(Func<RegionSource, RegionSource> edit, out EntityChange? change)
+    {
+        change = null;
+        if (Current() is not { } current || !Ctx.CanEdit(current.Source.LayerId)) return false;
+        var updated = edit(current.Region).Normalize();
+        if (updated == current.Region) return false;
+        var error = ElevationEditTool.ValidateWith(Ctx, RegionId, updated);
+        if (error is not null)
+        {
+            Ctx.Status(error);
+            return false;
+        }
+        change = EntityChange.Update(current.Source, updated.ToEntity(RegionId, current.Source.LayerId));
+        return true;
+    }
+
+    private async Task Edit(string key, Func<RegionSource, RegionSource> edit)
+    {
+        if (!TryBuild(edit, out var change)) return;
+        Ctx.Live($"{RegionId}:{key}", "Change slope", change!);
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task Commit(string label, Func<RegionSource, RegionSource> edit)
+    {
+        if (!TryBuild(edit, out var change)) return;
+        Ctx.Execute(label, change!);
+        await OnChanged.InvokeAsync();
+    }
+
+    private Task SetHeight(object? value)
+    {
+        var height = Number(value, float.NaN);
+        if (!float.IsFinite(height) || MathF.Abs(height) < ElevationRules.MinHeightMagnitude)
+        {
+            Ctx.Status($"Height must be at least {ElevationRules.MinHeightMagnitude} m up or down.");
+            return Task.CompletedTask;
+        }
+        return Commit(height >= 0 ? "Change height" : "Change depth", r => r with { HeightMeters = height });
+    }
+
+    private Task SetVertexAngle(int index, float? angle, bool live)
+    {
+        RegionSource Apply(RegionSource r)
+        {
+            var angles = r.VertexSlopeAngles.IsDefault ? new float?[r.Points.Length] : r.VertexSlopeAngles.ToArray();
+            if (angles.Length < r.Points.Length) Array.Resize(ref angles, r.Points.Length);
+            if (index >= angles.Length) return r;
+            angles[index] = angle;
+            return r with { VertexSlopeAngles = angles.ToImmutableArray() };
+        }
+        return live ? Edit($"vertex{index}", Apply) : Commit(angle is null ? "Remove point slope" : "Add point slope", Apply);
+    }
+}

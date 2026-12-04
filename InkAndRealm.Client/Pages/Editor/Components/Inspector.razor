@@ -1,0 +1,393 @@
+@using InkAndRealm.Client.Pages.Editor.State
+@using InkAndRealm.Client.Pages.Editor.Tools
+@using InkAndRealm.Shared
+@using InkAndRealm.Shared.Document
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@{
+    var entity = Ctx.Document.Get(EntityId);
+}
+@if (entity is PlacedObject or Character or Title)
+{
+    var layered = (ILayered)entity;
+    var editable = Ctx.CanEdit(layered.LayerId);
+    var character = entity as Character;
+    var obj = entity as PlacedObject;
+    var title = entity as Title;
+    var portrait = PortraitUrl(entity);
+    <div class="point-feature-editor-panel" role="dialog" aria-label="@Kicker(entity)">
+        <div class="point-feature-editor-header">
+            <div class="inspector-identity">
+                <span class="inspector-portrait">
+                    @if (character is not null && portrait is not null)
+                    {
+                        <AssetThumb Type="@Placement.CharacterType" Style="@character.Style" Size="lg" />
+                    }
+                    else if (portrait is not null)
+                    {
+                        <img src="@portrait" alt="" />
+                    }
+                    else if (title is not null)
+                    {
+                        <span class="library-tile-art--glyph">Aa</span>
+                    }
+                </span>
+                <div style="min-width:0">
+                    <div class="inspector-kicker">@Kicker(entity)</div>
+                    <div class="inspector-name fw-semibold @(character is not null && string.IsNullOrWhiteSpace(character.Name) ? "is-placeholder" : "")">@DisplayName(entity)</div>
+                </div>
+            </div>
+            <button class="btn btn-primary btn-sm" @onclick="OnClose">
+                <Icon Name="check" Size="15" /> Done
+            </button>
+        </div>
+
+        @if (!editable && !Ctx.ReadOnly)
+        {
+            <div class="inspector-footnote" style="padding:0.5rem 1rem 0">
+                <Icon Name="lock" Size="13" /> Its layer is @(Ctx.Document.IsLayerLocked(layered.LayerId) ? "locked" : "hidden"). Unlock it in Layers to make changes.
+            </div>
+        }
+
+        @if (character is not null)
+        {
+            <div class="point-feature-editor-tab-bar" role="tablist">
+                <button class="point-feature-editor-tab @(_tab == Tab.Story ? "point-feature-editor-tab--active" : "")" role="tab" aria-selected="@(_tab == Tab.Story)" @onclick="() => _tab = Tab.Story">
+                    <Icon Name="scroll" Size="15" /> Story
+                </button>
+                <button class="point-feature-editor-tab @(_tab == Tab.Relationships ? "point-feature-editor-tab--active" : "")" role="tab" aria-selected="@(_tab == Tab.Relationships)" @onclick="() => _tab = Tab.Relationships">
+                    <Icon Name="users" Size="15" /> Relationships
+                </button>
+                <button class="point-feature-editor-tab @(_tab == Tab.Look ? "point-feature-editor-tab--active" : "")" role="tab" aria-selected="@(_tab == Tab.Look)" @onclick="() => _tab = Tab.Look">
+                    <Icon Name="palette" Size="15" /> Look &amp; place
+                </button>
+            </div>
+        }
+
+        <div class="point-feature-editor-body">
+            @if (character is not null && _tab == Tab.Story)
+            {
+                <div class="point-feature-editor-section">
+                    <label class="form-label" for="pfe-name">Name</label>
+                    <input id="pfe-name" class="form-control" placeholder="What do people call them?" maxlength="128" readonly="@(!editable)"
+                           value="@character.Name" @oninput='e => EditCharacter(character, "name", c => c with { Name = Relationships.Clip(Text(e), 128) })' />
+                </div>
+                <div class="point-feature-editor-section">
+                    <label class="form-label" for="pfe-occupation">Occupation</label>
+                    <input id="pfe-occupation" class="form-control" placeholder="Farmer, ferrywoman, exiled knight…" maxlength="128" readonly="@(!editable)"
+                           value="@character.Occupation" @oninput='e => EditCharacter(character, "occupation", c => c with { Occupation = Relationships.Clip(Text(e), 128) })' />
+                </div>
+                <div class="point-feature-editor-section">
+                    <label class="form-label" for="pfe-background">Background</label>
+                    <textarea id="pfe-background" class="form-control" rows="4" placeholder="Where did they come from? What shaped them?" maxlength="4000" readonly="@(!editable)"
+                              value="@character.Background" @oninput='e => EditCharacter(character, "background", c => c with { Background = Relationships.Clip(Text(e), 4000) })'></textarea>
+                </div>
+                <div class="point-feature-editor-section">
+                    <label class="form-label" for="pfe-personality">Personality</label>
+                    <textarea id="pfe-personality" class="form-control" rows="3" placeholder="How do they talk, laugh, scheme?" maxlength="4000" readonly="@(!editable)"
+                              value="@character.Personality" @oninput='e => EditCharacter(character, "personality", c => c with { Personality = Relationships.Clip(Text(e), 4000) })'></textarea>
+                </div>
+            }
+            else if (character is not null && _tab == Tab.Relationships)
+            {
+                <div class="point-feature-editor-section">
+                    @if (editable)
+                    {
+                        <button class="btn btn-outline-primary w-100 mb-2" type="button" @onclick="OnAddRelationship">
+                            <Icon Name="plus" Size="16" /> Add a relationship
+                        </button>
+                    }
+                    <RelationshipList Ctx="Ctx" EntityId="character.Id" Editable="editable" OnOpen="OnOpen" />
+                </div>
+            }
+            else if (title is not null)
+            {
+                <div class="point-feature-editor-section">
+                    <label class="form-label" for="pfe-title">Text</label>
+                    <input id="pfe-title" class="form-control" maxlength="128" readonly="@(!editable)" placeholder="A name for this place"
+                           value="@title.Name" @oninput='e => EditTitle(title, "name", t => t with { Name = Relationships.Clip(Text(e), 128) })'
+                           @onkeydown="TitleKey" />
+                </div>
+                <div class="point-feature-editor-section">
+                    <label class="form-label" for="pfe-title-size">Size</label>
+                    <div class="inspector-size-row">
+                        <input id="pfe-title-size" class="form-range" type="range" min="0.5" max="3" step="0.1" disabled="@(!editable)"
+                               value="@title.Size" @oninput='e => EditTitle(title, "size", t => t with { Size = Math.Clamp(Number(e, t.Size), 0.5f, 3f) })'
+                               @onchange="Ctx.CommitLive" />
+                        <span class="inspector-size-value">@title.Size.ToString("0.0")×</span>
+                    </div>
+                </div>
+                @if (title.TargetId is { } target)
+                {
+                    var targetEntity = Ctx.Document.Get(target);
+                    <div class="point-feature-editor-section">
+                        <label class="form-label">Names</label>
+                        <div class="inspector-footnote">
+                            <button class="btn btn-link btn-sm p-0" @onclick="() => OnOpen.InvokeAsync(target)">@DisplayName(targetEntity)</button>
+                            · moves with it and is deleted with it.
+                        </div>
+                        @if (editable)
+                        {
+                            <button class="btn btn-outline-secondary btn-sm mt-1" @onclick='() => Ctx.Execute("Detach title", Ctx.Document.Replace(title with { TargetId = null }))'>
+                                Detach
+                            </button>
+                        }
+                    </div>
+                }
+            }
+            else
+            {
+                @* Look & place: objects, and the third tab of characters. *@
+                var typeId = obj?.AssetType ?? Placement.CharacterType;
+                var currentStyle = obj?.Style ?? character!.Style;
+                var fixedSize = Ctx.Assets.GetType(typeId)?.FixedSize == true;
+                var size = obj?.Size ?? character!.Size;
+                @if (!fixedSize)
+                {
+                    <div class="point-feature-editor-section">
+                        <label class="form-label" for="pfe-size">Size</label>
+                        <div class="inspector-size-row">
+                            <input id="pfe-size" class="form-range" type="range" min="0.3" max="3" step="0.1" disabled="@(!editable)"
+                                   value="@size" @oninput="e => SetSize(entity, Number(e, size))" @onchange="Ctx.CommitLive" />
+                            <span class="inspector-size-value">@size.ToString("0.0")×</span>
+                        </div>
+                    </div>
+                }
+                <div class="point-feature-editor-section">
+                    <label class="form-label">@(character is not null ? "Appearance" : "Style")</label>
+                    <div class="point-feature-editor-styles">
+                        @foreach (var style in Ctx.Assets.GetStyleIds(typeId))
+                        {
+                            var selected = string.Equals(style, currentStyle, StringComparison.OrdinalIgnoreCase);
+                            var url = Ctx.Assets.GetPreviewUrl(typeId, style);
+                            <button class="btn map-editor-style-button @(selected ? "btn-primary" : "btn-outline-primary")" aria-pressed="@selected" disabled="@(!editable)"
+                                    @onclick="() => SetStyle(entity, style)">
+                                @if (character is not null)
+                                {
+                                    <AssetThumb Type="@typeId" Style="@style" />
+                                }
+                                else
+                                {
+                                    <img src="@url" alt="" />
+                                }
+                                <span>@(Ctx.Assets.GetStyleDisplayName(typeId, style) ?? style)</span>
+                            </button>
+                        }
+                    </div>
+                </div>
+                @if (obj is not null)
+                {
+                    <div class="point-feature-editor-section">
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" id="pfe-mirror" checked="@obj.MirrorX" disabled="@(!editable)"
+                                   @onchange='e => Ctx.Execute("Mirror", Ctx.Document.Replace(obj with { MirrorX = e.Value is true }))' />
+                            <label class="form-check-label" for="pfe-mirror">Mirror</label>
+                        </div>
+                    </div>
+                    <div class="point-feature-editor-section">
+                        <label class="form-label">Connected characters</label>
+                        <RelationshipList Ctx="Ctx" EntityId="obj.Id" Editable="editable" OnOpen="OnOpen" />
+                    </div>
+                }
+            }
+
+            @if (character is null || _tab == Tab.Look)
+            {
+                var position = PositionOf(entity);
+                <div class="point-feature-editor-section">
+                    <label class="form-label">Layer</label>
+                    <select class="form-select form-select-sm" value="@layered.LayerId" disabled="@(!editable)" @onchange="e => MoveToLayer(entity, e.Value)">
+                        @foreach (var layer in Ctx.Document.LayersInOrder().Reverse())
+                        {
+                            <option value="@layer.Id" disabled="@(!Ctx.CanEdit(layer.Id) && layer.Id != layered.LayerId)">@layer.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="point-feature-editor-section d-flex flex-wrap gap-2">
+                    <button class="btn btn-outline-secondary btn-sm" @onclick="() => OnFocus.InvokeAsync(position)">
+                        <Icon Name="fit" Size="14" /> Show on map
+                    </button>
+                    @if (editable && title is null && !Ctx.Document.TitlesTargeting(entity.Id).Any())
+                    {
+                        <button class="btn btn-outline-secondary btn-sm" @onclick="() => AddTitle(entity)">
+                            <Icon Name="type" Size="14" /> Name it on the map
+                        </button>
+                    }
+                    @if (editable)
+                    {
+                        <button class="btn btn-outline-secondary btn-sm" @onclick="OnDuplicate" title="Duplicate (Ctrl+D)">
+                            <Icon Name="copy" Size="14" /> Duplicate
+                        </button>
+                        <button class="btn btn-outline-danger btn-sm ms-auto" @onclick="OnDelete">
+                            <Icon Name="trash" Size="14" /> Delete
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public EditorContext Ctx { get; set; } = null!;
+    [Parameter] public Guid EntityId { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnDelete { get; set; }
+    [Parameter] public EventCallback OnDuplicate { get; set; }
+    [Parameter] public EventCallback OnAddRelationship { get; set; }
+    [Parameter] public EventCallback<Guid> OnOpen { get; set; }
+    [Parameter] public EventCallback<MapPoint> OnFocus { get; set; }
+
+    private enum Tab { Story, Relationships, Look }
+    private Tab _tab = Tab.Story;
+    private Guid _lastId;
+
+    private bool _focusTitle;
+    private IJSObjectReference? _module;
+
+    protected override void OnParametersSet()
+    {
+        if (_lastId != EntityId)
+        {
+            _lastId = EntityId;
+            _tab = Tab.Story;
+            // A title that was just made: select its text so typing names it.
+            _focusTitle = Ctx.Document.Get(EntityId) is Title { Name: Placement.NewTitleName } t && Ctx.CanEdit(t.LayerId);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusTitle) return;
+        _focusTitle = false;
+        try
+        {
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/dist/editor.js");
+            await _module.InvokeVoidAsync("selectText", "pfe-title");
+        }
+        catch (JSException)
+        {
+        }
+    }
+
+    // Enter or Escape finishes typing: one history entry, and the keyboard goes back to the map.
+    private void TitleKey(KeyboardEventArgs e)
+    {
+        if (e.Key is not ("Enter" or "Escape")) return;
+        Ctx.CommitLive();
+        Ctx.Bridge.Focus();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_module is not null) await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    private static string Text(ChangeEventArgs e) => e.Value?.ToString() ?? string.Empty;
+
+    private static float Number(ChangeEventArgs e, float fallback) =>
+        float.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && float.IsFinite(v) ? v : fallback;
+
+    private string Kicker(IMapEntity entity) => entity switch
+    {
+        Character => "Character",
+        Title => "Title",
+        PlacedObject o => Ctx.Assets.GetType(o.AssetType)?.DisplayName is { Length: > 0 } name ? Singular(name) : "Object",
+        _ => "Item"
+    };
+
+    private static string Singular(string name) => name.EndsWith("ies") ? name[..^3] + "y" : name.EndsWith('s') && !name.EndsWith("ss") ? name[..^1] : name;
+
+    public string DisplayName(IMapEntity? entity) => entity switch
+    {
+        Character c => string.IsNullOrWhiteSpace(c.Name) ? $"Unnamed {(Ctx.Assets.GetStyleDisplayName(Placement.CharacterType, c.Style) ?? "character").ToLowerInvariant()}" : c.Name,
+        Title t => string.IsNullOrWhiteSpace(t.Name) ? "Untitled" : t.Name,
+        PlacedObject o => Ctx.Document.TitlesTargeting(o.Id).Select(id => Ctx.Document.Get<Title>(id)?.Name).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n))
+                          ?? Ctx.Assets.GetStyleDisplayName(o.AssetType, o.Style) ?? o.Style,
+        null => "(deleted)",
+        _ => "Item"
+    };
+
+    private string? PortraitUrl(IMapEntity entity) => entity switch
+    {
+        Character c => Ctx.Assets.GetPreviewUrl(Placement.CharacterType, c.Style),
+        PlacedObject o => Ctx.Assets.GetPreviewUrl(o.AssetType, o.Style),
+        _ => null
+    };
+
+    private static MapPoint PositionOf(IMapEntity entity) => entity switch
+    {
+        PlacedObject o => new MapPoint(o.X, o.Y),
+        Character c => new MapPoint(c.X, c.Y),
+        Title t => new MapPoint(t.X, t.Y),
+        _ => default
+    };
+
+    private void EditCharacter(Character before, string field, Func<Character, Character> edit)
+    {
+        if (Ctx.Document.Get<Character>(before.Id) is not { } current) return;
+        Ctx.Live($"{before.Id}:{field}", "Edit character", Ctx.Document.Replace(edit(current)));
+    }
+
+    private void EditTitle(Title before, string field, Func<Title, Title> edit)
+    {
+        if (Ctx.Document.Get<Title>(before.Id) is not { } current) return;
+        Ctx.Live($"{before.Id}:{field}", field == "size" ? "Resize title" : "Edit title", Ctx.Document.Replace(edit(current)));
+    }
+
+    private void SetSize(IMapEntity entity, float size)
+    {
+        size = Math.Clamp(size, 0.3f, 3f);
+        IMapEntity? after = Ctx.Document.Get(entity.Id) switch
+        {
+            PlacedObject o => o with { Size = size },
+            Character c => c with { Size = size },
+            _ => null
+        };
+        if (after is not null) Ctx.Live($"{entity.Id}:size", "Resize", Ctx.Document.Replace(after));
+    }
+
+    private void SetStyle(IMapEntity entity, string style)
+    {
+        IMapEntity? after = Ctx.Document.Get(entity.Id) switch
+        {
+            PlacedObject o => o with { Style = style, AssetVersion = Ctx.Assets.GetLatestVersion(o.AssetType, style) },
+            Character c => c with { Style = style, AssetVersion = Ctx.Assets.GetLatestVersion(Placement.CharacterType, style) },
+            _ => null
+        };
+        if (after is not null) Ctx.Execute("Change style", Ctx.Document.Replace(after));
+    }
+
+    private void MoveToLayer(IMapEntity entity, object? value)
+    {
+        if (!Guid.TryParse(value?.ToString(), out var layerId) || !Ctx.CanEdit(layerId)) return;
+        IMapEntity? after = Ctx.Document.Get(entity.Id) switch
+        {
+            PlacedObject o => o with { LayerId = layerId },
+            Character c => c with { LayerId = layerId },
+            Title t => t with { LayerId = layerId },
+            _ => null
+        };
+        if (after is not null) Ctx.Execute("Move to layer", Ctx.Document.Replace(after));
+    }
+
+    private void AddTitle(IMapEntity entity)
+    {
+        var layer = Ctx.TargetLayer(out var problem);
+        if (layer is null) { Ctx.Status(problem); return; }
+        var p = PositionOf(entity);
+        var name = entity is Character c && !string.IsNullOrWhiteSpace(c.Name) ? c.Name : Placement.NewTitleName;
+        var title = new Title(Guid.NewGuid(), ((ILayered)entity).LayerId, name, p.X, p.Y + 1.5f, Ctx.Session.TitleSize, entity.Id, null);
+        if (!Ctx.CanEdit(title.LayerId)) title = title with { LayerId = layer.Id };
+        Ctx.Execute("Add title", EntityChange.Create(title));
+        Ctx.SetSelection(new[] { title.Id });
+        Ctx.Session.OpenPanel(PanelKind.Title, title.Id);
+    }
+}

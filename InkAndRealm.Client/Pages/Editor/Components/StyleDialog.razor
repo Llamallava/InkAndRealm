@@ -1,0 +1,110 @@
+@{
+    var s = Ctx.Settings;
+    var e = s.Elevation;
+}
+<div class="map-settings-modal-backdrop" @onclick="OnClose"></div>
+<div class="map-settings-modal style-settings-modal" role="dialog" aria-modal="true" aria-label="Map style">
+    <div class="map-settings-modal-header">
+        <span class="map-settings-modal-title">Map style</span>
+        <button class="dialog-close" @onclick="OnClose" aria-label="Close"><Icon Name="x" Size="18" /></button>
+    </div>
+    <div class="map-settings-modal-body">
+        <p class="dialog-lede">How your realm is drawn: here, in the gallery and in exports.</p>
+        <div class="style-settings-radio-group" role="radiogroup">
+            <label class="style-settings-radio-option @(s.MapStyle == MapSettings.FullColor ? "style-settings-radio-option--active" : "")">
+                <input type="radio" name="mapStyle" value="FullColor" checked="@(s.MapStyle == MapSettings.FullColor)" @onchange="() => SetStyle(MapSettings.FullColor)" />
+                <span class="style-preview" style="background:@s.Background">
+                    <span class="style-preview-land"></span>
+                    <img src="assets/vendor/summer-set/tree_1.png" alt="" style="left:30%;top:28%;width:18px" />
+                    <img src="assets/vendor/summer-set/tree_4.png" alt="" style="left:42%;top:38%;width:18px" />
+                    <img src="assets/vendor/summer-set/building_2.png" alt="" style="left:60%;top:30%;width:17px" />
+                </span>
+                <span class="style-settings-radio-label">Full colour</span>
+                <span class="style-settings-radio-desc">Vivid, painterly tiles</span>
+            </label>
+            <label class="style-settings-radio-option @(s.MapStyle == MapSettings.Parchment ? "style-settings-radio-option--active" : "")">
+                <input type="radio" name="mapStyle" value="Parchment" checked="@(s.MapStyle == MapSettings.Parchment)" @onchange="() => SetStyle(MapSettings.Parchment)" />
+                <span class="style-preview style-preview--parchment">
+                    <span class="style-preview-land"></span>
+                    <img src="assets/vendor/summer-set/tree_1.png" alt="" style="left:30%;top:28%;width:18px" />
+                    <img src="assets/vendor/summer-set/tree_4.png" alt="" style="left:42%;top:38%;width:18px" />
+                    <img src="assets/vendor/summer-set/building_2.png" alt="" style="left:60%;top:30%;width:17px" />
+                </span>
+                <span class="style-settings-radio-label">Parchment</span>
+                <span class="style-settings-radio-desc">Aged paper and ink</span>
+            </label>
+        </div>
+
+        <div class="map-settings-modal-section-label">Terrain</div>
+        <p class="map-settings-modal-hint terrain-settings-lede">How raised and lowered ground is drawn across the map. Each elevation region can override these with the Edit elevation tool.</p>
+        <div class="map-settings-modal-row">
+            <label class="map-settings-modal-label" for="terrain-walls">
+                Cliff faces
+                <span class="map-settings-modal-hint">The rock face of steep slopes that face you</span>
+            </label>
+            <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" id="terrain-walls" checked="@e.ShowWallFaces" @onchange="v => SetDisplay(d => d with { ShowWallFaces = v.Value is true })" />
+            </div>
+        </div>
+        <div class="map-settings-modal-row">
+            <label class="map-settings-modal-label" for="terrain-hatching">
+                Hachures
+                <span class="map-settings-modal-hint">Short ink strokes running down every slope</span>
+            </label>
+            <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" id="terrain-hatching" checked="@e.ShowHatching" @onchange="v => SetDisplay(d => d with { ShowHatching = v.Value is true })" />
+            </div>
+        </div>
+        <div class="map-settings-modal-row">
+            <label class="map-settings-modal-label" for="terrain-rim">
+                Rim outline
+                <span class="map-settings-modal-hint">An inked line along the top and foot of each slope</span>
+            </label>
+            <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" id="terrain-rim" checked="@e.ShowRimOutline" @onchange="v => SetDisplay(d => d with { ShowRimOutline = v.Value is true })" />
+            </div>
+        </div>
+        <div class="map-settings-modal-row">
+            <label class="map-settings-modal-label" for="terrain-contours">
+                Contour lines
+                <span class="map-settings-modal-hint">A line at every step of height</span>
+            </label>
+            <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" id="terrain-contours" checked="@e.ShowContours" @onchange="v => SetDisplay(d => d with { ShowContours = v.Value is true })" />
+            </div>
+        </div>
+        <div class="map-settings-modal-row">
+            <label class="map-settings-modal-label" for="terrain-contour-interval">
+                Contour spacing
+                <span class="map-settings-modal-hint">Meters of height between lines; every fifth is drawn heavier</span>
+            </label>
+            <input id="terrain-contour-interval" class="form-control form-control-sm map-settings-modal-number" type="number"
+                   min="@ElevationRules.MinContourIntervalMeters" max="@ElevationRules.MaxContourIntervalMeters" step="1"
+                   value="@e.ContourIntervalMeters" @onchange="v => SetInterval(v.Value)" />
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public EditorContext Ctx { get; set; } = null!;
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private void SetStyle(string style)
+    {
+        if (Ctx.Settings.MapStyle == style) return;
+        Ctx.Execute(style == MapSettings.Parchment ? "Parchment style" : "Full colour style", Ctx.Document.Replace(Ctx.Settings with { MapStyle = style }));
+    }
+
+    private void SetDisplay(Func<ElevationDisplay, ElevationDisplay> edit)
+    {
+        var display = edit(Ctx.Settings.Elevation);
+        if (display == Ctx.Settings.Elevation) return;
+        Ctx.Execute("Change terrain drawing", Ctx.Document.Replace(Ctx.Settings with { Elevation = display }));
+    }
+
+    private void SetInterval(object? value)
+    {
+        if (!float.TryParse(value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var meters) || !float.IsFinite(meters)) return;
+        SetDisplay(d => d with { ContourIntervalMeters = ElevationRules.ClampContourInterval(meters) });
+    }
+}

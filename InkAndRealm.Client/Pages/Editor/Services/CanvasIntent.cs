@@ -1,0 +1,74 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace InkAndRealm.Client.Pages.Editor.Services;
+
+// An intent from the canvas (ts/src/editor/intents.ts). One shape with every field optional;
+// Type says which fields are set. Coordinates are ground meters.
+public sealed class CanvasIntent
+{
+    public string Type { get; set; } = string.Empty;
+
+    // select
+    public List<Guid>? Ids { get; set; }
+    public string? Mode { get; set; }
+
+    // open
+    public Guid? Id { get; set; }
+    public string? Kind { get; set; }
+
+    // move
+    public List<MoveItem>? Moves { get; set; }
+
+    // place, click
+    public float X { get; set; }
+    public float Y { get; set; }
+    public bool OnCliff { get; set; }
+    public Guid? HitId { get; set; }
+    public string? HitKind { get; set; }
+
+    // stroke, polygon, shapeEdit: flat x, y pairs
+    public string? Phase { get; set; }
+    public float[]? Points { get; set; }
+    public float Radius { get; set; }
+    public bool Erase { get; set; }
+
+    // vertex
+    public int Index { get; set; }
+
+    // view
+    public float Zoom { get; set; }
+    public float Width { get; set; }
+
+    // key
+    public string? Key { get; set; }
+    public string? Code { get; set; }
+    public bool Ctrl { get; set; }
+    public bool Shift { get; set; }
+    public bool Alt { get; set; }
+
+    public sealed class MoveItem
+    {
+        public Guid Id { get; set; }
+        public string Kind { get; set; } = string.Empty;
+        public float X { get; set; }
+        public float Y { get; set; }
+    }
+
+    public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
+    };
+
+    public static CanvasIntent? Parse(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<CanvasIntent>(json, JsonOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+}

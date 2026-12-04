@@ -1,0 +1,82 @@
+@{
+    var source = Ctx.Document.Get<Character>(Draft.SourceId);
+    var target = Ctx.Document.Get(Draft.TargetId);
+    var targetIsCharacter = target is Character;
+}
+<div class="map-settings-modal-backdrop" @onclick="OnCancel"></div>
+<div class="map-settings-modal" role="dialog" aria-modal="true" aria-label="Add relationship">
+    <div class="map-settings-modal-header">
+        <span class="map-settings-modal-title">Add relationship</span>
+        <button class="dialog-close" @onclick="OnCancel" aria-label="Close"><Icon Name="x" Size="18" /></button>
+    </div>
+    <div class="map-settings-modal-body">
+        @if (source is null || target is null)
+        {
+            <p class="dialog-lede">One of them is gone.</p>
+        }
+        else
+        {
+            <div>
+                <label class="form-label" for="rel-types">How is <strong class="text-light">@Name(source)</strong> connected to <strong class="text-light">@Name(target)</strong>? <span class="text-danger">*</span></label>
+                <input id="rel-types" class="form-control" placeholder="e.g. sister, rival, owes money to" maxlength="256"
+                       @bind="Draft.Types" @bind:event="oninput" @ref="_typesInput" />
+                <span class="map-settings-modal-hint mt-1">Separate several with commas.</span>
+            </div>
+            <div>
+                <label class="form-label" for="rel-desc">Description (optional)</label>
+                <textarea id="rel-desc" class="form-control" rows="2" maxlength="1000" placeholder="Describe the relationship…"
+                          @bind="Draft.Description" @bind:event="oninput"></textarea>
+            </div>
+            @if (targetIsCharacter)
+            {
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="rel-reciprocal" @bind="Draft.Reciprocal" />
+                    <label class="form-check-label" for="rel-reciprocal">Also add the reverse relationship</label>
+                </div>
+                @if (Draft.Reciprocal)
+                {
+                    <div>
+                        <input class="form-control form-control-sm mb-2" placeholder="Reverse types (blank: the same)" maxlength="256"
+                               @bind="Draft.ReverseTypes" @bind:event="oninput" />
+                        <textarea class="form-control form-control-sm" rows="2" maxlength="1000" placeholder="Reverse description (optional)"
+                                  @bind="Draft.ReverseDescription" @bind:event="oninput"></textarea>
+                    </div>
+                }
+            }
+            @if (!string.IsNullOrWhiteSpace(Draft.Problem))
+            {
+                <div class="small text-warning">@Draft.Problem</div>
+            }
+        }
+        <div class="d-flex gap-2 justify-content-end">
+            <button class="btn btn-secondary" type="button" @onclick="OnCancel">Cancel</button>
+            <button class="btn btn-primary" type="button" disabled="@(source is null || target is null)" @onclick="OnConfirm">Add relationship</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public EditorContext Ctx { get; set; } = null!;
+    [Parameter, EditorRequired] public EditorPage.RelationshipDraft Draft { get; set; } = null!;
+    [Parameter] public EventCallback OnCancel { get; set; }
+    [Parameter] public EventCallback OnConfirm { get; set; }
+
+    private ElementReference _typesInput;
+
+    // autofocus does nothing on an element Blazor inserts later; without focus here, typing would
+    // reach the editor's keyboard shortcuts.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try { await _typesInput.FocusAsync(); } catch (Exception ex) when (ex is JSException or InvalidOperationException) { }
+    }
+
+    private string Name(IMapEntity entity) => entity switch
+    {
+        Character c => string.IsNullOrWhiteSpace(c.Name) ? $"this {(Ctx.Assets.GetStyleDisplayName(Placement.CharacterType, c.Style) ?? "character").ToLowerInvariant()}" : c.Name,
+        Title t => t.Name,
+        PlacedObject o => Ctx.Document.TitlesTargeting(o.Id).Select(id => Ctx.Document.Get<Title>(id)?.Name).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n))
+                          ?? $"this {(Ctx.Assets.GetStyleDisplayName(o.AssetType, o.Style) ?? o.AssetType).ToLowerInvariant()}",
+        _ => "this"
+    };
+}

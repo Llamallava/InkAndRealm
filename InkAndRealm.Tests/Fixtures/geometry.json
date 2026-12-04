@@ -1,0 +1,52 @@
+{
+  "chunk": {
+    "$t": "chunk",
+    "id": "0f720dd8-31af-efa0-0c9c-add73ed614b9",
+    "ownerId": "0d000000-0000-0000-0000-000000000001",
+    "cx": 2,
+    "cy": 3,
+    "geometry": "AQIAAAIAAAAEAAAAAwAAAAAAAAAAAAAAAADxQgAAAAAAAPFCAICgQs3MzD0AgKBCAAAgQQAAIEEAAKBBAAAgQQAAcEFmZvJB"
+  },
+  "river": {
+    "$t": "river",
+    "id": "0d000000-0000-0000-0000-000000000002",
+    "layerId": "0d000000-0000-0000-0000-000000000003",
+    "path": "AQMAAAEAAAADAAAAAACgQAAAoEAAAABAAABwQgAAIEIAAGBAAMBIQwAAtEIAAABB",
+    "style": "river",
+    "seed": 5,
+    "joinsRiver": null
+  },
+  "chunkRings": [
+    [
+      0,
+      0,
+      120.5,
+      0,
+      120.5,
+      80.25,
+      0.1,
+      80.25
+    ],
+    [
+      10,
+      10,
+      20,
+      10,
+      15,
+      30.3
+    ]
+  ],
+  "riverRings": [
+    [
+      5,
+      5,
+      2,
+      60,
+      40,
+      3.5,
+      200.75,
+      90,
+      8
+    ]
+  ]
+}

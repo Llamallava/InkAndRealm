@@ -1,0 +1,349 @@
+@page "/view/{MapId:guid}"
+@page "/shared/{Code}"
+@using System.Text.Json
+@using InkAndRealm.Client.Assets
+@inject MapsApi Api
+@inject AssetCatalog Catalog
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+@implements IAsyncDisposable
+
+<PageTitle>@(_ctx?.Settings.Name ?? "Map viewer") · Ink & Realm</PageTitle>
+
+<SectionContent SectionName="top-bar-left">
+    <div class="map-ribbon">
+        <button class="map-ribbon-back" @onclick='() => Navigation.NavigateTo("explore")' aria-label="Back" title="Back to Explore">
+            <Icon Name="arrow-left" Size="18" />
+        </button>
+        <div class="editor-title">
+            <span class="editor-title-name" title="@_ctx?.Settings.Name">@(_ctx?.Settings.Name ?? (_error is null ? "Opening map…" : "Map viewer"))</span>
+            @if (_ctx is not null)
+            {
+                <span class="chip map-ribbon-readonly" title="You're viewing someone's map; it can't be edited here."><Icon Name="eye" Size="13" /> View only</span>
+                @if (!string.IsNullOrWhiteSpace(_owner))
+                {
+                    <span class="map-ribbon-author">by @_owner</span>
+                }
+            }
+        </div>
+        @if (_ctx is not null)
+        {
+            <nav class="map-ribbon-tabs" aria-label="Map menus">
+                <button class="map-ribbon-tab @(_treeOpen ? "map-ribbon-tab--active" : "")" @onclick="() => _treeOpen = !_treeOpen" title="Character tree: who knows whom">
+                    <Icon Name="users" Size="17" /> <span class="map-ribbon-tab-label">Characters</span>
+                    @if (_ctx.Document.Characters.Count > 0)
+                    {
+                        <span class="segmented-count">@_ctx.Document.Characters.Count</span>
+                    }
+                </button>
+                @if (MapId is { } published && MapId != Guid.Empty)
+                {
+                    <button class="map-ribbon-tab @(_liked ? "map-ribbon-tab--active" : "")" @onclick="ToggleLikeAsync" title="@(_liked ? "You liked this realm" : "Like this realm")">
+                        <Icon Name="heart" Size="17" /> <span class="map-ribbon-tab-label">@(_likes?.ToString("#,0") ?? "Like")</span>
+                    </button>
+                }
+                <div class="map-ribbon-tab-wrapper">
+                    <button class="map-ribbon-tab @(_exportOpen ? "map-ribbon-tab--active" : "")" @onclick="() => _exportOpen = !_exportOpen" title="Export as an image">
+                        <Icon Name="download" Size="17" /> <span class="map-ribbon-tab-label">Export</span>
+                    </button>
+                    @if (_exportOpen && _bridge is not null)
+                    {
+                        <ExportMenu Bridge="_bridge" MapName="@_ctx.Settings.Name" OnClose="() => _exportOpen = false" />
+                    }
+                </div>
+            </nav>
+        }
+    </div>
+</SectionContent>
+
+<div class="container-fluid map-editor-page">
+    <div class="map-editor-layout">
+        <section class="map-editor-main">
+            <div class="map-editor-canvas-card">
+                <div class="map-editor-canvas-shell">
+                    <div class="map-editor-canvas-host" @ref="_host"></div>
+                </div>
+
+                @if (_error is not null)
+                {
+                    <div class="viewer-state">
+                        <div class="empty-state">
+                            <Icon Name="map" Size="56" Stroke="1.1" Class="empty-state-art" />
+                            <h2 class="empty-state-title">This realm couldn't be found</h2>
+                            <p class="empty-state-text">@_error</p>
+                            <button class="btn btn-primary" @onclick='() => Navigation.NavigateTo("explore")'><Icon Name="compass" Size="16" /> Explore other realms</button>
+                        </div>
+                    </div>
+                }
+                else if (_ctx is null || !_ready)
+                {
+                    <div class="viewer-state">
+                        <div class="viewer-loading"><Icon Name="compass" Size="40" Stroke="1.3" /> Unrolling the map</div>
+                    </div>
+                }
+                else
+                {
+                    @if (!_openedCharacter && _ctx.Document.Characters.Count > 0 && _character is null)
+                    {
+                        <div class="stage-hint stage-hint--sticky float-surface" role="note">
+                            <Icon Name="scroll" Size="15" />
+                            <span class="stage-hint-text">Click any character to read their story · drag to explore · scroll to zoom</span>
+                        </div>
+                    }
+                    <div class="zoom-controls float-surface" role="group" aria-label="Zoom">
+                        <button class="zoom-btn" @onclick="() => _bridge?.ZoomBy(1f / 1.25f)" title="Zoom out" aria-label="Zoom out"><Icon Name="minus" Size="16" /></button>
+                        <button class="zoom-value" @onclick="() => _bridge?.Fit()" title="Width of the map in view. Click to see the whole map.">@(_viewWidth > 0 ? MapScale.FormatDistance(_viewWidth) : "Fit")</button>
+                        <button class="zoom-btn" @onclick="() => _bridge?.ZoomBy(1.25f)" title="Zoom in" aria-label="Zoom in"><Icon Name="plus" Size="16" /></button>
+                        <span class="zoom-sep"></span>
+                        <button class="zoom-btn" @onclick="() => _bridge?.Fit()" title="Fit map to screen" aria-label="Fit map to screen"><Icon Name="fit" Size="16" /></button>
+                    </div>
+                }
+
+                @if (_ctx is not null && _character is { } characterId && _ctx.Document.Get<Character>(characterId) is { } character)
+                {
+                    var relationships = _ctx.Document.RelationshipsOf(character.Id).ToList();
+                    <div class="point-feature-editor-panel" role="dialog" aria-label="@Label(character)">
+                        <div class="point-feature-editor-header">
+                            <div class="inspector-identity">
+                                <span class="inspector-portrait">
+                                    <AssetThumb Type="@Placement.CharacterType" Style="@character.Style" Size="lg" />
+                                </span>
+                                <div style="min-width:0">
+                                    <div class="inspector-kicker">@(Catalog.GetStyleDisplayName(Placement.CharacterType, character.Style) ?? "Character")</div>
+                                    <div class="inspector-name fw-semibold">@Label(character)</div>
+                                </div>
+                            </div>
+                            <button class="dialog-close" @onclick="() => _character = null" aria-label="Close"><Icon Name="x" Size="18" /></button>
+                        </div>
+                        <div class="point-feature-editor-tab-bar" role="tablist">
+                            <button class="point-feature-editor-tab @(!_relationshipsTab ? "point-feature-editor-tab--active" : "")" role="tab" aria-selected="@(!_relationshipsTab)" @onclick="() => _relationshipsTab = false">
+                                <Icon Name="scroll" Size="15" /> Story
+                            </button>
+                            <button class="point-feature-editor-tab @(_relationshipsTab ? "point-feature-editor-tab--active" : "")" role="tab" aria-selected="@_relationshipsTab" @onclick="() => _relationshipsTab = true">
+                                <Icon Name="users" Size="15" /> Relationships
+                                @if (relationships.Count > 0)
+                                {
+                                    <span class="segmented-count">@relationships.Count</span>
+                                }
+                            </button>
+                        </div>
+                        <div class="point-feature-editor-body">
+                            @if (!_relationshipsTab)
+                            {
+                                @* Read as prose, not as a form: viewers read stories, they don't edit them. *@
+                                <article class="story">
+                                    @if (!string.IsNullOrWhiteSpace(character.Occupation))
+                                    {
+                                        <p class="story-occupation">@character.Occupation</p>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(character.Background))
+                                    {
+                                        <h3 class="story-heading">Background</h3>
+                                        <p class="story-text">@character.Background</p>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(character.Personality))
+                                    {
+                                        <h3 class="story-heading">Personality</h3>
+                                        <p class="story-text">@character.Personality</p>
+                                    }
+                                    @if (string.IsNullOrWhiteSpace(character.Occupation) && string.IsNullOrWhiteSpace(character.Background) && string.IsNullOrWhiteSpace(character.Personality))
+                                    {
+                                        <div class="empty-hint">
+                                            <Icon Name="feather" Size="24" Stroke="1.4" />
+                                            Their story hasn't been written yet.
+                                        </div>
+                                    }
+                                </article>
+                            }
+                            else
+                            {
+                                <RelationshipList Ctx="_ctx" EntityId="character.Id" Editable="false" OnOpen="Open" />
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        </section>
+    </div>
+</div>
+
+@if (_treeOpen && _ctx is not null)
+{
+    <RelationshipTree Ctx="_ctx" OnClose="() => _treeOpen = false" OnOpen="(id) => { _treeOpen = false; Open(id); }" />
+}
+
+@code {
+    [Parameter] public Guid? MapId { get; set; }
+    [Parameter] public string? Code { get; set; }
+
+    private ElementReference _host;
+    private EditorContext? _ctx;
+    private SceneBridge? _bridge;
+    private byte[]? _pending;
+    private string? _error;
+    private string? _owner;
+    private bool _ready;
+    private bool _treeOpen;
+    private bool _exportOpen;
+    private Guid? _character;
+    private bool _relationshipsTab;
+    private bool _openedCharacter;
+    private float _viewWidth;
+    private bool _liked;
+    private int? _likes;
+    private string? _loadedKey;
+
+    private const string LikedMapsKey = "ink_liked_maps_v2";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var key = MapId?.ToString() ?? Code ?? string.Empty;
+        if (key == _loadedKey) return;
+        _loadedKey = key;
+        await TearDownAsync();
+        _error = null;
+
+        byte[] bytes;
+        MapSnapshot? snapshot;
+        try
+        {
+            var registry = Catalog.EnsureLoadedAsync();
+            bytes = MapId is { } id
+                ? await Api.GetPublishedSnapshotBytesAsync(id)
+                : await Api.GetSharedSnapshotBytesAsync(Code ?? string.Empty);
+            snapshot = await SnapshotReader.ReadAsync(JS, bytes);
+            await registry;
+        }
+        catch (ApiException)
+        {
+            _error = MapId is not null
+                ? "It may have been unpublished or deleted by its author."
+                : "The share code may be mistyped, expired, or closed by the map's author.";
+            return;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
+        {
+            _error = "The map couldn't be loaded. Check your connection and try again.";
+            return;
+        }
+        if (snapshot?.Settings is null)
+        {
+            _error = "The map couldn't be read.";
+            return;
+        }
+
+        _owner = snapshot.OwnerName;
+        _bridge = new SceneBridge(JS);
+        _ctx = new EditorContext(snapshot.ToDocument(), snapshot.Revision, readOnly: true, Catalog, _bridge);
+        _pending = bytes;
+
+        if (MapId is { } published)
+        {
+            _ = RecordViewAsync(published);
+        }
+    }
+
+    private async Task RecordViewAsync(Guid id)
+    {
+        try
+        {
+            var engagement = await Api.RecordViewAsync(id);
+            _likes = engagement.LikeCount;
+            var json = await JS.InvokeAsync<string?>("localStorage.getItem", LikedMapsKey);
+            _liked = !string.IsNullOrWhiteSpace(json) && (JsonSerializer.Deserialize<List<Guid>>(json)?.Contains(id) ?? false);
+            StateHasChanged();
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException or JSException or JsonException)
+        {
+        }
+    }
+
+    private async Task ToggleLikeAsync()
+    {
+        if (MapId is not { } id) return;
+        _liked = !_liked;
+        _likes = Math.Max(0, (_likes ?? 0) + (_liked ? 1 : -1));
+        try
+        {
+            var json = await JS.InvokeAsync<string?>("localStorage.getItem", LikedMapsKey);
+            var ids = string.IsNullOrWhiteSpace(json) ? new List<Guid>() : JsonSerializer.Deserialize<List<Guid>>(json) ?? new List<Guid>();
+            ids.Remove(id);
+            if (_liked) ids.Add(id);
+            await JS.InvokeVoidAsync("localStorage.setItem", LikedMapsKey, JsonSerializer.Serialize(ids));
+            var engagement = await Api.LikeAsync(id, _liked);
+            _likes = engagement.LikeCount;
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException or JSException or JsonException)
+        {
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_ctx is null || _bridge is null || _pending is null) return;
+        var bytes = _pending;
+        _pending = null;
+        try
+        {
+            await _bridge.InitAsync(_host, new SceneBridge.Options { ReadOnly = true, HighlightCharacters = true, ClickableCharacters = true }, HandleIntentAsync);
+            await _bridge.LoadAsync(bytes, _ctx.Document);
+            _ready = true;
+        }
+        catch (JSException ex)
+        {
+            Console.Error.WriteLine(ex);
+            _error = "The map canvas couldn't start in this browser.";
+        }
+        StateHasChanged();
+    }
+
+    private Task HandleIntentAsync(CanvasIntent intent)
+    {
+        switch (intent.Type)
+        {
+            case "open" when intent.Id is { } id:
+                Open(id);
+                break;
+            case "view":
+                _viewWidth = intent.Width;
+                StateHasChanged();
+                break;
+            case "key" when intent.Key == "Escape":
+                _character = null;
+                StateHasChanged();
+                break;
+        }
+        return Task.CompletedTask;
+    }
+
+    private void Open(Guid id)
+    {
+        if (_ctx?.Document.Get(id) is Character)
+        {
+            _character = id;
+            _relationshipsTab = false;
+            _openedCharacter = true;
+        }
+        StateHasChanged();
+    }
+
+    private string Label(Character c) => string.IsNullOrWhiteSpace(c.Name)
+        ? $"Unnamed {(Catalog.GetStyleDisplayName(Placement.CharacterType, c.Style) ?? "character").ToLowerInvariant()}"
+        : c.Name;
+
+    private async Task TearDownAsync()
+    {
+        _ready = false;
+        _character = null;
+        _treeOpen = false;
+        if (_bridge is not null)
+        {
+            await _bridge.DisposeAsync();
+            _bridge = null;
+        }
+        _ctx?.Dispose();
+        _ctx = null;
+    }
+
+    public async ValueTask DisposeAsync() => await TearDownAsync();
+}

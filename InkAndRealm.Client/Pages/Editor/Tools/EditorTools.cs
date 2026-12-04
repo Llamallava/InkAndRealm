@@ -1,0 +1,759 @@
+using System.Collections.Immutable;
+using InkAndRealm.Client.Pages.Editor.Services;
+using InkAndRealm.Client.Pages.Editor.State;
+using InkAndRealm.Shared;
+using InkAndRealm.Shared.Document;
+using InkAndRealm.Shared.Elevation;
+
+namespace InkAndRealm.Client.Pages.Editor.Tools;
+
+// A tool turns canvas intents into ChangeSets (refactor-plan.md, section I). The canvas side of each
+// tool (ts/src/editor/tools.ts) previews locally; Activate tells it which controller to use.
+public interface IEditorTool
+{
+    ToolKind Kind { get; }
+    void Activate();
+    void Deactivate() { }
+    // True when the intent was handled.
+    Task<bool> HandleAsync(CanvasIntent intent);
+}
+
+public abstract class EditorToolBase : IEditorTool
+{
+    protected EditorToolBase(EditorContext ctx)
+    {
+        Ctx = ctx;
+    }
+
+    protected EditorContext Ctx { get; }
+    protected MapDocument Doc => Ctx.Document;
+    protected EditorSession Session => Ctx.Session;
+
+    public abstract ToolKind Kind { get; }
+    public abstract void Activate();
+    public virtual void Deactivate() { }
+    public abstract Task<bool> HandleAsync(CanvasIntent intent);
+
+    protected bool InsideMap(float x, float y) =>
+        x >= 0f && y >= 0f && x <= Ctx.Settings.Width && y <= Ctx.Settings.Height;
+}
+
+// Creating placed things from the library selection.
+public static class Placement
+{
+    public const string CharacterType = "character";
+    // What a new title says until it is named (the inspector selects it for typing).
+    public const string NewTitleName = "New title";
+
+    public static bool IsCharacter(string type) => string.Equals(type, CharacterType, StringComparison.OrdinalIgnoreCase);
+
+    public static IMapEntity Create(EditorContext ctx, Guid layerId, float x, float y)
+    {
+        var session = ctx.Session;
+        var type = session.PlaceType;
+        var style = session.PlaceStyle;
+        var version = ctx.Assets.GetLatestVersion(type, style);
+        var seed = Random.Shared.Next();
+        if (IsCharacter(type))
+        {
+            return new Character(Guid.NewGuid(), layerId, style, version, x, y, session.PlaceSize, seed,
+                string.Empty, string.Empty, string.Empty, string.Empty);
+        }
+        return new PlacedObject(Guid.NewGuid(), layerId, type, style, "default", version, x, y, session.PlaceSize, 0f, false, seed);
+    }
+
+    // Width in meters of what is being placed (for scatter spacing).
+    public static float FootprintMeters(EditorContext ctx)
+    {
+        var entry = ctx.Assets.Resolve(ctx.Session.PlaceType, ctx.Session.PlaceStyle);
+        var width = entry?.Size?.Width ?? 6f;
+        return MathF.Max(0.3f, width * ctx.Session.PlaceSize);
+    }
+
+    // Copies of the given objects, characters and titles, shifted together beside the originals
+    // (the first offset that keeps them all on the map). A title copied with what it names follows
+    // the copy; copied alone it stands free. Relationships are not copied. Copies that would stand
+    // on a cliff are skipped and counted in `blocked`.
+    public static List<IMapEntity> Duplicate(EditorContext ctx, IEnumerable<Guid> ids, out int blocked)
+    {
+        blocked = 0;
+        var doc = ctx.Document;
+        var sources = ids.Select(doc.Get)
+            .Where(e => e is PlacedObject or Character or Title && ctx.CanEdit(((ILayered)e!).LayerId))
+            .Cast<IMapEntity>()
+            .ToList();
+        var copies = new List<IMapEntity>();
+        if (sources.Count == 0) return copies;
+
+        var view = ctx.Session.ViewWidthMeters > 0f ? ctx.Session.ViewWidthMeters : ctx.Settings.Width;
+        var step = MathF.Max(1f, view * 0.03f);
+        var (width, height) = (ctx.Settings.Width, ctx.Settings.Height);
+        var points = sources.Select(Position).ToList();
+        var (dx, dy) = (step, step);
+        foreach (var (cx, cy) in new[] { (1f, 1f), (1f, 0f), (0f, 1f), (-1f, 1f), (1f, -1f), (-1f, 0f), (0f, -1f), (-1f, -1f) })
+        {
+            if (points.All(p => p.X + cx * step is var x && x >= 0f && x <= width && p.Y + cy * step is var y && y >= 0f && y <= height))
+            {
+                (dx, dy) = (cx * step, cy * step);
+                break;
+            }
+        }
+
+        var newIds = sources.ToDictionary(s => s.Id, _ => Guid.NewGuid());
+        foreach (var source in sources)
+        {
+            var (x, y) = Position(source);
+            x = Math.Clamp(x + dx, 0f, width);
+            y = Math.Clamp(y + dy, 0f, height);
+            if (source is PlacedObject or Character && ctx.Height.IsCliff(x, y))
+            {
+                blocked += 1;
+                continue;
+            }
+            IMapEntity copy = source switch
+            {
+                PlacedObject o => o with { Id = newIds[o.Id], X = x, Y = y, Seed = Random.Shared.Next() },
+                Character c => c with { Id = newIds[c.Id], X = x, Y = y, Seed = Random.Shared.Next() },
+                Title t => t with
+                {
+                    Id = newIds[t.Id], X = x, Y = y,
+                    TargetId = t.TargetId is { } target && newIds.TryGetValue(target, out var copied) ? copied : null,
+                    Area = null // a named area is drawn in place; the copy starts as a plain label
+                },
+                _ => throw new InvalidOperationException()
+            };
+            copies.Add(copy);
+        }
+        // A title whose target was skipped (cliff) must not point at an id that was never created.
+        var created = copies.Select(c => c.Id).ToHashSet();
+        for (var i = 0; i < copies.Count; i++)
+        {
+            if (copies[i] is Title { TargetId: { } t } title && !created.Contains(t)) copies[i] = title with { TargetId = null };
+        }
+        return copies;
+
+        static (float X, float Y) Position(IMapEntity e) => e switch
+        {
+            PlacedObject o => (o.X, o.Y),
+            Character c => (c.X, c.Y),
+            Title t => (t.X, t.Y),
+            _ => (0f, 0f)
+        };
+    }
+
+    public static string Noun(IMapEntity? entity) => entity switch
+    {
+        Character => "character",
+        PlacedObject o => o.AssetType switch { "tree" => "tree", "house" => "building", _ => "object" },
+        Title => "title",
+        ElevationSource => "elevation region",
+        _ => "item"
+    };
+}
+
+// ── Select and move ──────────────────────────────────────────────────────────────
+
+public sealed class SelectTool : EditorToolBase
+{
+    public SelectTool(EditorContext ctx) : base(ctx) { }
+
+    public override ToolKind Kind => ToolKind.Select;
+
+    public override void Activate() => Ctx.Bridge.SetTool(Ctx.ReadOnly ? "pan" : "select");
+
+    public override Task<bool> HandleAsync(CanvasIntent intent)
+    {
+        switch (intent.Type)
+        {
+            case "select":
+                var ids = intent.Ids ?? new List<Guid>();
+                if (intent.Mode == "replace") Session.Selection.Clear();
+                foreach (var id in ids)
+                {
+                    if (intent.Mode == "toggle" && Session.Selection.Contains(id)) Session.Selection.Remove(id);
+                    else if (Doc.Contains(id)) Session.Selection.Add(id);
+                }
+                Ctx.Bridge.SetSelection(Session.Selection);
+                // A single selection opens its inspector; clicking empty ground closes it.
+                if (Session.Selection.Count == 1) OpenInspector(Session.Selection.First());
+                else if (Session.Selection.Count == 0) Session.ClosePanel();
+                Ctx.RequestUi();
+                return Task.FromResult(true);
+
+            case "move":
+                Move(intent.Moves ?? new List<CanvasIntent.MoveItem>());
+                return Task.FromResult(true);
+
+            default:
+                return Task.FromResult(false);
+        }
+    }
+
+    private void OpenInspector(Guid id)
+    {
+        switch (Doc.Get(id))
+        {
+            case PlacedObject: Session.OpenPanel(PanelKind.Object, id); break;
+            case Character: Session.OpenPanel(PanelKind.Character, id); break;
+            case Title: Session.OpenPanel(PanelKind.Title, id); break;
+        }
+    }
+
+    private void Move(List<CanvasIntent.MoveItem> moves)
+    {
+        var changes = new List<EntityChange>();
+        var blocked = 0;
+        foreach (var move in moves)
+        {
+            var entity = Doc.Get(move.Id);
+            if (entity is not ILayered layered || !Ctx.CanEdit(layered.LayerId)) continue;
+            var x = Math.Clamp(move.X, 0f, Ctx.Settings.Width);
+            var y = Math.Clamp(move.Y, 0f, Ctx.Settings.Height);
+            if (entity is PlacedObject or Character && Ctx.Height.IsCliff(x, y))
+            {
+                blocked += 1;
+                continue;
+            }
+            IMapEntity? after = entity switch
+            {
+                PlacedObject o => o with { X = x, Y = y },
+                Character c => c with { X = x, Y = y },
+                Title t => t with { X = x, Y = y },
+                _ => null
+            };
+            if (after is not null) changes.Add(EntityChange.Update(entity, after));
+        }
+
+        if (changes.Count > 0) Ctx.History.Execute(changes.Count == 1 ? $"Move {Placement.Noun(changes[0].Before)}" : $"Move {changes.Count} items", changes);
+        if (blocked > 0) Ctx.Status(blocked == 1 ? "That spot is a cliff: nothing can stand there." : $"{blocked} items would land on a cliff and stayed put.");
+    }
+}
+
+// ── Place one ────────────────────────────────────────────────────────────────────
+
+public sealed class PlaceTool : EditorToolBase
+{
+    public PlaceTool(EditorContext ctx) : base(ctx) { }
+
+    public override ToolKind Kind => ToolKind.Place;
+
+    public override void Activate() => Ctx.Bridge.SetTool("place", new
+    {
+        assetType = Session.PlaceType,
+        style = Session.PlaceStyle,
+        size = Session.PlaceSize,
+        assetVersion = Ctx.Assets.GetLatestVersion(Session.PlaceType, Session.PlaceStyle)
+    });
+
+    public override Task<bool> HandleAsync(CanvasIntent intent)
+    {
+        if (intent.Type != "place") return Task.FromResult(false);
+        if (!InsideMap(intent.X, intent.Y))
+        {
+            Ctx.Status("That's off the edge of the map.");
+            return Task.FromResult(true);
+        }
+        if (Ctx.Height.IsCliff(intent.X, intent.Y))
+        {
+            Ctx.Status("That spot is a cliff: nothing can stand there.");
+            return Task.FromResult(true);
+        }
+        var layer = Ctx.TargetLayer(out var problem);
+        if (layer is null)
+        {
+            Ctx.Status(problem);
+            return Task.FromResult(true);
+        }
+
+        var entity = Placement.Create(Ctx, layer.Id, intent.X, intent.Y);
+        Ctx.History.Execute($"Place {Placement.Noun(entity)}", EntityChange.Create(entity));
+        return Task.FromResult(true);
+    }
+}
+
+// ── Scatter brush ──────────────────────────────────────────────────────────────────
+
+public sealed class ScatterTool : EditorToolBase
+{
+    private const int MaxPerSegment = 400;
+    private Transaction? _stroke;
+    private float _lastX, _lastY;
+    private bool _hasLast;
+    private int _placed;
+
+    public ScatterTool(EditorContext ctx) : base(ctx) { }
+
+    public override ToolKind Kind => ToolKind.Scatter;
+
+    public override void Activate() => Ctx.Bridge.SetTool("brush", new { radiusPx = Session.BrushSizePx, erase = false });
+
+    public override void Deactivate() => EndStroke();
+
+    // Meters between neighbors: density 1 is sparse (2.4 footprints), 10 is tight (0.7).
+    private float Spacing => Placement.FootprintMeters(Ctx) * (2.4f - 1.7f * (Math.Clamp(Session.Density, 1, 10) - 1) / 9f);
+
+    public override Task<bool> HandleAsync(CanvasIntent intent)
+    {
+        if (intent.Type != "stroke") return Task.FromResult(false);
+        if (intent.Erase)
+        {
+            // Right-drag or Shift erases what is being scattered.
+            new EraseTool(Ctx).EraseAlong(intent, sameAsLibrary: true, ref _stroke, $"Erase {Session.PlaceStyle}");
+            if (intent.Phase == "end") EndStroke();
+            return Task.FromResult(true);
+        }
+
+        if (intent.Phase == "begin")
+        {
+            EndStroke();
+            var layer = Ctx.TargetLayer(out var problem);
+            if (layer is null)
+            {
+                Ctx.Status(problem);
+                return Task.FromResult(true);
+            }
+            _stroke = Ctx.History.Begin($"Scatter {Ctx.Assets.GetStyleDisplayName(Session.PlaceType, Session.PlaceStyle) ?? Session.PlaceStyle}");
+            _hasLast = false;
+            _placed = 0;
+        }
+
+        if (_stroke is not null && intent.Points is { Length: >= 2 } points)
+        {
+            var layerId = Session.ActiveLayerId ?? Doc.DefaultLayer()!.Id;
+            var created = new List<EntityChange>();
+            var radius = MathF.Max(0.1f, intent.Radius);
+            var spacing = Spacing;
+            var step = MathF.Max(spacing, radius * 0.5f);
+            for (var i = 0; i + 1 < points.Length; i += 2)
+            {
+                var x = points[i];
+                var y = points[i + 1];
+                if (!_hasLast)
+                {
+                    Stamp(x, y, radius, spacing, layerId, created);
+                    _lastX = x;
+                    _lastY = y;
+                    _hasLast = true;
+                    continue;
+                }
+                var dx = x - _lastX;
+                var dy = y - _lastY;
+                var distance = MathF.Sqrt(dx * dx + dy * dy);
+                while (distance >= step && created.Count < MaxPerSegment)
+                {
+                    _lastX += dx / distance * step;
+                    _lastY += dy / distance * step;
+                    Stamp(_lastX, _lastY, radius, spacing, layerId, created);
+                    dx = x - _lastX;
+                    dy = y - _lastY;
+                    distance = MathF.Sqrt(dx * dx + dy * dy);
+                }
+            }
+            if (created.Count > 0)
+            {
+                _stroke.Apply(created);
+                _placed += created.Count;
+            }
+        }
+
+        if (intent.Phase == "end") EndStroke();
+        return Task.FromResult(true);
+    }
+
+    // Random spots in the circle, each kept clear of everything already standing nearby, so strokes
+    // over the same ground never stack.
+    private void Stamp(float cx, float cy, float radius, float spacing, Guid layerId, List<EntityChange> created)
+    {
+        var area = MathF.PI * radius * radius;
+        var attempts = radius <= spacing * 0.75f ? 1 : (int)Math.Clamp(MathF.Ceiling(area / (spacing * spacing) * 1.3f), 1, 60);
+        var clearance = spacing * 0.92f;
+        for (var a = 0; a < attempts && created.Count < MaxPerSegment; a += 1)
+        {
+            float x = cx, y = cy;
+            if (attempts > 1)
+            {
+                var angle = Random.Shared.NextSingle() * MathF.Tau;
+                var r = radius * MathF.Sqrt(Random.Shared.NextSingle());
+                x += MathF.Cos(angle) * r;
+                y += MathF.Sin(angle) * r;
+            }
+            if (!InsideMap(x, y)) continue;
+            if (Ctx.Positions.AnyNear(x, y, clearance) || NearCreated(created, x, y, clearance)) continue;
+            if (Ctx.Height.IsCliff(x, y)) continue;
+            created.Add(EntityChange.Create(Placement.Create(Ctx, layerId, x, y)));
+        }
+    }
+
+    // Placed in this segment but not applied yet (the index sees them after Apply).
+    private static bool NearCreated(List<EntityChange> created, float x, float y, float clearance)
+    {
+        var c2 = clearance * clearance;
+        for (var i = Math.Max(0, created.Count - 120); i < created.Count; i += 1)
+        {
+            var (px, py) = created[i].After switch
+            {
+                PlacedObject o => (o.X, o.Y),
+                Character c => (c.X, c.Y),
+                _ => (float.NaN, float.NaN)
+            };
+            var dx = px - x;
+            var dy = py - y;
+            if (dx * dx + dy * dy < c2) return true;
+        }
+        return false;
+    }
+
+    private void EndStroke()
+    {
+        if (_stroke is null) return;
+        var stroke = _stroke;
+        _stroke = null;
+        if (stroke.HasChanges)
+        {
+            stroke.Label = $"Scatter {_placed:#,0} {Ctx.Assets.GetStyleDisplayName(Session.PlaceType, Session.PlaceStyle) ?? Session.PlaceStyle}";
+            stroke.Commit();
+        }
+        else
+        {
+            stroke.Rollback();
+        }
+    }
+}
+
+// ── Erase brush ─────────────────────────────────────────────────────────────────────
+
+public sealed class EraseTool : EditorToolBase
+{
+    private Transaction? _stroke;
+
+    public EraseTool(EditorContext ctx) : base(ctx) { }
+
+    public override ToolKind Kind => ToolKind.Erase;
+
+    public override void Activate() => Ctx.Bridge.SetTool("brush", new { radiusPx = Session.BrushSizePx, erase = true });
+
+    public override void Deactivate()
+    {
+        _stroke?.Commit();
+        _stroke = null;
+    }
+
+    public override Task<bool> HandleAsync(CanvasIntent intent)
+    {
+        if (intent.Type != "stroke") return Task.FromResult(false);
+        EraseAlong(intent, Session.EraseTarget == EraseTarget.SameAsLibrary, ref _stroke, "Erase");
+        return Task.FromResult(true);
+    }
+
+    private bool Matches(IMapEntity entity, bool sameAsLibrary)
+    {
+        if (entity is not ILayered layered || !Ctx.CanEdit(layered.LayerId)) return false;
+        if (sameAsLibrary)
+        {
+            return entity switch
+            {
+                PlacedObject o => string.Equals(o.AssetType, Session.PlaceType, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(o.Style, Session.PlaceStyle, StringComparison.OrdinalIgnoreCase),
+                Character c => Placement.IsCharacter(Session.PlaceType)
+                    && string.Equals(c.Style, Session.PlaceStyle, StringComparison.OrdinalIgnoreCase),
+                _ => false
+            };
+        }
+        return Session.EraseTarget switch
+        {
+            EraseTarget.Objects => entity is PlacedObject,
+            EraseTarget.Characters => entity is Character,
+            _ => true
+        };
+    }
+
+    // Deletes what stands under the stroke, as one history entry per stroke.
+    public void EraseAlong(CanvasIntent intent, bool sameAsLibrary, ref Transaction? stroke, string label)
+    {
+        if (intent.Phase == "begin")
+        {
+            stroke?.Commit();
+            stroke = Ctx.History.Begin(label);
+        }
+
+        if (stroke is not null && intent.Points is { Length: >= 2 } points)
+        {
+            var hits = new List<Guid>();
+            var radius = MathF.Max(0.1f, intent.Radius);
+            for (var i = 0; i + 1 < points.Length; i += 2) Ctx.Positions.Near(points[i], points[i + 1], radius, hits);
+            var ids = hits.Distinct().Where(id => Doc.Get(id) is { } e && Matches(e, sameAsLibrary)).ToList();
+            if (ids.Count > 0) stroke.Apply(Doc.DeleteWithCascade(ids));
+        }
+
+        if (intent.Phase == "end" && stroke is not null)
+        {
+            var count = stroke.Peek().Changes.Count(c => c.After is null && c.Before is PlacedObject or Character);
+            stroke.Label = count == 1 ? "Erase 1 item" : $"Erase {count:#,0} items";
+            if (stroke.HasChanges) stroke.Commit(); else stroke.Rollback();
+            stroke = null;
+        }
+    }
+}
+
+// ── Elevation: draw a new region ─────────────────────────────────────────────────────
+
+public sealed class ElevationTool : EditorToolBase
+{
+    public ElevationTool(EditorContext ctx) : base(ctx) { }
+
+    public override ToolKind Kind => ToolKind.Elevation;
+
+    public override void Activate()
+    {
+        Ctx.Bridge.SetTool("polygon", new { mode = Session.ElevationLasso ? "lasso" : "both", flat = false, color = "#f6c343", minPoints = 3 });
+        ElevationEditTool.ShowOutlines(Ctx, null);
+        Doc.Changed -= OnDocumentChanged;
+        Doc.Changed += OnDocumentChanged;
+    }
+
+    public override void Deactivate()
+    {
+        Doc.Changed -= OnDocumentChanged;
+        Ctx.Bridge.SetOverlayShapes(Array.Empty<OverlayShape>());
+    }
+
+    // Undo, redo and layer changes move the outlines.
+    private void OnDocumentChanged(ChangeSet changeSet, ChangeDirection direction)
+    {
+        if (HeightFieldBuilder.Affects(changeSet)) ElevationEditTool.ShowOutlines(Ctx, null);
+    }
+
+    public override Task<bool> HandleAsync(CanvasIntent intent)
+    {
+        if (intent.Type != "polygon" || intent.Points is not { Length: >= 6 } flat) return Task.FromResult(false);
+        var layer = Ctx.TargetLayer(out var problem);
+        if (layer is null)
+        {
+            Ctx.Status(problem);
+            return Task.FromResult(true);
+        }
+
+        var points = ElevationEditTool.ToPoints(flat, Ctx.Settings);
+        if (points.Length > ElevationRules.MaxPoints) points = Simplify(points, ElevationRules.MaxPoints);
+        var source = RegionSource.Create(points, Session.NewElevationHeight, Session.NewElevationAngle) with { WallStyle = Session.NewElevationWallStyle };
+        source = source.Normalize();
+        var id = Guid.NewGuid();
+        var error = ElevationEditTool.ValidateWith(Ctx, id, source);
+        if (error is not null)
+        {
+            Ctx.Status(error);
+            return Task.FromResult(true);
+        }
+
+        var entity = source.ToEntity(id, layer.Id);
+        Ctx.History.Execute(source.HeightMeters >= 0 ? "Raise ground" : "Lower ground", EntityChange.Create(entity));
+        ElevationEditTool.ShowOutlines(Ctx, null);
+        return Task.FromResult(true);
+    }
+
+    // Keeps every n-th point so a long lasso fits the point limit.
+    private static ImmutableArray<MapPoint> Simplify(ImmutableArray<MapPoint> points, int max)
+    {
+        var step = (int)Math.Ceiling(points.Length / (double)max);
+        return points.Where((_, i) => i % step == 0).ToImmutableArray();
+    }
+}
+
+// ── Elevation: edit a region's outline (the inspector edits its numbers) ─────────────────
+
+public sealed class ElevationEditTool : EditorToolBase
+{
+    public ElevationEditTool(EditorContext ctx) : base(ctx) { }
+
+    public override ToolKind Kind => ToolKind.ElevationEdit;
+
+    public override void Activate()
+    {
+        Doc.Changed -= OnDocumentChanged;
+        Doc.Changed += OnDocumentChanged;
+        Refresh();
+    }
+
+    private void OnDocumentChanged(ChangeSet changeSet, ChangeDirection direction)
+    {
+        if (HeightFieldBuilder.Affects(changeSet)) Refresh();
+    }
+
+    public override void Deactivate()
+    {
+        Doc.Changed -= OnDocumentChanged;
+        Session.EditingRegionId = null;
+        Session.EditingVertex = null;
+        if (Session.Panel == PanelKind.Elevation) Session.ClosePanel();
+        Ctx.Bridge.SetOverlayShapes(Array.Empty<OverlayShape>());
+    }
+
+    // Shows the chosen region's handles, or lets the user pick one.
+    public void Refresh()
+    {
+        var source = Session.EditingRegionId is { } id ? Doc.Get<ElevationSource>(id) : null;
+        var region = source is null ? null : RegionSource.FromEntity(source);
+        if (source is null || region is null || !Doc.IsLayerVisible(source.LayerId))
+        {
+            Session.EditingRegionId = null;
+            if (Session.Panel == PanelKind.Elevation) Session.ClosePanel();
+            Ctx.Bridge.SetTool("point", new { cursor = "pointer" });
+            ShowOutlines(Ctx, null);
+            return;
+        }
+
+        var baseZ = BaseOf(Ctx, source.Id);
+        if (Session.EditingVertex is { } v && v >= region.Points.Length) Session.EditingVertex = null;
+        Ctx.Bridge.SetTool("shapeEdit", new { points = Flatten(region.Points), flat = false, baseZ, color = "#f6c343", selected = Session.EditingVertex });
+        ShowOutlines(Ctx, source.Id);
+    }
+
+    public static float BaseOf(EditorContext ctx, Guid regionId) =>
+        (ctx.Height as RegionHeightField)?.Model.RegionFor(regionId) is { } r ? (float)r.BaseHeight : 0f;
+
+    public override Task<bool> HandleAsync(CanvasIntent intent)
+    {
+        switch (intent.Type)
+        {
+            case "click":
+            {
+                var model = (Ctx.Height as RegionHeightField)?.Model;
+                var region = model?.RegionAt(intent.X, intent.Y);
+                Session.EditingRegionId = region?.Id;
+                Session.EditingVertex = null;
+                if (region is not null) Session.OpenPanel(PanelKind.Elevation, region.Id);
+                else if (Session.Panel == PanelKind.Elevation) Session.ClosePanel();
+                Refresh();
+                Ctx.RequestUi();
+                return Task.FromResult(true);
+            }
+            case "vertex" when Session.EditingRegionId is not null:
+                Session.EditingVertex = intent.Index;
+                Ctx.RequestUi();
+                return Task.FromResult(true);
+            case "shapeEdit" when intent.Points is { Length: >= 6 } flat && Session.EditingRegionId is { } id:
+            {
+                var entity = Doc.Get<ElevationSource>(id);
+                var region = entity is null ? null : RegionSource.FromEntity(entity);
+                if (entity is null || region is null || !Ctx.CanEdit(entity.LayerId))
+                {
+                    Refresh();
+                    return Task.FromResult(true);
+                }
+
+                var points = ToPoints(flat, Ctx.Settings);
+                // Keep per-vertex angles on the points that survived (matched by position).
+                var angles = new float?[points.Length];
+                for (var i = 0; i < points.Length; i += 1)
+                {
+                    var j = region.Points.IndexOf(points[i]);
+                    angles[i] = j >= 0 && j < region.VertexSlopeAngles.Length ? region.VertexSlopeAngles[j] : null;
+                }
+                var updated = (region with { Points = points, VertexSlopeAngles = angles.ToImmutableArray() }).Normalize();
+                var error = ValidateWith(Ctx, id, updated);
+                if (error is not null)
+                {
+                    Ctx.Status(error);
+                    Refresh();
+                    return Task.FromResult(true);
+                }
+                Ctx.History.Execute("Reshape elevation", EntityChange.Update(entity, updated.ToEntity(id, entity.LayerId)));
+                Refresh();
+                return Task.FromResult(true);
+            }
+            default:
+                return Task.FromResult(false);
+        }
+    }
+
+    public static ImmutableArray<MapPoint> ToPoints(float[] flat, MapSettings settings)
+    {
+        var builder = ImmutableArray.CreateBuilder<MapPoint>(flat.Length / 2);
+        var marginX = settings.Width * 0.1f;
+        var marginY = settings.Height * 0.1f;
+        for (var i = 0; i + 1 < flat.Length; i += 2)
+        {
+            builder.Add(new MapPoint(
+                Math.Clamp(flat[i], -marginX, settings.Width + marginX),
+                Math.Clamp(flat[i + 1], -marginY, settings.Height + marginY)));
+        }
+        return builder.ToImmutable();
+    }
+
+    public static float[] Flatten(ImmutableArray<MapPoint> points)
+    {
+        var flat = new float[points.Length * 2];
+        for (var i = 0; i < points.Length; i += 1)
+        {
+            flat[i * 2] = points[i].X;
+            flat[i * 2 + 1] = points[i].Y;
+        }
+        return flat;
+    }
+
+    // Validates all visible regions with this one replaced (or added). Returns a message or null.
+    public static string? ValidateWith(EditorContext ctx, Guid id, RegionSource region)
+    {
+        var specs = HeightFieldBuilder.VisibleRegions(ctx.Document).Where(s => s.Id != id).ToList();
+        specs.Add(region.ToSpec(id));
+        return ElevationModel.Validate(specs);
+    }
+
+    // Outlines of every visible region (the edited one highlighted) while elevation tools are active.
+    public static void ShowOutlines(EditorContext ctx, Guid? highlighted)
+    {
+        var shapes = new List<OverlayShape>();
+        foreach (var source in ctx.Document.ElevationSources.Values)
+        {
+            if (source.Id == highlighted || !ctx.Document.IsLayerVisible(source.LayerId)) continue;
+            var region = RegionSource.FromEntity(source);
+            if (region is null) continue;
+            shapes.Add(new OverlayShape
+            {
+                Points = Flatten(region.Points),
+                BaseZ = BaseOf(ctx, source.Id),
+                Stroke = "rgba(246, 195, 67, 0.55)",
+                Width = 1.25f,
+                Dash = new[] { 6f, 4f }
+            });
+        }
+        ctx.Bridge.SetOverlayShapes(shapes);
+    }
+}
+
+// ── Titles ───────────────────────────────────────────────────────────────────────────
+
+public sealed class TitleTool : EditorToolBase
+{
+    public TitleTool(EditorContext ctx) : base(ctx) { }
+
+    public override ToolKind Kind => ToolKind.Title;
+
+    public override void Activate() => Ctx.Bridge.SetTool("point", new { cursor = "text" });
+
+    public override Task<bool> HandleAsync(CanvasIntent intent)
+    {
+        if (intent.Type != "click") return Task.FromResult(false);
+        var layer = Ctx.TargetLayer(out var problem);
+        if (layer is null)
+        {
+            Ctx.Status(problem);
+            return Task.FromResult(true);
+        }
+
+        // Clicking a thing names it: the title is attached to it and goes where it goes.
+        var target = intent.HitId is { } hit && Doc.Contains(hit) ? hit : (Guid?)null;
+        var (x, y) = (intent.X, intent.Y);
+        if (target is { } t && Doc.Get(t) is PlacedObject o) (x, y) = (o.X, o.Y + 1.5f);
+        else if (target is { } tc && Doc.Get(tc) is Character c) (x, y) = (c.X, c.Y + 1f);
+        var name = target is { } tt && Doc.Get(tt) is Character ch && !string.IsNullOrWhiteSpace(ch.Name) ? ch.Name : Placement.NewTitleName;
+        var title = new Title(Guid.NewGuid(), layer.Id, name, x, y, Session.TitleSize, target, null);
+        Ctx.History.Execute("Add title", EntityChange.Create(title));
+        Session.Selection.Clear();
+        Session.Selection.Add(title.Id);
+        Ctx.Bridge.SetSelection(Session.Selection);
+        Session.OpenPanel(PanelKind.Title, title.Id);
+        Ctx.RequestUi();
+        return Task.FromResult(true);
+    }
+}

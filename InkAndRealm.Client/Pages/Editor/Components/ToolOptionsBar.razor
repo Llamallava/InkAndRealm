@@ -1,0 +1,210 @@
+@using InkAndRealm.Client.Pages.Editor.State
+@using InkAndRealm.Client.Pages.Editor.Tools
+@using InkAndRealm.Shared
+
+@{
+    var session = Ctx.Session;
+    var definition = ToolRail.Definitions.First(d => d.Kind == session.Tool);
+    var placing = session.Tool is ToolKind.Place or ToolKind.Scatter;
+    var fixedSize = Ctx.Assets.GetType(session.PlaceType)?.FixedSize == true;
+}
+<div class="tool-options-bar float-surface" role="toolbar" aria-label="Tool options">
+    <div class="tool-options-current">
+        <span class="tool-options-current-icon"><Icon Name="@definition.Icon" Size="17" /></span>
+        @definition.Label
+    </div>
+
+    @if (placing)
+    {
+        var url = Ctx.Assets.GetPreviewUrl(session.PlaceType, session.PlaceStyle);
+        var label = Ctx.Assets.GetStyleDisplayName(session.PlaceType, session.PlaceStyle) ?? session.PlaceStyle;
+        <span class="tool-options-asset" title="Placing: @label">
+            @if (Placement.IsCharacter(session.PlaceType))
+            {
+                <AssetThumb Type="@session.PlaceType" Style="@session.PlaceStyle" />
+            }
+            else
+            {
+                <img src="@url" alt="" />
+            }
+            @label
+        </span>
+        @if (session.Tool == ToolKind.Scatter && Ctx.Assets.GetType(session.PlaceType)?.Tools.Contains("brush") != true)
+        {
+            <span class="tool-options-warning">
+                <Icon Name="info" Size="15" />
+                This can't be scattered.
+                <button class="btn btn-primary btn-sm" @onclick="() => Switch(ToolKind.Place)">Use Place</button>
+            </span>
+        }
+    }
+
+    @switch (session.Tool)
+    {
+        case ToolKind.Select:
+            @if (session.Selection.Count > 1)
+            {
+                <div class="map-ribbon-divider"></div>
+                <span class="tool-options-hint">@session.Selection.Count.ToString("#,0") selected</span>
+                <button class="map-ribbon-action-btn map-ribbon-action-btn--text" @onclick="DeleteSelected" title="Delete the selection (Delete)">
+                    <Icon Name="trash" Size="15" /> Delete
+                </button>
+            }
+            else
+            {
+                <span class="tool-options-hint">Click to select · Shift-drag selects an area · Delete removes</span>
+            }
+            break;
+
+        case ToolKind.Place:
+            @if (!fixedSize)
+            {
+                <div class="map-ribbon-divider"></div>
+                <div class="map-ribbon-control">
+                    <span class="map-ribbon-control-label">Size @($"{session.PlaceSize:0.0}×")</span>
+                    <input class="map-ribbon-slider" type="range" min="0.3" max="3" step="0.1" aria-label="Size"
+                           value="@session.PlaceSize" @onchange="e => SetPlaceSize(e.Value)" />
+                </div>
+            }
+            break;
+
+        case ToolKind.Scatter:
+            <div class="map-ribbon-divider"></div>
+            <div class="map-ribbon-control">
+                <span class="map-ribbon-control-label">Brush</span>
+                <input class="map-ribbon-slider" type="range" min="16" max="320" step="4" aria-label="Brush size"
+                       value="@session.BrushSizePx" @onchange="e => SetBrush(e.Value)" />
+            </div>
+            <div class="map-ribbon-control">
+                <span class="map-ribbon-control-label">Density</span>
+                <input class="map-ribbon-slider" type="range" min="1" max="10" step="1" aria-label="Density"
+                       value="@session.Density" @onchange="e => { session.Density = ParseInt(e.Value, session.Density); Ctx.RequestUi(); }" />
+            </div>
+            @if (!fixedSize)
+            {
+                <div class="map-ribbon-control">
+                    <span class="map-ribbon-control-label">Size @($"{session.PlaceSize:0.0}×")</span>
+                    <input class="map-ribbon-slider" type="range" min="0.3" max="3" step="0.1" aria-label="Size"
+                           value="@session.PlaceSize" @onchange="e => SetPlaceSize(e.Value)" />
+                </div>
+            }
+            <span class="tool-options-hint">Right-drag erases</span>
+            break;
+
+        case ToolKind.Erase:
+            <div class="map-ribbon-divider"></div>
+            <div class="map-ribbon-control">
+                <span class="map-ribbon-control-label">Brush</span>
+                <input class="map-ribbon-slider" type="range" min="16" max="320" step="4" aria-label="Brush size"
+                       value="@session.BrushSizePx" @onchange="e => SetBrush(e.Value)" />
+            </div>
+            <div class="map-ribbon-control">
+                <span class="map-ribbon-control-label">Erase</span>
+                <select class="map-ribbon-select" aria-label="What to erase" value="@session.EraseTarget"
+                        @onchange="e => { session.EraseTarget = Enum.Parse<EraseTarget>(e.Value!.ToString()!); Ctx.RequestUi(); }">
+                    <option value="@EraseTarget.Everything">Everything</option>
+                    <option value="@EraseTarget.Objects">Trees, buildings &amp; objects</option>
+                    <option value="@EraseTarget.Characters">Characters</option>
+                    <option value="@EraseTarget.SameAsLibrary">Only the library's selection</option>
+                </select>
+            </div>
+            break;
+
+        case ToolKind.Elevation:
+            <div class="map-ribbon-divider"></div>
+            <div class="map-ribbon-control" title="Positive raises the ground into a hill or plateau; negative lowers it into a basin.">
+                <span class="map-ribbon-control-label">Height</span>
+                <input class="map-ribbon-number" type="number" step="1"
+                       min="@(-ElevationRules.MaxRelativeHeightMeters)" max="@ElevationRules.MaxRelativeHeightMeters"
+                       aria-label="Height in meters (negative lowers the ground)"
+                       value="@session.NewElevationHeight" @onchange="e => SetElevationHeight(e.Value)" />
+                <span class="map-ribbon-control-label">m</span>
+            </div>
+            <div class="map-ribbon-control" title="How steep the edge is at its steepest. 90° is a sheer cliff.">
+                <span class="map-ribbon-control-label">Slope @($"{session.NewElevationAngle:0}°")</span>
+                <input class="map-ribbon-slider" type="range" min="@ElevationRules.MinSlopeAngle" max="@ElevationRules.MaxSlopeAngle" step="1"
+                       aria-label="Slope angle" value="@session.NewElevationAngle"
+                       @oninput="e => { session.NewElevationAngle = ElevationRules.ClampAngle(ParseFloat(e.Value, session.NewElevationAngle)); }" />
+                <span class="map-ribbon-control-label map-ribbon-control-label--muted">@ElevationText.DescribeSlope(session.NewElevationHeight, session.NewElevationAngle)</span>
+            </div>
+            <div class="map-ribbon-control">
+                <span class="map-ribbon-control-label">Walls</span>
+                <select class="map-ribbon-select" aria-label="Cliff wall style" value="@(session.NewElevationWallStyle ?? string.Empty)"
+                        @onchange="e => { var v = e.Value?.ToString(); session.NewElevationWallStyle = string.IsNullOrEmpty(v) ? null : v; }">
+                    @foreach (var option in ElevationText.WallStyles(Ctx.Assets))
+                    {
+                        <option value="@option.Id">@option.Label</option>
+                    }
+                </select>
+            </div>
+            <div class="map-ribbon-control-check">
+                <input type="checkbox" id="elev-lasso" checked="@session.ElevationLasso"
+                       @onchange="async e => { session.ElevationLasso = e.Value is true; await Switch(ToolKind.Elevation); }" />
+                <label for="elev-lasso">Lasso only</label>
+            </div>
+            <span class="tool-options-hint">@(session.ElevationLasso ? "Drag around the area" : "Click points, Enter to finish · or drag a lasso")</span>
+            break;
+
+        case ToolKind.ElevationEdit:
+            <span class="tool-options-hint">
+                @(session.EditingRegionId is null
+                    ? "Click raised or lowered ground to edit it"
+                    : "Drag points to reshape · click a midpoint to add one · right-click a point to remove it")
+            </span>
+            break;
+
+        case ToolKind.Title:
+            <div class="map-ribbon-divider"></div>
+            <div class="map-ribbon-control">
+                <span class="map-ribbon-control-label">Title size @($"{session.TitleSize:0.0}×")</span>
+                <input class="map-ribbon-slider" type="range" min="0.5" max="3" step="0.1" aria-label="Title size"
+                       value="@session.TitleSize" @onchange="e => { session.TitleSize = ParseFloat(e.Value, session.TitleSize); Ctx.RequestUi(); }" />
+            </div>
+            <span class="tool-options-hint">Click the map, or click something to name it</span>
+            break;
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public EditorContext Ctx { get; set; } = null!;
+    // The tool's options changed: re-send them to the canvas.
+    [Parameter] public EventCallback OnToolChanged { get; set; }
+
+    private static float ParseFloat(object? value, float fallback) =>
+        float.TryParse(value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && float.IsFinite(v) ? v : fallback;
+
+    private static int ParseInt(object? value, int fallback) =>
+        int.TryParse(value?.ToString(), out var v) ? v : fallback;
+
+    private async Task SetPlaceSize(object? value)
+    {
+        Ctx.Session.PlaceSize = Math.Clamp(ParseFloat(value, Ctx.Session.PlaceSize), 0.3f, 3f);
+        await OnToolChanged.InvokeAsync();
+    }
+
+    private async Task SetBrush(object? value)
+    {
+        Ctx.Session.BrushSizePx = Math.Clamp(ParseInt(value, Ctx.Session.BrushSizePx), 16, 320);
+        await OnToolChanged.InvokeAsync();
+    }
+
+    private void SetElevationHeight(object? value)
+    {
+        var height = ParseFloat(value, Ctx.Session.NewElevationHeight);
+        Ctx.Session.NewElevationHeight = height == 0f ? Ctx.Session.NewElevationHeight : ElevationRules.ClampHeight(height);
+        Ctx.RequestUi();
+    }
+
+    private async Task Switch(ToolKind kind)
+    {
+        Ctx.Session.Tool = kind;
+        await OnToolChanged.InvokeAsync();
+    }
+
+    private void DeleteSelected()
+    {
+        var ids = Ctx.Session.Selection.Where(id => Ctx.Document.Get(id) is InkAndRealm.Shared.Document.ILayered l && Ctx.CanEdit(l.LayerId)).ToList();
+        if (ids.Count == 0) return;
+        Ctx.Execute($"Delete {ids.Count:#,0} items", Ctx.Document.DeleteWithCascade(ids));
+    }
+}

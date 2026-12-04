@@ -1,0 +1,70 @@
+<div class="map-export-dropdown">
+    <div class="map-export-dropdown-header">
+        <span class="map-export-dropdown-title">Export map</span>
+        <button class="map-export-dropdown-close" @onclick="OnClose" aria-label="Close"><Icon Name="x" Size="16" /></button>
+    </div>
+    <div class="map-export-dropdown-body">
+        <label class="map-export-label" for="export-name">File name</label>
+        <div class="map-export-filename-row">
+            <input id="export-name" class="map-export-input" type="text" @bind="_fileName" @bind:event="oninput" placeholder="my-map" />
+            <span class="map-export-ext">.png</span>
+        </div>
+        <label class="map-export-label" for="export-size">Size</label>
+        <select id="export-size" class="map-ribbon-select" @bind="_longSide">
+            <option value="2048">2,048 px</option>
+            <option value="4096">4,096 px</option>
+            <option value="8192">8,192 px (slow)</option>
+        </select>
+        <span class="map-export-note">The whole map, @_longSide.ToString("#,0") px on its longest side</span>
+        <button class="map-export-btn" disabled="@_busy" @onclick="ExportAsync">
+            <Icon Name="@(_busy ? "loader" : "image")" Size="16" /> @(_busy ? "Drawing…" : "Export PNG")
+        </button>
+        @if (_message is not null)
+        {
+            <span class="map-export-note">@_message</span>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SceneBridge Bridge { get; set; } = null!;
+    [Parameter] public string MapName { get; set; } = "map";
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private string _fileName = string.Empty;
+    private int _longSide = 4096;
+    private bool _busy;
+    private string? _message;
+
+    protected override void OnInitialized()
+    {
+        _fileName = Slug(MapName);
+    }
+
+    private static string Slug(string name)
+    {
+        var chars = name.Trim().ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray();
+        var slug = string.Join('-', new string(chars).Split('-', StringSplitOptions.RemoveEmptyEntries));
+        return slug.Length == 0 ? "map" : slug.Length > 60 ? slug[..60] : slug;
+    }
+
+    private async Task ExportAsync()
+    {
+        _busy = true;
+        _message = null;
+        try
+        {
+            var ok = await Bridge.ExportPngAsync(_longSide, Slug(string.IsNullOrWhiteSpace(_fileName) ? MapName : _fileName) + ".png");
+            _message = ok ? "Saved to your downloads." : "The export couldn't be drawn. Try a smaller size.";
+        }
+        catch (JSException ex)
+        {
+            Console.Error.WriteLine(ex);
+            _message = "The export couldn't be drawn. Try a smaller size.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

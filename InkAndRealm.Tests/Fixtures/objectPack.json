@@ -1,0 +1,47 @@
+{
+  "objects": [
+    {
+      "id": "00012c68-d742-447d-be5d-fec3d1d4e8bb",
+      "layerId": "7d60a482-a29e-4057-bb8e-90c779f0ddaf",
+      "assetType": "tree",
+      "style": "oak",
+      "variant": "default",
+      "assetVersion": 0,
+      "x": 1892.7728,
+      "y": 984.928,
+      "size": 0.8195729,
+      "rotation": 0,
+      "mirrorX": true,
+      "seed": 1646787186
+    },
+    {
+      "id": "ffeeddcc-bbaa-9988-7766-554433221100",
+      "layerId": "7d60a482-a29e-4057-bb8e-90c779f0ddaf",
+      "assetType": "house",
+      "style": "cottage",
+      "variant": "default",
+      "assetVersion": 3,
+      "x": -12.5,
+      "y": 0.1,
+      "size": 2,
+      "rotation": 45.25,
+      "mirrorX": false,
+      "seed": -7
+    },
+    {
+      "id": "0006a813-54eb-4cbd-aa95-8f2197151f2c",
+      "layerId": "00000000-0000-0000-0000-000000000000",
+      "assetType": "tree",
+      "style": "pine",
+      "variant": "snowy \u2744",
+      "assetVersion": 0,
+      "x": 3329.713,
+      "y": 994.89136,
+      "size": 0.7406655,
+      "rotation": -90,
+      "mirrorX": false,
+      "seed": -2147483648
+    }
+  ],
+  "pack": "SVJPMQMAAAAHAAAABAB0cmVlAwBvYWsHAGRlZmF1bHQFAGhvdXNlBwBjb3R0YWdlBABwaW5lCQBzbm93eSDinYQAAABoLAEAQtd9RL5d/sPR1Oi7gqRgfZ6iV0C7jpDHefDdrwAAAQACAAEAAAAAALuY7ERkO3ZEiM9RPwAAAABy\u002BidizN3u/6q7iJl3ZlVEMyIRAIKkYH2eoldAu46Qx3nw3a8DAAQAAgAAAAMAAAAAAEjBzczMPQAAAEAAADVC\u002Bf///xOoBgDrVL1MqpWPIZcVHywAAAAAAAAAAAAAAAAAAAAAAAAFAAYAAAAAAAAAaBtQRQy5eERBnD0/AAC0wgAAAIA="
+}

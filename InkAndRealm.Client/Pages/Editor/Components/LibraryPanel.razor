@@ -1,0 +1,132 @@
+@using InkAndRealm.Client.Pages.Editor.State
+
+<aside class="library-panel" aria-label="Library">
+    <div class="library-head">
+        <div class="library-title">Library<small>Choose something to place</small></div>
+        <button class="btn btn-ghost btn-icon btn-sm" @onclick="Collapse" title="Hide library" aria-label="Hide library">
+            <Icon Name="chevron-left" Size="17" />
+        </button>
+    </div>
+    <div class="library-search">
+        <div class="search-field">
+            <Icon Name="search" Size="15" />
+            <input class="form-control" type="search" placeholder="Search assets" aria-label="Search assets"
+                   @bind="_search" @bind:event="oninput" />
+        </div>
+    </div>
+    <div class="library-body">
+        @{ var any = false; }
+        @foreach (var (typeId, type) in Types)
+        {
+            var styles = Styles(typeId, type.DisplayName);
+            if (styles.Count == 0) continue;
+            any = true;
+            var activeType = string.Equals(Ctx.Session.PlaceType, typeId, StringComparison.OrdinalIgnoreCase);
+            var collapsed = string.IsNullOrWhiteSpace(_search) && _collapsed.Contains(typeId);
+            var current = activeType ? Ctx.Session.PlaceStyle : Ctx.Session.RememberedStyles.GetValueOrDefault(typeId, styles[0]);
+            var isCharacter = typeId == "character";
+            <section class="library-category @(activeType ? "is-active" : "") @(collapsed ? "is-collapsed" : "")">
+                <button class="library-category-head" aria-expanded="@(!collapsed)" @onclick="() => Toggle(typeId)">
+                    <span class="library-category-glyph"><Icon Name="@Glyph(typeId)" Size="15" /></span>
+                    <span class="library-category-name">@type.DisplayName</span>
+                    <span class="library-category-count">@styles.Count</span>
+                    <Icon Name="chevron-down" Size="15" Class="library-category-chevron" />
+                </button>
+                @if (!collapsed)
+                {
+                    <div class="library-category-hint"><Icon Name="info" Size="13" /> @Hint(type)</div>
+                    <div class="library-grid" role="listbox" aria-label="@type.DisplayName">
+                        @foreach (var style in styles)
+                        {
+                            var isCurrent = string.Equals(style, current, StringComparison.OrdinalIgnoreCase);
+                            var label = Ctx.Assets.GetStyleDisplayName(typeId, style) ?? style;
+                            var url = Ctx.Assets.GetPreviewUrl(typeId, style);
+                            <button class="library-tile @(isCurrent && activeType ? "is-selected" : "") @(isCurrent && !activeType ? "is-remembered" : "")"
+                                    role="option"
+                                    aria-selected="@(isCurrent && activeType)"
+                                    title="@label"
+                                    @onclick="() => Choose(typeId, style)">
+                                @if (isCharacter)
+                                {
+                                    <span class="library-tile-art"><AssetThumb Type="@typeId" Style="@style" /></span>
+                                }
+                                else
+                                {
+                                    <span class="library-tile-art"><img src="@url" alt="" /></span>
+                                }
+                                <span class="library-tile-label">@label</span>
+                            </button>
+                        }
+                    </div>
+                }
+            </section>
+        }
+        @if (!any)
+        {
+            <div class="library-empty">
+                @(string.IsNullOrWhiteSpace(_search) ? "The asset library couldn't be loaded." : $"No assets match “{_search.Trim()}”.")
+            </div>
+        }
+    </div>
+</aside>
+
+@code {
+    [Parameter, EditorRequired] public EditorContext Ctx { get; set; } = null!;
+    [Parameter] public EventCallback OnChosen { get; set; }
+
+    private string _search = string.Empty;
+    private readonly HashSet<string> _collapsed = new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly string[] PreferredOrder = { "tree", "house", "character" };
+
+    // Placeable registry types: built-in ones first, then the rest by name.
+    private IEnumerable<(string Id, InkAndRealm.Client.Assets.AssetTypeInfo Type)> Types =>
+        (Ctx.Assets.Registry?.Types ?? new())
+            .Where(t => t.Value.Kind == "object" && t.Value.StyleOrder.Count > 0)
+            .OrderBy(t => Array.IndexOf(PreferredOrder, t.Key) is var i && i >= 0 ? i : PreferredOrder.Length)
+            .ThenBy(t => t.Value.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .Select(t => (t.Key, t.Value));
+
+    private List<string> Styles(string typeId, string typeName)
+    {
+        var styles = Ctx.Assets.GetStyleIds(typeId);
+        var query = _search.Trim();
+        if (query.Length == 0 || typeName.Contains(query, StringComparison.OrdinalIgnoreCase)) return styles.ToList();
+        return styles.Where(s => (Ctx.Assets.GetStyleDisplayName(typeId, s) ?? s).Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    private static string Glyph(string typeId) => typeId switch
+    {
+        "tree" => "tree",
+        "house" => "home",
+        "character" => "user",
+        _ => "mountain"
+    };
+
+    private static string Hint(InkAndRealm.Client.Assets.AssetTypeInfo type) =>
+        type.Tools.Contains("brush")
+            ? "Place one at a time (P) or scatter many with the brush (B)."
+            : "Place one at a time (P).";
+
+    private void Toggle(string typeId)
+    {
+        if (!_collapsed.Remove(typeId)) _collapsed.Add(typeId);
+    }
+
+    private async Task Choose(string typeId, string style)
+    {
+        var session = Ctx.Session;
+        session.RememberedStyles[session.PlaceType] = session.PlaceStyle;
+        session.PlaceType = typeId;
+        session.PlaceStyle = style;
+        session.RememberedStyles[typeId] = style;
+        if (Ctx.Assets.GetType(typeId)?.FixedSize == true) session.PlaceSize = 1f;
+        await OnChosen.InvokeAsync();
+    }
+
+    private void Collapse()
+    {
+        Ctx.Session.LibraryCollapsed = true;
+        Ctx.RequestUi();
+    }
+}

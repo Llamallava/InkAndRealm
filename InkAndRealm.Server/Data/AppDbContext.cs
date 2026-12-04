@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace InkAndRealm.Server.Data;
 
@@ -9,155 +10,102 @@ public sealed class AppDbContext : DbContext
     {
     }
 
-    public DbSet<UserEntity> Users => Set<UserEntity>();
-    public DbSet<SessionEntity> Sessions => Set<SessionEntity>();
-    public DbSet<MapEntity> Maps => Set<MapEntity>();
-    public DbSet<MapShareEntity> MapShares => Set<MapShareEntity>();
-    public DbSet<MapLayerEntity> MapLayers => Set<MapLayerEntity>();
-    public DbSet<FeatureEntity> Features => Set<FeatureEntity>();
-    public DbSet<FeaturePointEntity> FeaturePoints => Set<FeaturePointEntity>();
-    public DbSet<TownStructureEntity> TownStructures => Set<TownStructureEntity>();
-    public DbSet<FeatureRelationshipEntity> FeatureRelationships => Set<FeatureRelationshipEntity>();
-    public DbSet<TreeNodePositionEntity> TreeNodePositions => Set<TreeNodePositionEntity>();
+    public DbSet<UserRow> Users => Set<UserRow>();
+    public DbSet<SessionRow> Sessions => Set<SessionRow>();
+    public DbSet<MapRow> Maps => Set<MapRow>();
+    public DbSet<MapShareRow> MapShares => Set<MapShareRow>();
+    public DbSet<LayerRow> Layers => Set<LayerRow>();
+    public DbSet<PlacedObjectRow> PlacedObjects => Set<PlacedObjectRow>();
+    public DbSet<CharacterRow> Characters => Set<CharacterRow>();
+    public DbSet<RelationshipRow> Relationships => Set<RelationshipRow>();
+    public DbSet<TitleRow> Titles => Set<TitleRow>();
+    public DbSet<RegionChunkRow> RegionChunks => Set<RegionChunkRow>();
+    public DbSet<BiomeRow> Biomes => Set<BiomeRow>();
+    public DbSet<RiverRow> Rivers => Set<RiverRow>();
+    public DbSet<ElevationSourceRow> ElevationSources => Set<ElevationSourceRow>();
+    public DbSet<TreeNodeRow> TreeNodes => Set<TreeNodeRow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.Entity<FeatureEntity>()
-            .HasDiscriminator<string>("FeatureType")
-            .HasValue<TitleFeatureEntity>("Title")
-            .HasValue<TreeFeatureEntity>("Tree")
-            .HasValue<HouseFeatureEntity>("House")
-            .HasValue<LandFeatureEntity>("Land")
-            .HasValue<WaterFeatureEntity>("Water")
-            .HasValue<BridgeFeatureEntity>("Bridge")
-            .HasValue<TownFeatureEntity>("Town")
-            .HasValue<CharacterFeatureEntity>("Character")
-            .HasValue<AssetFeatureEntity>("Asset")
-            .HasValue<ElevationFeatureEntity>("Elevation");
-
-        modelBuilder.Entity<MapEntity>()
-            .HasMany(map => map.Features)
-            .WithOne(feature => feature.Map)
-            .HasForeignKey(feature => feature.MapId)
-            .OnDelete(DeleteBehavior.Cascade);
-
-        modelBuilder.Entity<MapEntity>()
-            .HasMany(map => map.Layers)
-            .WithOne(layer => layer.Map)
-            .HasForeignKey(layer => layer.MapId)
-            .OnDelete(DeleteBehavior.Cascade);
-
-        modelBuilder.Entity<MapEntity>()
-            .HasOne(map => map.Share)
-            .WithOne(share => share.Map)
-            .HasForeignKey<MapShareEntity>(share => share.MapId)
-            .OnDelete(DeleteBehavior.Cascade);
-
-        modelBuilder.Entity<MapLayerEntity>()
-            .HasIndex(layer => new { layer.MapId, layer.LayerIndex })
-            .IsUnique();
-
-        modelBuilder.Entity<UserEntity>()
-            .HasMany(user => user.Maps)
-            .WithOne(map => map.User)
-            .HasForeignKey(map => map.UserId)
-            .OnDelete(DeleteBehavior.SetNull);
-
-        modelBuilder.Entity<UserEntity>()
-            .HasMany(user => user.Sessions)
-            .WithOne(session => session.User)
-            .HasForeignKey(session => session.UserId)
-            .OnDelete(DeleteBehavior.Cascade);
-
-        modelBuilder.Entity<FeatureEntity>()
-            .HasMany(feature => feature.Points)
-            .WithOne(point => point.Feature)
-            .HasForeignKey(point => point.FeatureId)
-            .OnDelete(DeleteBehavior.Cascade);
-
-        modelBuilder.Entity<TownFeatureEntity>()
-            .HasMany(town => town.Structures)
-            .WithOne(structure => structure.Town)
-            .HasForeignKey(structure => structure.TownFeatureId)
-            .OnDelete(DeleteBehavior.Cascade);
-
-        modelBuilder.Entity<TitleFeatureEntity>()
-            .Property(feature => feature.Size)
-            .HasColumnName("TitleFeatureEntity_Size");
-
-        // Several feature types have a Size; pin each to its column so adding a new type can't make
-        // EF rename an existing one (which would orphan saved sizes).
-        modelBuilder.Entity<HouseFeatureEntity>()
-            .Property(feature => feature.Size)
-            .HasColumnName("Size");
-
-        modelBuilder.Entity<TreeFeatureEntity>()
-            .Property(feature => feature.Size)
-            .HasColumnName("TreeFeatureEntity_Size");
-
-        modelBuilder.Entity<AssetFeatureEntity>()
-            .Property(feature => feature.Size)
-            .HasColumnName("AssetFeatureEntity_Size");
-
-        modelBuilder.Entity<LandFeatureEntity>()
-            .Property(feature => feature.ElevationType)
-            .HasConversion<string>();
-
-        modelBuilder.Entity<WaterFeatureEntity>()
-            .Property(feature => feature.WaterType)
-            .HasConversion<string>();
-
-        modelBuilder.Entity<BridgeFeatureEntity>()
-            .Property(feature => feature.BridgeType)
-            .HasConversion<string>();
-
-        modelBuilder.Entity<TownFeatureEntity>()
-            .Property(feature => feature.TownType)
-            .HasConversion<string>();
-
-        modelBuilder.Entity<TownStructureEntity>()
-            .Property(structure => structure.TownStructureType)
-            .HasConversion<string>();
-
-        // Generic placed assets: registry ids are short kebab-case strings.
-        modelBuilder.Entity<AssetFeatureEntity>(asset =>
+        modelBuilder.Entity<UserRow>(user =>
         {
-            asset.Property(a => a.AssetType).HasMaxLength(64);
-            asset.Property(a => a.Style).HasMaxLength(64);
-            asset.Property(a => a.Variant).HasMaxLength(64);
+            user.ToTable("Users");
+            user.HasIndex(u => u.UsernameNormalized).IsUnique();
+            user.Property(u => u.Username).HasMaxLength(64);
+            user.Property(u => u.UsernameNormalized).HasMaxLength(64);
+            user.Property(u => u.PasswordHash).HasMaxLength(128);
         });
 
-        // Elevation regions: every column is prefixed so it can't collide with another feature type's.
-        modelBuilder.Entity<ElevationFeatureEntity>(elevation =>
+        modelBuilder.Entity<SessionRow>(session =>
         {
-            elevation.Property(e => e.HeightMeters).HasColumnName("ElevationHeightMeters");
-            elevation.Property(e => e.SlopeAngle).HasColumnName("ElevationSlopeAngle");
-            elevation.Property(e => e.WallStyle).HasColumnName("ElevationWallStyle").HasMaxLength(64);
-            elevation.Property(e => e.ShowWallFaces).HasColumnName("ElevationShowWallFaces");
-            elevation.Property(e => e.ShowHatching).HasColumnName("ElevationShowHatching");
-            elevation.Property(e => e.ShowContours).HasColumnName("ElevationShowContours");
-            elevation.Property(e => e.ShowRimOutline).HasColumnName("ElevationShowRimOutline");
-            elevation.Property(e => e.ContourIntervalMeters).HasColumnName("ElevationContourIntervalMeters");
+            session.ToTable("Sessions");
+            session.HasIndex(s => s.TokenHash).IsUnique();
+            session.Property(s => s.TokenHash).HasMaxLength(32);
+            session.HasOne(s => s.User).WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
-        modelBuilder.Entity<FeatureRelationshipEntity>()
-            .HasOne(relationship => relationship.SourceCharacter)
-            .WithMany(character => character.Relationships)
-            .HasForeignKey(relationship => relationship.SourceCharacterId)
-            .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<MapRow>(map =>
+        {
+            map.ToTable("Maps");
+            map.HasKey(m => m.Id);
+            map.HasIndex(m => m.OwnerId);
+            map.HasIndex(m => new { m.IsPublished, m.PublishedUtc });
+            map.Property(m => m.Name).HasMaxLength(128);
+            map.Property(m => m.Background).HasMaxLength(16);
+            map.Property(m => m.MapStyle).HasMaxLength(16);
+            map.HasOne(m => m.Owner).WithMany().HasForeignKey(m => m.OwnerId).OnDelete(DeleteBehavior.Cascade);
+        });
 
-        modelBuilder.Entity<FeatureRelationshipEntity>()
-            .HasOne(relationship => relationship.TargetFeature)
-            .WithMany()
-            .HasForeignKey(relationship => relationship.TargetFeatureId)
-            .OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<MapShareRow>(share =>
+        {
+            share.ToTable("MapShares");
+            share.HasKey(s => s.MapId);
+            share.HasIndex(s => s.ShareCode).IsUnique();
+            share.Property(s => s.ShareCode).HasMaxLength(16);
+            share.HasOne<MapRow>().WithOne().HasForeignKey<MapShareRow>(s => s.MapId).OnDelete(DeleteBehavior.Cascade);
+        });
 
-        modelBuilder.Entity<TreeNodePositionEntity>()
-            .HasOne(position => position.Map)
-            .WithMany()
-            .HasForeignKey(position => position.MapId)
-            .OnDelete(DeleteBehavior.Cascade);
+        Content<LayerRow>(modelBuilder, "Layers", e => e.Property(r => r.Name).HasMaxLength(128));
+        Content<PlacedObjectRow>(modelBuilder, "PlacedObjects", e =>
+        {
+            e.Property(r => r.AssetType).HasMaxLength(64);
+            e.Property(r => r.Style).HasMaxLength(64);
+            e.Property(r => r.Variant).HasMaxLength(64);
+        });
+        Content<CharacterRow>(modelBuilder, "Characters", e =>
+        {
+            e.Property(r => r.Style).HasMaxLength(64);
+            e.Property(r => r.Name).HasMaxLength(128);
+            e.Property(r => r.Occupation).HasMaxLength(128);
+            e.Property(r => r.Background).HasMaxLength(4000);
+            e.Property(r => r.Personality).HasMaxLength(4000);
+        });
+        Content<RelationshipRow>(modelBuilder, "Relationships", e =>
+        {
+            e.Property(r => r.Type).HasMaxLength(256);
+            e.Property(r => r.Description).HasMaxLength(1000);
+        });
+        Content<TitleRow>(modelBuilder, "Titles", e => e.Property(r => r.Name).HasMaxLength(128));
+        Content<RegionChunkRow>(modelBuilder, "RegionChunks", e => e.HasIndex(r => new { r.MapId, r.OwnerId }));
+        Content<BiomeRow>(modelBuilder, "Biomes", e => e.Property(r => r.Style).HasMaxLength(64));
+        Content<RiverRow>(modelBuilder, "Rivers", e => e.Property(r => r.Style).HasMaxLength(64));
+        Content<ElevationSourceRow>(modelBuilder, "ElevationSources", e => e.Property(r => r.SourceKind).HasMaxLength(32));
+        Content<TreeNodeRow>(modelBuilder, "TreeNodes", _ => { });
+    }
 
-        base.OnModelCreating(modelBuilder);
+    // GUID primary key, nonclustered; rows are clustered by map (every query is per map, and random
+    // GUIDs would fragment a clustered primary key). Deleting a map deletes its content.
+    private static void Content<TRow>(ModelBuilder modelBuilder, string table, Action<EntityTypeBuilder<TRow>> configure)
+        where TRow : ContentRow
+    {
+        modelBuilder.Entity<TRow>(entity =>
+        {
+            entity.ToTable(table);
+            entity.HasKey(r => r.Id).IsClustered(false);
+            entity.HasIndex(r => r.MapId).IsClustered();
+            entity.Property(r => r.Id).ValueGeneratedNever();
+            entity.HasOne<MapRow>().WithMany().HasForeignKey(r => r.MapId).OnDelete(DeleteBehavior.Cascade);
+            configure(entity);
+        });
     }
 }

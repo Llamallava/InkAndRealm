@@ -1,0 +1,23 @@
+// What the canvas tells C#: user intents in world meters. Plain pointer movement never crosses
+// interop; strokes are batched to at most one message per animation frame.
+
+export interface GroundPoint {
+  x: number;
+  y: number;
+}
+
+export type Intent =
+  | { type: "select"; ids: string[]; mode: "replace" | "add" | "toggle" }
+  | { type: "open"; id: string; kind: string }
+  | { type: "move"; moves: { id: string; kind: string; x: number; y: number }[] }
+  | { type: "place"; x: number; y: number; onCliff: boolean }
+  | { type: "stroke"; phase: "begin" | "segment" | "end"; points: number[]; radius: number; erase: boolean }
+  | { type: "polygon"; points: number[] }
+  | { type: "click"; x: number; y: number; hitId: string | null; hitKind: string | null }
+  | { type: "shapeEdit"; points: number[] }
+  | { type: "vertex"; index: number }
+  | { type: "view"; x: number; y: number; zoom: number; width: number }
+  | { type: "key"; key: string; code: string; ctrl: boolean; shift: boolean; alt: boolean }
+  | { type: "cancel" };
+
+export type IntentSink = (intent: Intent) => Promise<unknown>;

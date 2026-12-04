@@ -1,0 +1,77 @@
+@using InkAndRealm.Client.Pages.Editor.State
+
+<aside class="map-editor-sidebar" aria-label="Tools">
+    <button class="map-editor-tool-button @(!Ctx.Session.LibraryCollapsed ? "is-toggled" : "")"
+            aria-label="@(Ctx.Session.LibraryCollapsed ? "Show library" : "Hide library")"
+            aria-pressed="@(!Ctx.Session.LibraryCollapsed)"
+            @onclick="ToggleLibrary">
+        <Icon Name="panel-left" Size="20" />
+        <span class="map-editor-tool-tooltip" role="tooltip">
+            <span class="tooltip-head">Library</span>
+            <span class="tooltip-desc">@(Ctx.Session.LibraryCollapsed ? "Show" : "Hide") the trees, buildings and characters you can place.</span>
+        </span>
+    </button>
+    <div class="tool-rail-sep"></div>
+    <div class="map-editor-tool-grid" role="group" aria-label="Tool selection">
+        @foreach (var tool in Definitions)
+        {
+            var active = Ctx.Session.Tool == tool.Kind;
+            <button class="map-editor-tool-button @(active ? "is-active" : "")"
+                    aria-label="@tool.Label"
+                    aria-pressed="@active"
+                    @onclick="() => OnTool.InvokeAsync(tool.Kind)">
+                <Icon Name="@tool.Icon" Size="20" />
+                <span class="map-editor-tool-tooltip" role="tooltip">
+                    <span class="tooltip-head">@tool.Label <kbd>@tool.Shortcut</kbd></span>
+                    <span class="tooltip-desc">@tool.Description</span>
+                </span>
+            </button>
+        }
+    </div>
+    <div class="tool-rail-spacer"></div>
+    <div class="tool-rail-sep"></div>
+    <button class="map-editor-tool-button" disabled="@(!Ctx.History.CanUndo && !Ctx.History.InTransaction)" aria-label="Undo" @onclick="Ctx.Undo">
+        <Icon Name="undo" Size="19" />
+        <span class="map-editor-tool-tooltip" role="tooltip">
+            <span class="tooltip-head">Undo <kbd>Ctrl Z</kbd></span>
+            @if (Ctx.History.UndoLabel is { } undo)
+            {
+                <span class="tooltip-desc">@undo</span>
+            }
+        </span>
+    </button>
+    <button class="map-editor-tool-button" disabled="@(!Ctx.History.CanRedo)" aria-label="Redo" @onclick="Ctx.Redo">
+        <Icon Name="redo" Size="19" />
+        <span class="map-editor-tool-tooltip" role="tooltip">
+            <span class="tooltip-head">Redo <kbd>Ctrl Y</kbd></span>
+            @if (Ctx.History.RedoLabel is { } redo)
+            {
+                <span class="tooltip-desc">@redo</span>
+            }
+        </span>
+    </button>
+</aside>
+
+@code {
+    [Parameter, EditorRequired] public EditorContext Ctx { get; set; } = null!;
+    [Parameter] public EventCallback<ToolKind> OnTool { get; set; }
+
+    public sealed record ToolDefinition(ToolKind Kind, string Label, string Icon, string Shortcut, string Description);
+
+    public static readonly ToolDefinition[] Definitions =
+    {
+        new(ToolKind.Select, "Select", "cursor", "V", "Click to select and open, drag to move. Shift-drag selects an area. Drag empty ground to pan."),
+        new(ToolKind.Place, "Place", "pin", "P", "Place one of what the library has selected, where you click."),
+        new(ToolKind.Scatter, "Scatter", "brush", "B", "Paint many at once. Right-drag erases what you're scattering."),
+        new(ToolKind.Erase, "Erase", "eraser", "E", "Brush over things to remove them."),
+        new(ToolKind.Elevation, "Raise & lower", "mountain", "H", "Draw an outline to raise a hill or plateau, or sink a basin. Click points, or drag a lasso."),
+        new(ToolKind.ElevationEdit, "Edit elevation", "elevation", "G", "Click raised or lowered ground to reshape it and change its height and slopes."),
+        new(ToolKind.Title, "Title", "type", "T", "Click to add a name to the map. Click something to name it."),
+    };
+
+    private void ToggleLibrary()
+    {
+        Ctx.Session.LibraryCollapsed = !Ctx.Session.LibraryCollapsed;
+        Ctx.RequestUi();
+    }
+}

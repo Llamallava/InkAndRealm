@@ -1,4 +1,4 @@
-﻿@using InkAndRealm.Shared
+@using InkAndRealm.Shared
 @using InkAndRealm.Client.State
 @inject HttpClient Http
 @inject UserState UserState
@@ -180,7 +180,8 @@
 
     private async Task LogoutAsync()
     {
-        await UserState.SetUserAsync(null);
+        // Ends the session on the server too, then forgets it here.
+        await UserState.SignOutAsync();
         await OnCompleted.InvokeAsync();
     }
 }

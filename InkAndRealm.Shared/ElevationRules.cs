@@ -4,8 +4,6 @@ namespace InkAndRealm.Shared;
 // starting values chosen to be tuned later; the server clamps to them on save.
 public static class ElevationRules
 {
-    public const string FeatureType = "Elevation";
-
     // Height of one region relative to the ground it sits on.
     public const float MinHeightMagnitude = 0.5f;
     public const float MaxRelativeHeightMeters = 2_000f;
@@ -38,9 +36,6 @@ public static class ElevationRules
     // 1.5 times its average, so a slope of width w and height h is steepest at 1.5 * h / w.
     public const float ProfileMaxSlope = 1.5f;
 
-    public static bool IsElevation(AreaPolygonDto? polygon) =>
-        polygon is not null && string.Equals(polygon.FeatureType, FeatureType, StringComparison.OrdinalIgnoreCase);
-
     public static float ClampHeight(float meters)
     {
         if (!float.IsFinite(meters)) return DefaultHeightMeters;
@@ -64,70 +59,6 @@ public static class ElevationRules
         if (angleDegrees >= MaxSlopeAngle - 1e-4) return 0d;
         return ProfileMaxSlope * Math.Abs(height) / Math.Tan(angleDegrees * Math.PI / 180d);
     }
-
-    // A copy of the region settings with every value inside the limits and one vertex angle per point.
-    public static ElevationDto Normalize(ElevationDto? source, int pointCount)
-    {
-        source ??= new ElevationDto();
-        var angles = new List<float?>(pointCount);
-        for (var i = 0; i < pointCount; i++)
-        {
-            var value = source.VertexSlopeAngles is not null && i < source.VertexSlopeAngles.Count
-                ? source.VertexSlopeAngles[i]
-                : null;
-            angles.Add(value.HasValue ? ClampAngle(value.Value) : null);
-        }
-
-        return new ElevationDto
-        {
-            HeightMeters = ClampHeight(source.HeightMeters),
-            SlopeAngle = ClampAngle(source.SlopeAngle),
-            VertexSlopeAngles = angles,
-            WallStyle = string.IsNullOrWhiteSpace(source.WallStyle) ? null : source.WallStyle.Trim(),
-            ShowWallFaces = source.ShowWallFaces,
-            ShowHatching = source.ShowHatching,
-            ShowContours = source.ShowContours,
-            ShowRimOutline = source.ShowRimOutline,
-            ContourIntervalMeters = source.ContourIntervalMeters.HasValue
-                ? ClampContourInterval(source.ContourIntervalMeters.Value)
-                : null
-        };
-    }
-
-    public static ElevationDisplayDto Normalize(ElevationDisplayDto? source)
-    {
-        source ??= new ElevationDisplayDto();
-        return new ElevationDisplayDto
-        {
-            ShowWallFaces = source.ShowWallFaces,
-            ShowHatching = source.ShowHatching,
-            ShowContours = source.ShowContours,
-            ShowRimOutline = source.ShowRimOutline,
-            ContourIntervalMeters = ClampContourInterval(source.ContourIntervalMeters)
-        };
-    }
-
-    public static ElevationDto Clone(ElevationDto source) => new()
-    {
-        HeightMeters = source.HeightMeters,
-        SlopeAngle = source.SlopeAngle,
-        VertexSlopeAngles = source.VertexSlopeAngles?.ToList() ?? new List<float?>(),
-        WallStyle = source.WallStyle,
-        ShowWallFaces = source.ShowWallFaces,
-        ShowHatching = source.ShowHatching,
-        ShowContours = source.ShowContours,
-        ShowRimOutline = source.ShowRimOutline,
-        ContourIntervalMeters = source.ContourIntervalMeters
-    };
-
-    public static ElevationDisplayDto Clone(ElevationDisplayDto source) => new()
-    {
-        ShowWallFaces = source.ShowWallFaces,
-        ShowHatching = source.ShowHatching,
-        ShowContours = source.ShowContours,
-        ShowRimOutline = source.ShowRimOutline,
-        ContourIntervalMeters = source.ContourIntervalMeters
-    };
 
     public static string FormatHeight(float meters)
     {

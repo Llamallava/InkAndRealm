@@ -1,4 +1,5 @@
 using InkAndRealm.Shared;
+using InkAndRealm.Shared.Document;
 
 namespace InkAndRealm.Server.Dev;
 
@@ -13,13 +14,13 @@ public static class BenchmarkMapGenerator
 
     public sealed record BenchObject(string AssetType, string Style, float X, float Y, float Size, int Seed);
 
-    public sealed record BenchRegion(List<MapPointDto> Points, float HeightMeters, float SlopeAngle);
+    public sealed record BenchRegion(Guid Id, List<MapPoint> Points, float HeightMeters, float SlopeAngle);
 
     public sealed record BenchMap(
         string Name,
         float Width,
         float Height,
-        List<MapPointDto> Land,
+        List<MapPoint> Land,
         List<BenchRegion> Regions,
         List<BenchObject> Objects,
         List<BenchObject> Characters);
@@ -33,7 +34,7 @@ public static class BenchmarkMapGenerator
         var rng = new Random(seed + objectCount);
         var land = Blob(MapWidth / 2f, MapHeight / 2f, MapWidth * 0.46f, MapHeight * 0.44f, 96, 0.06f, rng);
         var regions = BuildRegions(rng);
-        var model = ElevationModel.Build(regions.Select(ToPolygon));
+        var model = ElevationModel.Build(regions.Select(ToSpec));
 
         var objects = new List<BenchObject>(objectCount);
         var characters = new List<BenchObject>();
@@ -65,17 +66,8 @@ public static class BenchmarkMapGenerator
         return new BenchMap($"Benchmark {objectCount:N0}", MapWidth, MapHeight, land, regions, objects, characters);
     }
 
-    public static AreaPolygonDto ToPolygon(BenchRegion region) => new()
-    {
-        FeatureType = ElevationRules.FeatureType,
-        Points = region.Points,
-        Elevation = new ElevationDto
-        {
-            HeightMeters = region.HeightMeters,
-            SlopeAngle = region.SlopeAngle,
-            VertexSlopeAngles = region.Points.Select(_ => (float?)null).ToList()
-        }
-    };
+    public static ElevationModel.RegionSpec ToSpec(BenchRegion region) =>
+        new(region.Id, region.Points, region.HeightMeters, region.SlopeAngle, null);
 
     // 18 top-level regions on a 6×3 grid; two of them get a nested inner region (20 in all).
     private static List<BenchRegion> BuildRegions(Random rng)
@@ -102,7 +94,7 @@ public static class BenchmarkMapGenerator
                 var rx = Math.Max(cellW * 0.38f - slope * 0.5f, 40f);
                 var ry = Math.Max(cellH * 0.38f - slope * 0.5f, 40f);
                 var outer = Blob(cx, cy, rx, ry, 48, 0.08f, rng);
-                regions.Add(new BenchRegion(outer, height, angle));
+                regions.Add(new BenchRegion(NextGuid(rng), outer, height, angle));
                 if (height > 0)
                 {
                     candidates.Add((cx, cy, Math.Min(rx, ry)));
@@ -121,8 +113,8 @@ public static class BenchmarkMapGenerator
             foreach (var factor in new[] { 0.4f, 0.3f, 0.2f, 0.12f, 0.07f })
             {
                 var r = radius * factor;
-                regions.Add(new BenchRegion(Blob(cx, cy, r, r, 32, 0.03f, rng), 12f, 60f));
-                if (ElevationModel.Validate(regions.Select(ToPolygon).ToList()) is null)
+                regions.Add(new BenchRegion(NextGuid(rng), Blob(cx, cy, r, r, 32, 0.03f, rng), 12f, 60f));
+                if (ElevationModel.Validate(regions.Select(ToSpec).ToList()) is null)
                 {
                     break;
                 }
@@ -132,7 +124,7 @@ public static class BenchmarkMapGenerator
         }
 
         // 18 top-level regions plus up to 2 nested ones.
-        var message = ElevationModel.Validate(regions.Select(ToPolygon).ToList());
+        var message = ElevationModel.Validate(regions.Select(ToSpec).ToList());
         if (message is not null)
         {
             throw new InvalidOperationException($"Benchmark elevation regions are invalid: {message}");
@@ -141,26 +133,29 @@ public static class BenchmarkMapGenerator
         return regions;
     }
 
-    private static List<MapPointDto> Blob(float cx, float cy, float rx, float ry, int count, float wobble, Random rng)
+    private static Guid NextGuid(Random rng)
+    {
+        var bytes = new byte[16];
+        rng.NextBytes(bytes);
+        return new Guid(bytes);
+    }
+
+    private static List<MapPoint> Blob(float cx, float cy, float rx, float ry, int count, float wobble, Random rng)
     {
         var phase1 = rng.NextDouble() * Math.PI * 2;
         var phase2 = rng.NextDouble() * Math.PI * 2;
-        var points = new List<MapPointDto>(count);
+        var points = new List<MapPoint>(count);
         for (var i = 0; i < count; i += 1)
         {
             var t = i / (double)count * Math.PI * 2;
             var r = 1 + wobble * (Math.Sin(3 * t + phase1) + 0.5 * Math.Sin(7 * t + phase2));
-            points.Add(new MapPointDto
-            {
-                X = (float)(cx + Math.Cos(t) * rx * r),
-                Y = (float)(cy + Math.Sin(t) * ry * r)
-            });
+            points.Add(new MapPoint((float)(cx + Math.Cos(t) * rx * r), (float)(cy + Math.Sin(t) * ry * r)));
         }
 
         return points;
     }
 
-    private static bool InsidePolygon(List<MapPointDto> polygon, float x, float y)
+    private static bool InsidePolygon(List<MapPoint> polygon, float x, float y)
     {
         var inside = false;
         for (int i = 0, j = polygon.Count - 1; i < polygon.Count; j = i++)

@@ -42,3 +42,6 @@ InkAndRealm.Client/wwwroot/js/dist/
 
 # Asset tooling (tools/assets): review-sheet output
 tools/assets/out/
+
+# End-to-end run screenshots and downloads (tools/bench/e2e.mjs)
+tools/bench/e2e-shots/

@@ -7,7 +7,7 @@ namespace InkAndRealm.Client.Assets;
 
 // Reads wwwroot/assets/registry.json (built by tools/assets) so menus, previews and sizes come from
 // the asset registry instead of hard-coded lists. The canvas renderer reads the same file in
-// wwwroot/js/assetRegistry.js. If the file can't be loaded, every lookup returns null/empty and the
+// ts/src/shared/assets.ts. If the file can't be loaded, every lookup returns null/empty and the
 // callers fall back to their built-in defaults.
 public sealed class AssetCatalog
 {

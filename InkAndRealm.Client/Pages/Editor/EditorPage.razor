@@ -1,0 +1,214 @@
+@page "/editor/{MapId:guid}"
+@using InkAndRealm.Client.Pages.Editor.Components
+@using InkAndRealm.Client.Pages.Editor.Services
+@using InkAndRealm.Client.Pages.Editor.State
+
+<PageTitle>@(_ctx?.Settings.Name ?? "Map") · Ink & Realm</PageTitle>
+<NavigationLock OnBeforeInternalNavigation="OnBeforeNavigationAsync" />
+
+@if (_notSignedIn)
+{
+    <div class="container-fluid map-editor-page">
+        <div class="empty-state" style="margin:3rem auto;max-width:28rem">
+            <Icon Name="lock" Size="44" Stroke="1.2" Class="empty-state-art" />
+            <h2 class="empty-state-title">Sign in to edit</h2>
+            <p class="empty-state-text">Your maps are kept with your account. Sign in from the top right, then open the map again.</p>
+            <a class="btn btn-primary" href="my-maps">Go to My Maps</a>
+        </div>
+    </div>
+}
+else if (_loadError is not null)
+{
+    <div class="container-fluid map-editor-page">
+        <div class="empty-state" style="margin:3rem auto;max-width:28rem">
+            <Icon Name="compass" Size="44" Stroke="1.2" Class="empty-state-art" />
+            <h2 class="empty-state-title">Can't open this map</h2>
+            <p class="empty-state-text">@_loadError</p>
+            <div class="d-flex gap-2 justify-content-center">
+                <button class="btn btn-outline-secondary" @onclick="ReloadAsync">Try again</button>
+                <a class="btn btn-primary" href="my-maps">Back to My Maps</a>
+            </div>
+        </div>
+    </div>
+}
+else if (_ctx is null || Session is null)
+{
+    <div class="viewer-loading" style="padding:5rem 0"><Icon Name="compass" Size="34" /> Unrolling the map</div>
+}
+else
+{
+    var ctx = _ctx;
+    var session = Session;
+
+    <SectionContent SectionName="top-bar-left">
+        <div class="map-ribbon">
+            <button class="map-ribbon-back" @onclick='() => Navigation.NavigateTo("my-maps")' aria-label="Back to My Maps" title="Back to My Maps">
+                <Icon Name="arrow-left" Size="18" />
+            </button>
+            <div class="editor-title">
+                @if (_renamingMap)
+                {
+                    <input id="editor-map-name" class="editor-title-input form-control form-control-sm" @bind="_mapNameInput" @bind:event="oninput"
+                           @onblur="CommitRenameMap" @onkeydown="OnMapNameKey" maxlength="100" aria-label="Map name" />
+                }
+                else
+                {
+                    <button class="editor-title-name" title="@(ctx.ReadOnly ? ctx.Settings.Name : "Rename map")" @onclick="BeginRenameMap">@ctx.Settings.Name</button>
+                }
+                @if (_save is not null)
+                {
+                    <button class="save-chip @SaveChipClass" title="@SaveChipTooltip" @onclick="SaveNowAsync">
+                        <Icon Name="@SaveChipIcon" Size="15" />
+                        <span class="save-chip-text">@SaveChipLabel</span>
+                    </button>
+                    @if (_save.State == SaveState.Conflict)
+                    {
+                        <button class="btn btn-warning btn-sm" @onclick="ReloadAsync" title="Load the latest version of this map. Changes made here since the last save are lost.">Reload</button>
+                    }
+                }
+                else if (ctx.ReadOnly)
+                {
+                    <span class="save-chip save-chip--saved" title="You can look but not change this map."><Icon Name="eye" Size="15" /> <span class="save-chip-text">View only</span></span>
+                }
+            </div>
+            @if (!ctx.ReadOnly)
+            {
+                <nav class="map-ribbon-tabs" aria-label="Map menus">
+                    <button class="map-ribbon-tab @(_mapSettingsOpen ? "map-ribbon-tab--active" : "")" @onclick="() => _mapSettingsOpen = !_mapSettingsOpen" title="Map settings: size, background, grid">
+                        <Icon Name="sliders" Size="17" /> <span class="map-ribbon-tab-label">Map</span>
+                    </button>
+                    <button class="map-ribbon-tab @(_styleOpen ? "map-ribbon-tab--active" : "")" @onclick="() => _styleOpen = !_styleOpen" title="Map style: full colour or parchment">
+                        <Icon Name="palette" Size="17" /> <span class="map-ribbon-tab-label">Style</span>
+                    </button>
+                    <button class="map-ribbon-tab @(_treeOpen ? "map-ribbon-tab--active" : "")" @onclick="() => _treeOpen = !_treeOpen" title="Character tree: who knows whom">
+                        <Icon Name="users" Size="17" /> <span class="map-ribbon-tab-label">Characters</span>
+                    </button>
+                    <div class="map-ribbon-tab-wrapper">
+                        <button class="map-ribbon-tab @(_exportOpen ? "map-ribbon-tab--active" : "")" @onclick="() => _exportOpen = !_exportOpen" title="Export as an image">
+                            <Icon Name="download" Size="17" /> <span class="map-ribbon-tab-label">Export</span>
+                        </button>
+                        @if (_exportOpen && _bridge is not null)
+                        {
+                            <ExportMenu Bridge="_bridge" MapName="@ctx.Settings.Name" OnClose="() => _exportOpen = false" />
+                        }
+                    </div>
+                    <button class="map-ribbon-tab map-ribbon-tab--cta @(_shareOpen ? "map-ribbon-tab--active" : "")" @onclick="() => _shareOpen = !_shareOpen" title="Publish or share this map">
+                        <Icon Name="share" Size="17" /> <span class="map-ribbon-tab-label">Share</span>
+                    </button>
+                </nav>
+            }
+        </div>
+    </SectionContent>
+
+    <div class="container-fluid map-editor-page">
+        <div class="map-editor-layout">
+            @if (!ctx.ReadOnly)
+            {
+                <ToolRail Ctx="ctx" OnTool="SetTool" />
+                @if (!session.LibraryCollapsed)
+                {
+                    <LibraryPanel Ctx="ctx" OnChosen="OnPlacementChanged" />
+                }
+            }
+
+            <section class="map-editor-main stage--@session.Tool.ToString().ToLowerInvariant()">
+                <div class="map-editor-canvas-area">
+                    <div class="map-editor-canvas-card">
+                        <div class="map-editor-canvas-shell">
+                            <div class="map-editor-canvas-host" @ref="_host"></div>
+                            @if (!_canvasReady)
+                            {
+                                <div class="viewer-loading map-editor-canvas-loading"><Icon Name="compass" Size="30" /> Drawing the map</div>
+                            }
+                            @if (session.PickingRelationshipFor is not null)
+                            {
+                                <div class="map-editor-reposition-overlay" role="status">
+                                    <div class="small text-white-50">Click a character or anything on the map to connect</div>
+                                    <button class="btn btn-outline-light btn-sm" @onclick="CancelRelationship">Cancel</button>
+                                </div>
+                            }
+                        </div>
+
+                        @if (!ctx.ReadOnly && session.Panel is PanelKind.None or PanelKind.Elevation)
+                        {
+                            <ToolOptionsBar Ctx="ctx" OnToolChanged="() => SetTool(session.Tool)" />
+                        }
+
+                        @if (!string.IsNullOrWhiteSpace(session.StatusMessage) && session.Panel is PanelKind.None or PanelKind.Elevation)
+                        {
+                            <div class="stage-hint float-surface" @key="session.StatusVersion" role="status" aria-live="polite">
+                                <Icon Name="info" Size="15" />
+                                <span class="stage-hint-text">@session.StatusMessage</span>
+                            </div>
+                        }
+
+                        <div class="zoom-controls float-surface" role="group" aria-label="Zoom">
+                            <button class="zoom-btn" @onclick="() => _bridge?.ZoomBy(1f / 1.25f)" title="Zoom out (−)" aria-label="Zoom out"><Icon Name="minus" Size="16" /></button>
+                            <button class="zoom-value" @onclick="() => _bridge?.Fit()" title="Width of the map in view. Click to see the whole map.">@ViewWidthLabel</button>
+                            <button class="zoom-btn" @onclick="() => _bridge?.ZoomBy(1.25f)" title="Zoom in (+)" aria-label="Zoom in"><Icon Name="plus" Size="16" /></button>
+                            <span class="zoom-sep"></span>
+                            <button class="zoom-btn" @onclick="() => _bridge?.Fit()" title="Fit map to screen (0)" aria-label="Fit map to screen"><Icon Name="fit" Size="16" /></button>
+                        </div>
+
+                        @if (session.Panel == PanelKind.Elevation && session.EditingRegionId is { } regionId)
+                        {
+                            <ElevationInspector Ctx="ctx" RegionId="regionId" OnClose="ClosePanel" OnChanged="OnElevationEdited" OnDelete="() => DeleteEntity(regionId)" />
+                        }
+                        else if (session.Panel is PanelKind.Object or PanelKind.Character or PanelKind.Title && session.PanelId is { } panelId)
+                        {
+                            <Inspector Ctx="ctx" EntityId="panelId" OnClose="ClosePanel"
+                                       OnDelete="() => DeleteEntity(panelId)"
+                                       OnDuplicate="() => Duplicate(new[] { panelId })"
+                                       OnAddRelationship="() => StartPickingRelationship(panelId)"
+                                       OnOpen="OpenInspector"
+                                       OnFocus="(p) => _bridge?.CenterOn(p.X, p.Y, null)" />
+                        }
+
+                        <LayerPanel Ctx="ctx" OnAsk="Ask" />
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        @if (_mapSettingsOpen)
+        {
+            <MapSettingsDialog Ctx="ctx" OnClose="() => _mapSettingsOpen = false" />
+        }
+        @if (_styleOpen)
+        {
+            <StyleDialog Ctx="ctx" OnClose="() => _styleOpen = false" />
+        }
+        @if (_shareOpen)
+        {
+            <ShareDialog MapId="MapId" OnClose="() => _shareOpen = false" />
+        }
+    </div>
+
+    @if (_relationshipDraft is { } draft)
+    {
+        <RelationshipDialog Ctx="ctx" Draft="draft" OnCancel="CancelRelationship" OnConfirm="ConfirmRelationship" />
+    }
+
+    @if (_treeOpen)
+    {
+        <RelationshipTree Ctx="ctx" OnClose="() => _treeOpen = false" OnOpen="(id) => { _treeOpen = false; OpenInspector(id); }" />
+    }
+
+    @if (_confirm is { } confirm)
+    {
+        <div class="map-settings-modal-backdrop" @onclick="() => AnswerAsync(false)"></div>
+        <div class="map-settings-modal confirm-modal" role="alertdialog" aria-modal="true" aria-label="@confirm.Title">
+            <div class="map-settings-modal-header">
+                <span class="map-settings-modal-title">@confirm.Title</span>
+                <button class="dialog-close" @onclick="() => AnswerAsync(false)" aria-label="Close"><Icon Name="x" Size="18" /></button>
+            </div>
+            <div class="map-settings-modal-body">
+                <p class="dialog-lede">@confirm.Message</p>
+                <div class="d-flex gap-2 justify-content-end">
+                    <button class="btn btn-secondary" @onclick="() => AnswerAsync(false)">Cancel</button>
+                    <button class="btn @(confirm.Danger ? "btn-danger" : "btn-primary")" @onclick="() => AnswerAsync(true)">@confirm.ConfirmLabel</button>
+                </div>
+            </div>
+        </div>
+    }
+}
