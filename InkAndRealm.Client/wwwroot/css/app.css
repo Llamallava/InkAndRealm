@@ -3676,6 +3676,28 @@ input[type="color"] {
     min-width: 0;
 }
 
+.river-width-grid {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 0.35rem 0.6rem;
+    font-size: 0.86rem;
+    color: var(--text-2);
+}
+
+.river-width-grid label {
+    margin: 0;
+}
+
+.river-flows {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.86rem;
+    color: var(--text-2);
+}
+
 .elevation-inspector-actions {
     display: flex;
     justify-content: flex-end;

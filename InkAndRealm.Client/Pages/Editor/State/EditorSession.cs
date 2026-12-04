@@ -10,7 +10,8 @@ public enum ToolKind
     ElevationEdit,
     Title,
     Land,
-    Biome
+    Biome,
+    River
 }
 
 public enum RegionShape
@@ -26,7 +27,8 @@ public enum PanelKind
     Object,
     Character,
     Title,
-    Elevation
+    Elevation,
+    River
 }
 
 public enum EraseTarget
@@ -69,6 +71,11 @@ public sealed class EditorSession
     public Guid? BiomeTargetId { get; set; }
     // The id the next new biome gets (the canvas paints into it before it exists).
     public Guid NextBiomeId { get; set; } = Guid.NewGuid();
+
+    // Rivers: the mouth width of a new river in screen px, and the river being edited.
+    public int RiverWidthPx { get; set; } = 10;
+    public Guid? EditingRiverId { get; set; }
+    public int? EditingRiverVertex { get; set; }
 
     public HashSet<Guid> Selection { get; } = new();
     public Guid? ActiveLayerId { get; set; }

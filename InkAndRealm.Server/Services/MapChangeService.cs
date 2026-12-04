@@ -292,7 +292,7 @@ public sealed class MapChangeService
             await CheckDanglingAsync(_db.Characters, r => ids.Contains(r.LayerId), "Character");
             await CheckDanglingAsync(_db.Titles, r => ids.Contains(r.LayerId) || (r.TargetId != null && ids.Contains(r.TargetId.Value)), "Title");
             await CheckDanglingAsync(_db.Biomes, r => ids.Contains(r.LayerId), "Biome");
-            await CheckDanglingAsync(_db.Rivers, r => ids.Contains(r.LayerId), "River");
+            await CheckDanglingAsync(_db.Rivers, r => ids.Contains(r.LayerId) || (r.JoinsRiver != null && ids.Contains(r.JoinsRiver.Value)), "River");
             await CheckDanglingAsync(_db.ElevationSources, r => ids.Contains(r.LayerId), "Elevation source");
             await CheckDanglingAsync(_db.Relationships, r => ids.Contains(r.SourceId) || ids.Contains(r.TargetId), "Relationship");
             await CheckDanglingAsync(_db.RegionChunks, r => ids.Contains(r.OwnerId), "Region chunk");

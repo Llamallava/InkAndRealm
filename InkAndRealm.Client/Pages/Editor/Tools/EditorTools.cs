@@ -147,6 +147,7 @@ public static class Placement
         PlacedObject o => o.AssetType switch { "tree" => "tree", "house" => "building", _ => "object" },
         Title => "title",
         ElevationSource => "elevation region",
+        River => "river",
         _ => "item"
     };
 }
@@ -909,6 +910,166 @@ public sealed class BiomeTool : RegionPaintTool
         // only when the target changes keeps the stroke preview up until the tiles redraw.)
         if (intent.Type == "region" && TargetId != _sent) Activate();
         return handled;
+    }
+}
+
+// ── Rivers ───────────────────────────────────────────────────────────────────────────
+// The canvas (ts/src/editor/riverTool.ts) draws, extends, joins and reshapes rivers and sends the
+// whole path; this checks it and applies it as one change (refactor-plan.md, section G).
+
+public sealed class RiverTool : EditorToolBase
+{
+    public RiverTool(EditorContext ctx) : base(ctx) { }
+
+    public override ToolKind Kind => ToolKind.River;
+
+    public override void Activate()
+    {
+        Doc.Changed -= OnDocumentChanged;
+        Doc.Changed += OnDocumentChanged;
+        Refresh(force: true);
+    }
+
+    public override void Deactivate()
+    {
+        Doc.Changed -= OnDocumentChanged;
+        _shown = null;
+        Session.EditingRiverId = null;
+        Session.EditingRiverVertex = null;
+        if (Session.Panel == PanelKind.River) Session.ClosePanel();
+    }
+
+    private string? _shown;
+
+    // Undo, redo and inspector edits move the handles.
+    private void OnDocumentChanged(ChangeSet changeSet, ChangeDirection direction)
+    {
+        if (changeSet.Changes.Any(c => c.After is River || c.Before is River || c.After is Layer)) Refresh();
+    }
+
+    // The canvas tool, with handles on the river being edited (if it is still there and visible).
+    public void Refresh(bool force = false)
+    {
+        var river = Session.EditingRiverId is { } id ? Doc.Get<River>(id) : null;
+        if (river is null || !Doc.IsLayerVisible(river.LayerId))
+        {
+            Session.EditingRiverId = null;
+            Session.EditingRiverVertex = null;
+            if (Session.Panel == PanelKind.River) Session.ClosePanel();
+            river = null;
+        }
+
+        var points = river is null ? null : RiverEdits.PointsOf(river);
+        if (points is not null && Session.EditingRiverVertex is { } v && v >= points.Length / RiverEdits.Stride) Session.EditingRiverVertex = null;
+        var options = new
+        {
+            widthPx = Session.RiverWidthPx,
+            editing = river is null ? null : new
+            {
+                id = river.Id,
+                points,
+                joinsRiver = river.JoinsRiver,
+                selected = Session.EditingRiverVertex,
+                locked = !Ctx.CanEdit(river.LayerId)
+            }
+        };
+        // Only replace the canvas tool when what it shows changed (keeps a drawing in progress).
+        var json = System.Text.Json.JsonSerializer.Serialize(options);
+        if (!force && json == _shown) return;
+        _shown = json;
+        Ctx.Bridge.SetTool("river", options);
+    }
+
+    public void Select(Guid? riverId)
+    {
+        Session.EditingRiverId = riverId;
+        Session.EditingRiverVertex = null;
+        if (riverId is { } id) Session.OpenPanel(PanelKind.River, id);
+        else if (Session.Panel == PanelKind.River) Session.ClosePanel();
+        Refresh();
+        Ctx.RequestUi();
+    }
+
+    public override Task<bool> HandleAsync(CanvasIntent intent)
+    {
+        switch (intent.Type)
+        {
+            case "notice":
+                Ctx.Status(intent.Message);
+                return Task.FromResult(true);
+            case "click":
+                Select(intent.HitKind == "river" && intent.HitId is { } hit && Doc.Get<River>(hit) is not null ? hit : null);
+                return Task.FromResult(true);
+            case "vertex" when Session.EditingRiverId is not null:
+                Session.EditingRiverVertex = intent.Index;
+                Refresh();
+                Ctx.RequestUi();
+                return Task.FromResult(true);
+            case "river":
+                Apply(intent);
+                return Task.FromResult(true);
+            default:
+                return Task.FromResult(false);
+        }
+    }
+
+    private void Apply(CanvasIntent intent)
+    {
+        var error = RiverEdits.Clean(Ctx.Settings, intent.Path, out var points);
+        if (error is not null)
+        {
+            Ctx.Status(error);
+            Refresh(force: true);
+            return;
+        }
+
+        if (intent.Id is { } id)
+        {
+            var river = Doc.Get<River>(id);
+            if (river is null || !Ctx.CanEdit(river.LayerId))
+            {
+                Ctx.Status(river is null ? "That river no longer exists." : "That river is on a locked or hidden layer.");
+                Refresh(force: true);
+                return;
+            }
+            error = RiverEdits.CheckJoin(Doc, id, intent.JoinsRiver);
+            if (error is not null)
+            {
+                Ctx.Status(error);
+                Refresh(force: true);
+                return;
+            }
+            var updated = river with { Path = RiverEdits.Encode(points), JoinsRiver = intent.JoinsRiver };
+            var label = intent.Op switch
+            {
+                "extend" => "Extend river",
+                _ when updated.JoinsRiver != river.JoinsRiver && updated.JoinsRiver is not null => "Join river",
+                _ => "Reshape river"
+            };
+            Ctx.Execute(label, EntityChange.Update(river, updated));
+            if (intent.Op == "extend" && Session.EditingRiverId != id) Select(id);
+            else Refresh(force: true);
+            return;
+        }
+
+        var layer = Ctx.TargetLayer(out var problem);
+        if (layer is null)
+        {
+            Ctx.Status(problem);
+            Refresh(force: true);
+            return;
+        }
+        var newId = Guid.NewGuid();
+        error = RiverEdits.CheckJoin(Doc, newId, intent.JoinsRiver);
+        if (error is not null)
+        {
+            Ctx.Status(error);
+            Refresh(force: true);
+            return;
+        }
+        var created = new River(newId, layer.Id, RiverEdits.Encode(points), RiverEdits.DefaultStyle, Random.Shared.Next(), intent.JoinsRiver);
+        Ctx.Execute(intent.JoinsRiver is null ? "Draw river" : "Draw tributary", EntityChange.Create(created));
+        Select(newId);
     }
 }
 

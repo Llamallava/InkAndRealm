@@ -10,6 +10,8 @@ import { Intent, IntentSink } from "./intents";
 import { GeometryClient } from "./geometry";
 import { downloadCanvas, renderMapImage } from "./mapImage";
 import { RegionTool, RegionToolOptions } from "./regionTool";
+import { RiverTool, RiverToolOptions } from "./riverTool";
+import { isWater, riverPoints, samplesOf } from "../shared/rivers";
 import { starterLandMass } from "../shared/regions";
 import { Renderer } from "./renderer";
 import { Scene } from "./scene";
@@ -145,6 +147,7 @@ export class Editor {
       case "point": this.tool = new PointTool(this.host, options.cursor); break;
       case "shapeEdit": this.tool = new ShapeEditTool(this.host, options as ShapeEditOptions); break;
       case "region": this.tool = new RegionTool(this.host, options as RegionToolOptions); break;
+      case "river": this.tool = new RiverTool(this.host, options as RiverToolOptions); break;
       case "pan": this.tool = new PanTool(this.host, !!options.clickable); break;
       default: this.tool = new SelectTool(this.host); break;
     }
@@ -217,6 +220,23 @@ export class Editor {
       ground: { ...this.renderer.ground.stats, cached: this.renderer.ground.cachedCount },
       objects: { ...this.renderer.objects.stats, cached: this.renderer.objects.cachedCount },
     };
+  }
+
+  // Rivers with their centerline samples and whether each mouth is in the sea or a lake
+  // (diagnostics and the end-to-end checks).
+  riverInfo(): { id: string; joinsRiver: string | null; points: number[]; samples: number[]; mouthInWater: boolean }[] {
+    const mirror = this.scene.mirror;
+    return Array.from(mirror.rivers.values()).map((r) => {
+      const points = Array.from(riverPoints(r.path));
+      const n = points.length / 3;
+      return {
+        id: r.id,
+        joinsRiver: r.joinsRiver,
+        points,
+        samples: samplesOf(r.id, r.path),
+        mouthInWater: n > 0 && isWater(mirror, points[(n - 1) * 3], points[(n - 1) * 3 + 1]),
+      };
+    });
   }
 
   // Resolves when every visible tile is drawn and current.

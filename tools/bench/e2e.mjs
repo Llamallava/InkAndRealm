@@ -133,6 +133,53 @@ const regionAfter = async (before, ms = 8000) => {
   }
   return regionState();
 };
+// Screen position of a ground point (lifted by the elevation under it).
+const atGround = (wx, wy) => editor((x, y) => {
+  const e = window.inkAndRealmEditor;
+  const p = e.camera.toScreen(x, y - e.scene.heightAt(x, y));
+  const r = e.renderer.overlayCanvas.getBoundingClientRect();
+  return { x: r.left + p.x, y: r.top + p.y };
+}, wx, wy);
+const toPolyline = (samples, x, y) => {
+  let best = Infinity;
+  for (let i = 0; i + 3 < samples.length; i += 3) {
+    const ax = samples[i], ay = samples[i + 1], dx = samples[i + 3] - ax, dy = samples[i + 4] - ay, l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+    best = Math.min(best, Math.hypot(ax + dx * t - x, ay + dy * t - y));
+  }
+  return best;
+};
+// The rivers, summarized (sorted by id so the comparison in riverAfter is stable).
+const riverState = async () => {
+  const info = await editor(() => window.inkAndRealmEditor.riverInfo());
+  return info.sort((a, b) => (a.id < b.id ? -1 : 1)).map((r) => {
+    const n = r.points.length / 3;
+    const joined = r.joinsRiver ? info.find((o) => o.id === r.joinsRiver) : null;
+    return {
+      id: r.id, n, joinsRiver: r.joinsRiver,
+      first: { x: r.points[0], y: r.points[1] }, firstW: r.points[2], lastW: r.points[n * 3 - 1],
+      endsInWater: r.mouthInWater,
+      distanceToMain: joined ? toPolyline(joined.samples, r.points[n * 3 - 3], r.points[n * 3 - 2]) : NaN,
+      sig: r.points.join(","),
+    };
+  });
+};
+const riverAfter = async (before, ms = 8000) => {
+  const sig = (list) => JSON.stringify(list.map((r) => [r.id, r.sig, r.joinsRiver]));
+  for (let t = 0; t < ms; t += 100) {
+    const now = await riverState();
+    if (sig(now) !== sig(before)) { await settled(); return riverState(); }
+    await sleep(100);
+  }
+  return riverState();
+};
+// A point a fraction of the way along a river's centerline.
+const riverPointAt = async (id, fraction) => {
+  const info = await editor(() => window.inkAndRealmEditor.riverInfo());
+  const s = info.find((r) => r.id === id).samples;
+  const i = Math.round((s.length / 3 - 1) * fraction);
+  return { x: s[i * 3], y: s[i * 3 + 1] };
+};
 const near = (a, b, tolerance) => Math.abs(a - b) <= tolerance * Math.max(Math.abs(a), Math.abs(b), 1);
 const saveChip = () => page.$eval(".save-chip-text", (el) => el.textContent.trim()).catch(() => null);
 const waitSaved = async () => {
@@ -406,6 +453,102 @@ try {
     await settled();
   }
   await key("Escape");
+
+  // ── Rivers ─────────────────────────────────────────────────────────────────────
+  console.log("Rivers");
+  await page.mouse.move(800, 500);
+  await key("r");
+  // A main river from the middle of the land south into the sea.
+  const mainLine = [];
+  for (let i = 0; i <= 24; i++) mainLine.push(await at(w * (0.5 + 0.02 * Math.sin(i / 4)), h * (0.48 + i * 0.02)));
+  await dragPath(mainLine);
+  let rv = await riverAfter([]);
+  check(rv.length === 1, `dragging drew a river (${rv.length})`);
+  const main = rv[0];
+  check(!!main && main.n >= 3 && main.lastW > main.firstW, `it narrows toward its source (${main?.firstW.toFixed(2)} → ${main?.lastW.toFixed(2)} m)`);
+  check(!!main && main.endsInWater, "its mouth reaches the sea");
+  check(!!(await page.$(".elevation-inspector[aria-label=River]")), "the new river is selected for editing");
+
+  // A tributary from the hill joining it: snapped onto the main river, flowing into it.
+  await key("Escape");
+  // From the hill, gently curving, to a point on the main river's centerline.
+  const target = await riverPointAt(main.id, 0.4);
+  const tribLine = [];
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16;
+    const x = w * 0.7 + (target.x - w * 0.7) * t, y = h * 0.47 + (target.y - h * 0.47) * t;
+    tribLine.push(await atGround(x, y - Math.sin(t * Math.PI) * h * 0.04));
+  }
+  await dragPath(tribLine);
+  rv = await riverAfter(rv);
+  const trib = rv.find((r) => r.id !== main.id);
+  check(rv.length === 2 && trib?.joinsRiver === main.id, `ending on a river makes a tributary (${rv.length} rivers, joins ${trib?.joinsRiver === main.id})`);
+  check(!!trib && trib.distanceToMain < 0.01, `its mouth sits on the main river (${trib?.distanceToMain.toFixed(3)} m)`);
+  await shot("rivers");
+  // Up close, unselected: the junction has no bank line across it.
+  await key("Escape");
+  await editor((p) => window.inkAndRealmEditor.centerOn(p.x, p.y, 6), target);
+  await settled();
+  await shot("river-join");
+  await editor(() => window.inkAndRealmEditor.fit());
+  await settled();
+
+  // Extending the tributary upstream from its source.
+  await key("Escape");
+  const src = await atGround(trib.first.x, trib.first.y);
+  await dragPath([src, { x: src.x + 20, y: src.y - 25 }, { x: src.x + 45, y: src.y - 40 }]);
+  rv = await riverAfter(rv);
+  const extended = rv.find((r) => r.id === trib.id);
+  check(rv.length === 2 && extended.n > trib.n && extended.joinsRiver === main.id, `dragging from a river's source extends it (${trib.n} → ${extended?.n} points)`);
+  await key("z", ["Control"]);
+  rv = await riverAfter(rv);
+  check(rv.find((r) => r.id === trib.id)?.n === trib.n, "Ctrl+Z took the extension back");
+  await key("y", ["Control"]);
+  rv = await riverAfter(rv);
+  check(rv.find((r) => r.id === trib.id)?.n === extended.n, "Ctrl+Y put it back");
+
+  // Select the main river, change its mouth width in the inspector.
+  await key("Escape");
+  const mid = await riverPointAt(main.id, 0.7);
+  await clickAt(await atGround(mid.x, mid.y));
+  check(!!(await page.$(".elevation-inspector[aria-label=River]")), "clicking a river selects it");
+  await page.$eval("#river-mouth", (el) => { el.value = "12"; el.dispatchEvent(new Event("change", { bubbles: true })); });
+  rv = await riverAfter(rv);
+  check(Math.abs(rv.find((r) => r.id === main.id).lastW - 12) < 1e-3, `the inspector sets the mouth width (${rv.find((r) => r.id === main.id).lastW})`);
+
+  // Choose a point in the middle and split there: the upper part flows into the lower one.
+  const vertex = await editor((id) => {
+    const e = window.inkAndRealmEditor;
+    const r = e.scene.mirror.rivers.get(id);
+    const bytes = Uint8Array.from(atob(r.path), (ch) => ch.charCodeAt(0));
+    const view = new DataView(bytes.buffer);
+    const n = view.getInt32(8, true), offset = 8 + 4;
+    const i = Math.floor(n / 4); // upstream of where the tributary joins
+    return { x: view.getFloat32(offset + i * 12, true), y: view.getFloat32(offset + i * 12 + 4, true) };
+  }, main.id);
+  await clickAt(await atGround(vertex.x, vertex.y));
+  await clickText(".elevation-inspector button", "Split here");
+  rv = await riverAfter(rv);
+  const upper = rv.find((r) => r.id !== main.id && r.id !== trib.id);
+  check(rv.length === 3 && upper?.joinsRiver === main.id, `split made an upper part flowing into the lower (${rv.length} rivers)`);
+  // The tributary flows into whichever part its mouth is nearer.
+  const split = await editor(() => window.inkAndRealmEditor.riverInfo());
+  const tribInfo = split.find((r) => r.id === trib.id);
+  const [mx, my] = tribInfo.points.slice(-3);
+  const nearer = toPolyline(split.find((r) => r.id === upper.id).points, mx, my) < toPolyline(split.find((r) => r.id === main.id).points, mx, my) ? upper.id : main.id;
+  check(tribInfo.joinsRiver === nearer, `the tributary flows into the part it meets (${nearer === main.id ? "lower" : "upper"})`);
+  await shot("river-split");
+
+  // Deleting the lower part: nothing flows into it any more.
+  const joinsBefore = JSON.stringify(rv.map((r) => r.joinsRiver));
+  await key("Delete");
+  rv = await riverAfter(rv);
+  check(rv.length === 2 && rv.every((r) => r.joinsRiver !== main.id), `deleting a river frees its tributaries (${JSON.stringify(rv.map((r) => r.joinsRiver))})`);
+  await key("z", ["Control"]);
+  rv = await riverAfter(rv);
+  check(rv.length === 3 && JSON.stringify(rv.map((r) => r.joinsRiver)) === joinsBefore, "undo brings it back, joined again");
+  await settled();
+  await key("Escape");
   await key("v");
 
   // ── Layers: add one, hide it ───────────────────────────────────────────────────
@@ -434,6 +577,9 @@ try {
   const localRegions = await regionState();
   check(snap.chunks?.length === localRegions.chunks && snap.biomes?.length === localRegions.biomes,
     `server has the land and forest (${snap.chunks?.length} chunks, ${snap.biomes?.length} biomes; editor ${localRegions.chunks}, ${localRegions.biomes})`);
+  const localRivers = await riverState();
+  check(snap.rivers?.length === localRivers.length && snap.rivers.filter((r) => r.joinsRiver).length === localRivers.filter((r) => r.joinsRiver).length,
+    `server has the rivers and their joins (${snap.rivers?.length}; editor ${localRivers.length})`);
 
   // ── Undo a delete across a save ────────────────────────────────────────────────
   console.log("Delete, save, undo, save");
@@ -460,6 +606,9 @@ try {
   const reloadedRegions = await regionState();
   check(near(reloadedRegions.land, localRegions.land, 1e-9) && near(reloadedRegions.biomeArea, localRegions.biomeArea, 1e-9)
     && reloadedRegions.chunks === localRegions.chunks && reloadedRegions.biomes === localRegions.biomes, `reload shows the same land and forest (${JSON.stringify(reloadedRegions)} vs ${JSON.stringify(localRegions)})`);
+  const reloadedRivers = await riverState();
+  check(JSON.stringify(reloadedRivers.map((r) => [r.id, r.n, r.joinsRiver])) === JSON.stringify(localRivers.map((r) => [r.id, r.n, r.joinsRiver])),
+    "reload shows the same rivers");
   await shot("reloaded");
 
   // ── Export ─────────────────────────────────────────────────────────────────────

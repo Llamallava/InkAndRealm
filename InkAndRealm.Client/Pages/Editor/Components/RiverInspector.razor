@@ -1,0 +1,174 @@
+@* The river being edited with the River tool: widths, where it flows, split and delete. The canvas
+   (ts/src/editor/riverTool.ts) edits its points. *@
+
+@{
+    var river = Ctx.Document.Get<River>(RiverId);
+    var points = river is null ? Array.Empty<float>() : RiverEdits.PointsOf(river);
+}
+@if (river is not null && points.Length >= 2 * RiverEdits.Stride)
+{
+    var editable = Ctx.CanEdit(river.LayerId);
+    var count = points.Length / RiverEdits.Stride;
+    var source = points[2];
+    var mouth = points[^1];
+    var vertex = Ctx.Session.EditingRiverVertex is { } v && v < count ? v : (int?)null;
+    var joins = river.JoinsRiver is { } j ? Ctx.Document.Get<River>(j) : null;
+    <div class="elevation-inspector float-surface" role="region" aria-label="River">
+        <div class="elevation-inspector-head">
+            <span class="elevation-inspector-icon"><Icon Name="river" Size="18" /></span>
+            <div class="elevation-inspector-title">
+                <div class="inspector-kicker">@(joins is null ? "River" : "Tributary")</div>
+                <div class="elevation-inspector-name">@FormatLength(Length(points)) long</div>
+            </div>
+            <button class="dialog-close" @onclick="OnClose" title="Deselect (Esc)" aria-label="Deselect river"><Icon Name="x" Size="16" /></button>
+        </div>
+        <div class="elevation-inspector-body">
+            @if (!editable)
+            {
+                <div class="elevation-hint"><Icon Name="lock" Size="13" /> Its layer is locked. Unlock it in Layers to make changes.</div>
+            }
+            <div class="elevation-field">
+                <div class="elevation-label">Width</div>
+                <div class="river-width-grid">
+                    <label for="river-source">At the source</label>
+                    <div class="elevation-input-row">
+                        <input id="river-source" class="form-control form-control-sm" type="number" step="0.1" disabled="@(!editable)"
+                               min="@RiverEdits.MinWidth" max="@RiverEdits.MaxWidth" value="@Round(source)"
+                               @onchange="e => SetEnds(Number(e.Value, source), mouth)" />
+                        <span class="elevation-unit">m</span>
+                    </div>
+                    <label for="river-mouth">At the mouth</label>
+                    <div class="elevation-input-row">
+                        <input id="river-mouth" class="form-control form-control-sm" type="number" step="0.1" disabled="@(!editable)"
+                               min="@RiverEdits.MinWidth" max="@RiverEdits.MaxWidth" value="@Round(mouth)"
+                               @onchange="e => SetEnds(source, Number(e.Value, mouth))" />
+                        <span class="elevation-unit">m</span>
+                    </div>
+                </div>
+                <div class="elevation-hint">Changing either end evens out the widths in between.</div>
+            </div>
+
+            <div class="elevation-field">
+                @if (vertex is { } index)
+                {
+                    var width = points[index * RiverEdits.Stride + 2];
+                    <label class="elevation-label" for="river-point-width">Width at point @(index + 1) of @count</label>
+                    <div class="elevation-input-row">
+                        <input id="river-point-width" class="form-control form-control-sm" type="number" step="0.1" disabled="@(!editable)"
+                               min="@RiverEdits.MinWidth" max="@RiverEdits.MaxWidth" value="@Round(width)"
+                               @onchange="e => SetPointWidth(index, Number(e.Value, width))" />
+                        <span class="elevation-unit">m</span>
+                    </div>
+                    @if (editable && index > 0 && index < count - 1)
+                    {
+                        <button class="btn btn-outline-secondary btn-sm mt-2" @onclick="() => Split(index)">
+                            <Icon Name="scissors" Size="14" /> Split here
+                        </button>
+                    }
+                }
+                else
+                {
+                    <div class="elevation-hint">
+                        Drag a point to move it, or the small handle beside the chosen point to widen the river there.
+                        Drag a midpoint to add a point; double-click or right-click a point to remove it.
+                    </div>
+                }
+            </div>
+
+            <div class="elevation-field">
+                <div class="elevation-label">Flows into</div>
+                @if (joins is not null)
+                {
+                    <div class="river-flows">
+                        <span>Another river (@FormatLength(Length(RiverEdits.PointsOf(joins))) long)</span>
+                        @if (editable)
+                        {
+                            <button class="btn btn-link btn-sm p-0" @onclick="Detach">Detach</button>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="elevation-hint">No other river: it ends on its own. Draw a river's mouth onto another to make it a tributary.</div>
+                }
+            </div>
+
+            @if (editable)
+            {
+                <div class="elevation-inspector-actions">
+                    <button class="btn btn-outline-danger btn-sm" @onclick="OnDelete">
+                        <Icon Name="trash" Size="14" /> Delete river
+                    </button>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public EditorContext Ctx { get; set; } = null!;
+    [Parameter] public Guid RiverId { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnDelete { get; set; }
+
+    private static float Number(object? value, float fallback) =>
+        float.TryParse(value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && float.IsFinite(v) ? v : fallback;
+
+    private static string Round(float value) => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static double Length(float[] points)
+    {
+        var total = 0.0;
+        for (var i = RiverEdits.Stride; i + 1 < points.Length; i += RiverEdits.Stride)
+        {
+            total += Math.Sqrt(Math.Pow(points[i] - points[i - 3], 2) + Math.Pow(points[i + 1] - points[i - 2], 2));
+        }
+        return total;
+    }
+
+    private static string FormatLength(double meters) => meters >= 1000 ? $"{meters / 1000:0.#} km" : $"{meters:0} m";
+
+    private River? Editable()
+    {
+        var river = Ctx.Document.Get<River>(RiverId);
+        return river is not null && Ctx.CanEdit(river.LayerId) ? river : null;
+    }
+
+    private void Update(string label, Func<River, float[], River?> edit)
+    {
+        if (Editable() is not { } river) return;
+        var updated = edit(river, RiverEdits.PointsOf(river));
+        if (updated is null || updated == river) return;
+        Ctx.Execute(label, EntityChange.Update(river, updated));
+    }
+
+    private void SetEnds(float source, float mouth)
+    {
+        source = Math.Clamp(source, RiverEdits.MinWidth, RiverEdits.MaxWidth);
+        mouth = Math.Clamp(mouth, RiverEdits.MinWidth, RiverEdits.MaxWidth);
+        Update("Change river width", (r, p) => r with { Path = RiverEdits.Encode(RiverEdits.Retaper(p, source, mouth)) });
+    }
+
+    private void SetPointWidth(int index, float width)
+    {
+        width = Math.Clamp(width, RiverEdits.MinWidth, RiverEdits.MaxWidth);
+        Update("Change river width", (r, p) =>
+        {
+            if (index * RiverEdits.Stride + 2 >= p.Length) return null;
+            p[index * RiverEdits.Stride + 2] = width;
+            return r with { Path = RiverEdits.Encode(p) };
+        });
+    }
+
+    private void Detach() => Update("Detach river", (r, _) => r with { JoinsRiver = null });
+
+    private void Split(int index)
+    {
+        if (Editable() is not { } river) return;
+        var changes = RiverEdits.Split(Ctx.Document, river, index, Guid.NewGuid());
+        if (changes is null) return;
+        Ctx.Session.EditingRiverVertex = null;
+        Ctx.Execute("Split river", changes);
+        Ctx.Status("Split in two. The upper part flows into the lower one.");
+    }
+}

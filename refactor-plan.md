@@ -592,6 +592,33 @@ Not yet measured: memory over a 1-hour session.
 
 **Exit:** a river system with tributaries into the coast, seamless joins, following elevation.
 
+**What was built (2026-12-04)**
+- **Canvas (`ts/src/editor/riverTool.ts`, `ts/src/shared/rivers.ts`):**
+  - Drawing: drag freehand, simplified at 1.5 px, or click points (Enter or double-click finishes, Backspace removes a point, Esc cancels).
+  - Taper: the source is 25% of the mouth width, eased downstream.
+  - Extending: dragging from the end of an unselected river extends it, downstream from its mouth or upstream from its source.
+  - Joining: a mouth within 12 px of another river snaps onto its centerline and becomes a tributary, 70% of the local width.
+  - Reaching water: a mouth at or just short of the sea or a lake is carried about its width into the water.
+  - Editing the selected river: point handles, midpoint handles that insert a point, a width handle beside the chosen point, and double-click or right-click to delete a point.
+- **C# (`RiverEdits`, `RiverTool`, `RiverInspector`):**
+  - Paths are cleaned: 2–2000 finite points, kept within 10% of the map, widths 0.2–500 m.
+  - Join cycles are refused.
+  - The inspector re-tapers the river from its source and mouth widths, sets the width at the chosen point, detaches it from the river it joins, splits it at a point (the upper part flows into the lower; tributaries follow the nearer part) and deletes it.
+  - `DeleteWithCascade` clears `JoinsRiver` on tributaries of a deleted river.
+  - The server refuses a river left pointing at a deleted one.
+- **Painter:**
+  - Water fill: one non-zero path of every visible river, each ring oriented the same way so overlaps don't cancel. It uses the sea's water texture.
+  - Banks: a 1-device-px bank line is drawn on a scratch canvas, then cut away by every river's water and by the sea or lakes. Joins and mouths therefore have no line across them.
+  - Draw order: rivers are drawn after the coast line, inside `paintFlat`, so they follow elevation.
+  - Minimum width: rivers are drawn at least 1.2 device px wide.
+
+**Exit check (tools/bench/e2e.mjs, "Rivers")**
+- A main river is drawn into the sea. A tributary runs off the hill and snaps onto it.
+- The tributary is extended upstream, with undo and redo.
+- The mouth width is set in the inspector. The river is split, then deleted, with undo.
+- The rivers and their joins survive save and reload.
+- Shots: `rivers` (overview: the tributary crosses the raised hill) and `river-join` (zoom 6: no bank line across the junction).
+
 ### Phase 6: Polish (small–medium)
 - AOT Release builds; Poisson-disc scatter (no stacking, using the spatial hash); coast ripples; water styles; crash recovery (decision 9, when wanted); conflict UX.
 

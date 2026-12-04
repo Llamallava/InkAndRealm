@@ -124,6 +124,7 @@ public partial class EditorPage : IAsyncDisposable
         _tools[ToolKind.Title] = new TitleTool(_ctx);
         _tools[ToolKind.Land] = new LandTool(_ctx);
         _tools[ToolKind.Biome] = new BiomeTool(_ctx);
+        _tools[ToolKind.River] = new RiverTool(_ctx);
 
         if (!_ctx.ReadOnly)
         {
@@ -316,6 +317,10 @@ public partial class EditorPage : IAsyncDisposable
                     CancelRelationship();
                     return;
                 }
+                if (session.Tool == ToolKind.River && session.EditingRiverId is not null)
+                {
+                    ((RiverTool)_tools[ToolKind.River]).Select(null);
+                }
                 if (session.Panel != PanelKind.None) { session.ClosePanel(); _ctx.RequestUi(); }
                 if (session.Tool == ToolKind.ElevationEdit && session.EditingRegionId is not null)
                 {
@@ -353,6 +358,7 @@ public partial class EditorPage : IAsyncDisposable
             "t" => ToolKind.Title,
             "l" => ToolKind.Land,
             "f" => ToolKind.Biome,
+            "r" => ToolKind.River,
             _ => (ToolKind?)null
         };
         if (tool is { } kind) SetTool(kind);
@@ -376,6 +382,11 @@ public partial class EditorPage : IAsyncDisposable
         if (session.Tool == ToolKind.ElevationEdit && session.EditingRegionId is { } region)
         {
             DeleteEntity(region);
+            return;
+        }
+        if (session.Tool == ToolKind.River && session.EditingRiverId is { } river)
+        {
+            DeleteEntity(river);
             return;
         }
         var ids = session.Selection
@@ -438,6 +449,10 @@ public partial class EditorPage : IAsyncDisposable
         {
             _ctx.Session.EditingRegionId = null;
             ((ElevationEditTool)_tools[ToolKind.ElevationEdit]).Refresh();
+        }
+        if (_ctx.Session.Panel == PanelKind.River && _ctx.Session.Tool == ToolKind.River)
+        {
+            ((RiverTool)_tools[ToolKind.River]).Select(null);
         }
         _ctx.Session.ClosePanel();
         _ctx.RequestUi();

@@ -6,7 +6,8 @@ import { displaceEdge } from "../shared/coast";
 import { decode } from "../shared/geometryBlob";
 import { EMPTY_TERRAIN, TerrainModel, buildTerrain, parseRegion } from "../shared/heightField";
 import { Change, MapMirror, AnyEntity } from "../shared/mirror";
-import type { ElevationSource, RegionChunk } from "../shared/types";
+import { bounds as riverBounds, outline as riverOutline, samplesOf } from "../shared/rivers";
+import type { ElevationSource, MapSettings, RegionChunk, River } from "../shared/types";
 import { WorkerImages } from "./images";
 import { renderElevationTile, clearTerrainCaches, WallTexture } from "./terrainOverlay";
 
@@ -64,6 +65,7 @@ export class GroundPainter {
   reset(): void {
     this.decoded.clear();
     this.chunksByOwner.clear();
+    this.riverOutlines.clear();
     for (const chunk of this.mirror.chunks.values()) this.indexChunk(chunk);
     this.terrainVersion = -1;
     clearTerrainCaches();
@@ -371,6 +373,10 @@ export class GroundPainter {
       ctx.stroke(coast);
     }
 
+    // Rivers over the coast line, so a mouth opens into the sea or a lake without a seam.
+    this.paintRivers(ctx, settings, w, h, viewX, viewY, k, [minX - pad, minY - pad, maxX + pad, maxY + pad],
+      coastShown ? maskPath : null, background);
+
     if (settings.showGrid) {
       // A round number of meters (1, 2, 5 x 10^n) at least ~40 CSS px apart.
       const cssK = k / this.dpr;
@@ -395,6 +401,93 @@ export class GroundPainter {
     ctx.strokeStyle = BORDER_COLOR;
     ctx.lineWidth = (2 * this.dpr) / k;
     ctx.strokeRect(0, 0, mapW, mapH);
+  }
+
+  // ── Rivers (section G): water fill, then bank lines cut away from all water ──────────
+
+  private readonly riverOutlines = new Map<string, { path: string; minWidth: number; ring: Path2D; bounds: Rect }>();
+
+  // The river's water outline at this zoom (cached by its path and the minimum drawn width).
+  private riverRing(river: River, minWidth: number): { ring: Path2D; bounds: Rect } | null {
+    const cached = this.riverOutlines.get(river.id);
+    if (cached && cached.path === river.path && cached.minWidth === minWidth) return cached;
+    const samples = samplesOf(river.id, river.path);
+    const points = riverOutline(samples, minWidth);
+    if (points.length < 6) return null;
+    // Every ring the same way round, so overlapping rivers don't cancel under non-zero filling.
+    let area = 0;
+    for (let i = 0, n = points.length; i < n; i += 2) {
+      const j = (i + 2) % n;
+      area += points[i] * points[j + 1] - points[j] * points[i + 1];
+    }
+    const ring = new Path2D();
+    const count = points.length / 2;
+    for (let s = 0; s < count; s++) {
+      const i = area >= 0 ? s : count - 1 - s;
+      if (s === 0) ring.moveTo(points[i * 2], points[i * 2 + 1]);
+      else ring.lineTo(points[i * 2], points[i * 2 + 1]);
+    }
+    ring.closePath();
+    const entry = { path: river.path, minWidth, ring, bounds: riverBounds(samples, minWidth) };
+    if (this.riverOutlines.size > 2000) this.riverOutlines.clear();
+    this.riverOutlines.set(river.id, entry);
+    return entry;
+  }
+
+  private paintRivers(ctx: Ctx, settings: MapSettings, w: number, h: number, viewX: number, viewY: number, k: number,
+    near: Rect, maskPath: Path2D | null, background: string): void {
+    if (this.mirror.rivers.size === 0) return;
+    const minWidth = (1.2 * this.dpr) / k;
+    const bank = this.dpr / k;
+    const water = new Path2D();
+    let any = false;
+    for (const river of this.mirror.rivers.values()) {
+      if (!this.mirror.isLayerVisible(river.layerId)) continue;
+      const entry = this.riverRing(river, minWidth);
+      if (!entry) continue;
+      const b = entry.bounds;
+      if (b[2] + bank < near[0] || b[0] - bank > near[2] || b[3] + bank < near[1] || b[1] - bank > near[3]) continue;
+      water.addPath(entry.ring);
+      any = true;
+    }
+    if (!any) return;
+
+    this.fillTexturedPath(ctx, water, "water", "lake", WATER_FALLBACK, background);
+
+    // Banks: no bank where the river meets the sea, a lake or another river.
+    if (!settings.baseIsLand && !maskPath) return; // all water
+    const g = this.scratchContext(w, h);
+    if (!g) return;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = "source-over";
+    g.globalAlpha = 1;
+    g.filter = "none";
+    g.clearRect(0, 0, w, h);
+    g.setTransform(k, 0, 0, k, -viewX * k, -viewY * k);
+    g.strokeStyle = WATER_EDGE;
+    g.lineWidth = bank * 2;
+    g.lineJoin = "round";
+    g.stroke(water);
+    g.globalCompositeOperation = "destination-out";
+    g.fillStyle = "#000";
+    g.fill(water, "nonzero");
+    if (maskPath) {
+      g.globalCompositeOperation = settings.baseIsLand ? "destination-out" : "destination-in";
+      g.fill(maskPath, "nonzero");
+    }
+    g.globalCompositeOperation = "source-over";
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(this.scratch!, 0, 0);
+    ctx.restore();
+  }
+
+  private addRiverRect(rects: Rect[], river: River | null): void {
+    if (!river) return;
+    const samples = samplesOf(river.id, river.path);
+    if (samples.length === 0) return;
+    // The minimum drawn width and the bank line, at the widest a tile draws them.
+    rects.push(riverBounds(samples, 4));
   }
 
   private layerRanks(): Map<string, number> {
@@ -470,6 +563,9 @@ export class GroundPainter {
             for (const biome of this.mirror.biomes.values()) {
               if (biome.layerId === id) this.addOwnerRects(rects, biome.id);
             }
+            for (const river of this.mirror.rivers.values()) {
+              if (river.layerId === id) this.addRiverRect(rects, river);
+            }
           }
           if (reordered && this.mirror.biomes.size > 0) {
             // Biome draw order follows the layer tree.
@@ -494,6 +590,10 @@ export class GroundPainter {
           this.addOwnerRects(rects, id);
           break;
         }
+        case "river":
+          this.addRiverRect(rects, change.before as River | null);
+          this.addRiverRect(rects, change.after as River | null);
+          break;
         default:
           break;
       }

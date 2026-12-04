@@ -20,6 +20,8 @@ export type Intent =
   | { type: "vertex"; index: number }
   // Land, water and biome edits computed by geometry.worker; C# applies them as one change.
   | { type: "region"; op: "land" | "water" | "biome" | "biomeErase"; biomeId: string | null; shape: string; edits: GeometryEdit[] }
+  // A river drawn, extended or reshaped: its whole path (x, y, width from source to mouth).
+  | { type: "river"; id: string | null; op: "draw" | "extend" | "edit"; path: number[]; joinsRiver: string | null }
   // Something the status bar should say (e.g. why a fill did nothing).
   | { type: "notice"; message: string }
   | { type: "view"; x: number; y: number; zoom: number; width: number }

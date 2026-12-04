@@ -162,6 +162,20 @@
             break;
         }
 
+        case ToolKind.River:
+            <div class="map-ribbon-divider"></div>
+            <div class="map-ribbon-control" title="How wide a new river is at its mouth, on screen; it narrows toward its source.">
+                <span class="map-ribbon-control-label">Mouth width @(session.RiverWidthPx) px</span>
+                <input class="map-ribbon-slider" type="range" min="2" max="60" step="1" aria-label="River mouth width"
+                       value="@session.RiverWidthPx" @onchange="e => SetRiverWidth(e.Value)" />
+            </div>
+            <span class="tool-options-hint">
+                @(session.EditingRiverId is null
+                    ? "Drag from source to mouth, or click points (Enter to finish) · start at a river's end to extend it · end on a river to join it · click a river to edit it"
+                    : "Drag points to reshape · drag a midpoint to add one · double-click a point to remove it · drag elsewhere to draw a new river")
+            </span>
+            break;
+
         case ToolKind.Elevation:
             <div class="map-ribbon-divider"></div>
             <div class="map-ribbon-control" title="Positive raises the ground into a hill or plateau; negative lowers it into a basin.">
@@ -280,6 +294,12 @@
         Ctx.Session.BiomeStyle = style;
         // A different biome is a different region.
         Ctx.Session.BiomeTargetId = null;
+        await OnToolChanged.InvokeAsync();
+    }
+
+    private async Task SetRiverWidth(object? value)
+    {
+        Ctx.Session.RiverWidthPx = Math.Clamp(ParseInt(value, Ctx.Session.RiverWidthPx), 2, 60);
         await OnToolChanged.InvokeAsync();
     }
 

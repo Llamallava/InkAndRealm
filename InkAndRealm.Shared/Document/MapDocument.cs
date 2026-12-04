@@ -392,6 +392,15 @@ public sealed class MapDocument
             }
         }
 
+        // Tributaries of a deleted river stay, now ending on their own.
+        foreach (var river in _rivers.Values)
+        {
+            if (river.JoinsRiver is { } joins && seen.Contains(joins) && _all.ContainsKey(joins) && !seen.Contains(river.Id))
+            {
+                merger.Add(EntityChange.Update(river, river with { JoinsRiver = null }));
+            }
+        }
+
         return merger.ToImmutable();
     }
 

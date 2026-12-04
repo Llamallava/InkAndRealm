@@ -129,12 +129,12 @@ else
                             }
                         </div>
 
-                        @if (!ctx.ReadOnly && session.Panel is PanelKind.None or PanelKind.Elevation)
+                        @if (!ctx.ReadOnly && session.Panel is PanelKind.None or PanelKind.Elevation or PanelKind.River)
                         {
                             <ToolOptionsBar Ctx="ctx" OnToolChanged="() => SetTool(session.Tool)" OnGenerateLand="GenerateLandAsync" />
                         }
 
-                        @if (!string.IsNullOrWhiteSpace(session.StatusMessage) && session.Panel is PanelKind.None or PanelKind.Elevation)
+                        @if (!string.IsNullOrWhiteSpace(session.StatusMessage) && session.Panel is PanelKind.None or PanelKind.Elevation or PanelKind.River)
                         {
                             <div class="stage-hint float-surface" @key="session.StatusVersion" role="status" aria-live="polite">
                                 <Icon Name="info" Size="15" />
@@ -153,6 +153,10 @@ else
                         @if (session.Panel == PanelKind.Elevation && session.EditingRegionId is { } regionId)
                         {
                             <ElevationInspector Ctx="ctx" RegionId="regionId" OnClose="ClosePanel" OnChanged="OnElevationEdited" OnDelete="() => DeleteEntity(regionId)" />
+                        }
+                        else if (session.Panel == PanelKind.River && session.EditingRiverId is { } riverId)
+                        {
+                            <RiverInspector Ctx="ctx" RiverId="riverId" OnClose="ClosePanel" OnDelete="() => DeleteEntity(riverId)" />
                         }
                         else if (session.Panel is PanelKind.Object or PanelKind.Character or PanelKind.Title && session.PanelId is { } panelId)
                         {

@@ -43,6 +43,11 @@ public sealed class CanvasIntent
     public string? Shape { get; set; }
     public List<InkAndRealm.Shared.Document.ChunkEdit>? Edits { get; set; }
 
+    // river: id (null for a new one), op (draw, extend, edit), flat x, y, width points from source
+    // to mouth, and the river it flows into
+    public float[]? Path { get; set; }
+    public Guid? JoinsRiver { get; set; }
+
     // notice
     public string? Message { get; set; }
 
