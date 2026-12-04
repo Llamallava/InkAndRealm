@@ -51,6 +51,8 @@ public sealed class MapRow
     public bool ElevationShowContours { get; set; }
     public bool ElevationShowRimOutline { get; set; } = true;
     public float ElevationContourInterval { get; set; } = 10f;
+    public bool CoastVisible { get; set; } = true;
+    public bool CoastLocked { get; set; }
 
     // Gallery
     public bool IsPublished { get; set; }
@@ -60,7 +62,11 @@ public sealed class MapRow
 
     public MapSettings ToSettings() => new(
         Id, Name, Width, Height, Background, ShowGrid, MapStyle, BaseIsLand, CoastRoughness, Seed, LandMaskId, ChunkSize,
-        new ElevationDisplay(ElevationShowWallFaces, ElevationShowHatching, ElevationShowContours, ElevationShowRimOutline, ElevationContourInterval));
+        new ElevationDisplay(ElevationShowWallFaces, ElevationShowHatching, ElevationShowContours, ElevationShowRimOutline, ElevationContourInterval))
+    {
+        CoastVisible = CoastVisible,
+        CoastLocked = CoastLocked
+    };
 
     public void CopyFrom(MapSettings s)
     {
@@ -80,6 +86,8 @@ public sealed class MapRow
         ElevationShowContours = s.Elevation.ShowContours;
         ElevationShowRimOutline = s.Elevation.ShowRimOutline;
         ElevationContourInterval = s.Elevation.ContourIntervalMeters;
+        CoastVisible = s.CoastVisible;
+        CoastLocked = s.CoastLocked;
     }
 }
 

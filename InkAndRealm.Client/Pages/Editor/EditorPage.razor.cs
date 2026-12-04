@@ -122,6 +122,8 @@ public partial class EditorPage : IAsyncDisposable
         _tools[ToolKind.Elevation] = new ElevationTool(_ctx);
         _tools[ToolKind.ElevationEdit] = new ElevationEditTool(_ctx);
         _tools[ToolKind.Title] = new TitleTool(_ctx);
+        _tools[ToolKind.Land] = new LandTool(_ctx);
+        _tools[ToolKind.Biome] = new BiomeTool(_ctx);
 
         if (!_ctx.ReadOnly)
         {
@@ -239,6 +241,9 @@ public partial class EditorPage : IAsyncDisposable
                     return;
                 case "cancel":
                     return;
+                case "notice":
+                    ctx.Status(intent.Message);
+                    return;
             }
 
             if (ctx.Session.PickingRelationshipFor is { } source && intent.Type is "select" or "click")
@@ -255,6 +260,12 @@ public partial class EditorPage : IAsyncDisposable
             if (intent.Type != "stroke" || intent.Phase == "begin") ctx.CommitLive();
             if (ctx.ReadOnly && intent.Type != "select")
             {
+                return;
+            }
+            // The starter land mass arrives whatever tool is active.
+            if (intent.Type == "region" && _tool is not RegionPaintTool)
+            {
+                RegionPaintTool.Apply(ctx, intent);
                 return;
             }
             await _tool.HandleAsync(intent);
@@ -340,6 +351,8 @@ public partial class EditorPage : IAsyncDisposable
             "h" => ToolKind.Elevation,
             "g" => ToolKind.ElevationEdit,
             "t" => ToolKind.Title,
+            "l" => ToolKind.Land,
+            "f" => ToolKind.Biome,
             _ => (ToolKind?)null
         };
         if (tool is { } kind) SetTool(kind);
@@ -500,6 +513,26 @@ public partial class EditorPage : IAsyncDisposable
     }
 
     // ---- Map-level actions ------------------------------------------------------------
+
+    private async Task GenerateLandAsync()
+    {
+        if (_ctx is null || _bridge is null || _ctx.ReadOnly) return;
+        if (_ctx.Settings.CoastLocked)
+        {
+            _ctx.Status("The coastline is locked. Unlock it in the layer panel to change land and water.");
+            return;
+        }
+        _ctx.CommitLive();
+        try
+        {
+            if (!await _bridge.GenerateLandAsync(Random.Shared.Next())) _ctx.Status("There's no room for more land in view.");
+        }
+        catch (JSException ex)
+        {
+            Console.Error.WriteLine(ex);
+            _ctx.Status("The land mass couldn't be made.");
+        }
+    }
 
     private async Task SaveNowAsync()
     {

@@ -3434,6 +3434,39 @@ input[type="color"] {
     gap: 0.25rem;
 }
 
+/* A small set of mutually exclusive choices (Land | Water, Brush | Lasso | Fill). */
+.map-ribbon-segmented {
+    display: inline-flex;
+    flex-shrink: 0;
+    padding: 2px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+}
+
+.map-ribbon-segment {
+    height: calc(2rem - 6px);
+    padding: 0 0.7rem;
+    font-family: var(--font-ui);
+    font-size: 0.85rem;
+    color: var(--text-2);
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 120ms ease, color 120ms ease;
+}
+
+.map-ribbon-segment:hover {
+    color: var(--text-1);
+}
+
+.map-ribbon-segment.is-active {
+    color: var(--gold-200);
+    background: var(--gold-tint-strong);
+}
+
 .map-ribbon-action-btn {
     display: inline-flex;
     align-items: center;
@@ -4885,6 +4918,14 @@ button.editor-title-name:hover {
 
 .layer-panel-item--hidden .layer-panel-item-name {
     opacity: 0.5;
+}
+
+/* The Coastline row: fixed at the bottom, set apart from the user's layers. */
+.layer-panel-item--fixed {
+    cursor: default;
+    margin-top: 0.45rem;
+    border-top: 1px dashed var(--line-strong);
+    border-radius: 0 0 8px 8px;
 }
 
 .layer-panel-action-btn.is-off {

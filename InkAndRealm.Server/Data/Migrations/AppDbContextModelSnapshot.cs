@@ -207,8 +207,14 @@ namespace InkAndRealm.Server.Data.Migrations
                     b.Property<float>("ChunkSize")
                         .HasColumnType("real");
 
+                    b.Property<bool>("CoastLocked")
+                        .HasColumnType("bit");
+
                     b.Property<float>("CoastRoughness")
                         .HasColumnType("real");
+
+                    b.Property<bool>("CoastVisible")
+                        .HasColumnType("bit");
 
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("datetime2");

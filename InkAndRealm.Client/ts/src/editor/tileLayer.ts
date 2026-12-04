@@ -33,6 +33,8 @@ export class TileLayer {
   private lastWant = "";
   private cap = 256;
   private wantDirty = true;
+  // Images a worker asked for that haven't been answered: tiles drawn without them will be redrawn.
+  private pendingImages = 0;
   readonly stats: TileStats = { delivered: 0, renderMs: 0, maxMs: 0 };
   // World rect tiles may cover (map bounds grown by elevation lift and object reach).
   bounds: [number, number, number, number] = [0, 0, 1, 1];
@@ -135,6 +137,8 @@ export class TileLayer {
         break;
       }
       case "invalidateTiles": {
+        // The worker's answer to an image (sent even when no tile needs redrawing).
+        if (message.image) this.pendingImages = Math.max(0, this.pendingImages - 1);
         for (const key of message.keys) {
           const tile = this.tiles.get(key);
           if (tile) tile.stale = true;
@@ -144,11 +148,12 @@ export class TileLayer {
         break;
       }
       case "need": {
-        this.images.load(message.url).then(async (bitmap) => {
+        this.pendingImages++;
+        const send = (bitmap: ImageBitmap | null) => this.post(worker, { t: "image", url: message.url, bitmap }, bitmap ? [bitmap] : []);
+        this.images.load(message.url)
           // Each worker gets its own copy (a bitmap can only be transferred once).
-          const copy = bitmap ? await createImageBitmap(bitmap) : null;
-          this.post(worker, { t: "image", url: message.url, bitmap: copy }, copy ? [copy] : []);
-        });
+          .then((bitmap) => (bitmap ? createImageBitmap(bitmap) : null))
+          .then(send, () => send(null));
         break;
       }
       case "error":
@@ -303,6 +308,7 @@ export class TileLayer {
 
   // Whether every visible tile at the camera's level is cached and current.
   isComplete(camera: Camera): boolean {
+    if (this.pendingImages > 0) return false;
     const level = TileLayer.levelFor(camera.k);
     const size = tileSize(level);
     const [bx0, by0, bx1, by1] = this.bounds;

@@ -36,6 +36,16 @@ public sealed class CanvasIntent
     // vertex
     public int Index { get; set; }
 
+    // region: chunk edits computed by geometry.worker (op: land, water, biome, biomeErase;
+    // shape: stroke, polygon, fill, generate)
+    public string? Op { get; set; }
+    public Guid? BiomeId { get; set; }
+    public string? Shape { get; set; }
+    public List<InkAndRealm.Shared.Document.ChunkEdit>? Edits { get; set; }
+
+    // notice
+    public string? Message { get; set; }
+
     // view
     public float Zoom { get; set; }
     public float Width { get; set; }

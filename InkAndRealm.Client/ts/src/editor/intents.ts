@@ -1,6 +1,8 @@
 // What the canvas tells C#: user intents in world meters. Plain pointer movement never crosses
 // interop; strokes are batched to at most one message per animation frame.
 
+import type { GeometryEdit } from "../workers/geometryProtocol";
+
 export interface GroundPoint {
   x: number;
   y: number;
@@ -16,6 +18,10 @@ export type Intent =
   | { type: "click"; x: number; y: number; hitId: string | null; hitKind: string | null }
   | { type: "shapeEdit"; points: number[] }
   | { type: "vertex"; index: number }
+  // Land, water and biome edits computed by geometry.worker; C# applies them as one change.
+  | { type: "region"; op: "land" | "water" | "biome" | "biomeErase"; biomeId: string | null; shape: string; edits: GeometryEdit[] }
+  // Something the status bar should say (e.g. why a fill did nothing).
+  | { type: "notice"; message: string }
   | { type: "view"; x: number; y: number; zoom: number; width: number }
   | { type: "key"; key: string; code: string; ctrl: boolean; shift: boolean; alt: boolean }
   | { type: "cancel" };

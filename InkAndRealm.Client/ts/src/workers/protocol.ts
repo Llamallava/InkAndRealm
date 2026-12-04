@@ -43,6 +43,6 @@ export type FromWorker =
   | { t: "tile"; level: number; tx: number; ty: number; bitmap: ImageBitmap; ms: number }
   // World rects (minX, minY, maxX, maxY quads) whose tiles changed; null means everything.
   | { t: "invalidate"; rects: number[] | null }
-  | { t: "invalidateTiles"; keys: string[] }
+  | { t: "invalidateTiles"; keys: string[]; image?: boolean }
   | { t: "need"; url: string }
   | { t: "error"; message: string };

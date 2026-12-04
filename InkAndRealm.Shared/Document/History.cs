@@ -151,10 +151,12 @@ public sealed class History
         return new ChangeSet(entry.Label, merger.ToImmutable(), entry.Undoable);
     }
 
-    private static IMapEntity? Preserve(IMapEntity? current, IMapEntity? target) =>
-        current is Layer now && target is Layer layer
-            ? layer with { Visible = now.Visible, Locked = now.Locked }
-            : target;
+    private static IMapEntity? Preserve(IMapEntity? current, IMapEntity? target) => (current, target) switch
+    {
+        (Layer now, Layer layer) => layer with { Visible = now.Visible, Locked = now.Locked },
+        (MapSettings now, MapSettings settings) => settings with { CoastVisible = now.CoastVisible, CoastLocked = now.CoastLocked },
+        _ => target
+    };
 }
 
 public sealed class Transaction : IDisposable

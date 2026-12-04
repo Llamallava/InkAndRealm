@@ -128,6 +128,14 @@ public sealed class SceneBridge : IAsyncDisposable
         await _module.InvokeVoidAsync("selectText", elementId);
     }
 
+    // Adds a starter land mass around the middle of the view. The canvas computes it and sends it
+    // back as a "region" intent (shape "generate"); false when nothing changed.
+    public async Task<bool> GenerateLandAsync(int seed)
+    {
+        if (_editor is null || _disposed) return false;
+        return await _editor.InvokeAsync<bool>("generateLand", seed);
+    }
+
     // Draws the whole map at this size and downloads it as fileName (the bytes stay in the browser).
     public async Task<bool> ExportPngAsync(int longSidePx, string fileName)
     {

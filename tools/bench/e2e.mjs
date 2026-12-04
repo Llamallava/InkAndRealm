@@ -89,6 +89,51 @@ const dragPath = async (points, button = "left") => {
   await page.mouse.up({ button });
   await sleep(500);
 };
+// Land (on this water map: the mask's area), chunk and biome counts, read from the canvas's copy.
+const regionState = () => editor(() => {
+  const m = window.inkAndRealmEditor.scene.mirror;
+  const maskId = window.inkAndRealmEditor.scene.settings.landMaskId;
+  const areaOf = (b64) => {
+    const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+    const view = new DataView(bytes.buffer);
+    const stride = bytes[1], rings = view.getInt32(4, true);
+    let offset = 8 + rings * 4, total = 0;
+    for (let r = 0; r < rings; r++) {
+      const n = view.getInt32(8 + r * 4, true);
+      let a = 0;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const xi = view.getFloat32(offset + i * stride * 4, true), yi = view.getFloat32(offset + i * stride * 4 + 4, true);
+        const xj = view.getFloat32(offset + j * stride * 4, true), yj = view.getFloat32(offset + j * stride * 4 + 4, true);
+        a += xi * yj - xj * yi;
+      }
+      total += a / 2;
+      offset += n * stride * 4;
+    }
+    return Math.abs(total);
+  };
+  let land = 0, maskChunks = 0, biomeChunks = 0, biomeArea = 0;
+  for (const c of m.chunks.values()) {
+    if (c.ownerId === maskId) { maskChunks++; land += areaOf(c.geometry); }
+    else { biomeChunks++; biomeArea += areaOf(c.geometry); }
+  }
+  return { land, maskChunks, biomeChunks, biomeArea, biomes: m.biomes.size, chunks: m.chunks.size };
+});
+const status = () => page.$eval(".stage-hint-text", (el) => el.textContent.trim()).catch(() => "");
+const waitStatus = async (text, ms = 5000) => {
+  for (let t = 0; t < ms; t += 100) { if ((await status()).includes(text)) return true; await sleep(100); }
+  return false;
+};
+// Region edits finish asynchronously (worker, then C#, then tiles): wait for the state to move.
+const regionAfter = async (before, ms = 8000) => {
+  for (let t = 0; t < ms; t += 100) {
+    const now = await regionState();
+    if (JSON.stringify(now) !== JSON.stringify(before)) { await settled(); return regionState(); }
+    await sleep(100);
+  }
+  return regionState();
+};
+const near = (a, b, tolerance) => Math.abs(a - b) <= tolerance * Math.max(Math.abs(a), Math.abs(b), 1);
 const saveChip = () => page.$eval(".save-chip-text", (el) => el.textContent.trim()).catch(() => null);
 const waitSaved = async () => {
   for (let i = 0; i < 100; i++) { if ((await saveChip()) === "Saved") return true; await sleep(200); }
@@ -191,6 +236,178 @@ try {
   check(titleName === "Saltmere Bay", `typing names the new title (${titleName})`);
   await key("Escape");
 
+  // ── Land & water (this is a water map: the mask holds the land) ────────────────
+  console.log("Land & water");
+  await page.mouse.move(800, 500);
+  await key("l");
+  let r0 = await regionState();
+  check(r0.land === 0 && r0.chunks === 0, "a new water map has no land");
+  await clickText(".map-ribbon-action-btn", "Starter land mass");
+  const r1 = await regionAfter(r0);
+  check(r1.land > 0 && r1.maskChunks > 1, `starter land mass (${Math.round(r1.land)} m² in ${r1.maskChunks} chunks)`);
+  await shot("starter-land");
+
+  // A lake: Shift paints water with the land brush.
+  await page.mouse.move(800, 500);
+  await page.keyboard.down("Shift");
+  await dragPath([await at(w * 0.49, h * 0.5), await at(w * 0.51, h * 0.5)]);
+  await page.keyboard.up("Shift");
+  const r2 = await regionAfter(r1);
+  check(r2.land < r1.land, `Shift-drag painted a lake (${Math.round(r1.land - r2.land)} m² of water)`);
+
+  // A plain drag adds land at the coast.
+  const landBrush = [];
+  for (let i = 0; i <= 8; i++) landBrush.push(await at(w * (0.1 + i * 0.01), h * 0.85));
+  await dragPath(landBrush);
+  const r3 = await regionAfter(r2);
+  check(r3.land > r2.land, `the land brush added land (${Math.round(r3.land - r2.land)} m²)`);
+
+  // Undo and redo the land stroke.
+  await key("z", ["Control"]);
+  const r4 = await regionAfter(r3);
+  check(near(r4.land, r2.land, 1e-6), "Ctrl+Z took the land stroke back");
+  await key("y", ["Control"]);
+  const r5 = await regionAfter(r4);
+  check(near(r5.land, r3.land, 1e-6), "Ctrl+Y put it back");
+
+  // Fill: clicking the open sea is refused; clicking the lake fills it.
+  await clickText(".map-ribbon-segment", "Fill");
+  await sleep(300);
+  await clickAt(await at(w * 0.03, h * 0.03));
+  check(await waitStatus("isn't a lake"), `fill on the open sea explains itself (${await status()})`);
+  await clickAt(await at(w * 0.5, h * 0.5));
+  const r6 = await regionAfter(r5);
+  check(near(r6.land, r5.land + (r1.land - r2.land), 0.01), `fill closed the lake (${Math.round(r6.land - r5.land)} m²)`);
+  await clickText(".map-ribbon-segment", "Brush");
+
+  // Locking the coastline stops edits.
+  await page.hover(".layer-panel-item--fixed");
+  await page.click(".layer-panel-item--fixed .layer-panel-action-btn[aria-label='Lock coastline']");
+  await sleep(300);
+  await page.mouse.move(800, 500);
+  await dragPath([await at(w * 0.8, h * 0.15), await at(w * 0.85, h * 0.15)]);
+  check(await waitStatus("coastline is locked"), "a locked coastline refuses edits");
+  check((await regionState()).land === r6.land, "and the land didn't change");
+  await page.hover(".layer-panel-item--fixed");
+  await page.click(".layer-panel-item--fixed .layer-panel-action-btn[aria-label='Unlock coastline']");
+  await sleep(300);
+
+  // ── Biomes ─────────────────────────────────────────────────────────────────────
+  console.log("Biomes");
+  await page.mouse.move(800, 500);
+  await key("f");
+  const forest = [];
+  for (let i = 0; i <= 12; i++) forest.push(await at(w * (0.42 + i * 0.012), h * 0.47));
+  await dragPath(forest);
+  const b1 = await regionAfter(r6);
+  check(b1.biomes === 1 && b1.biomeChunks > 0, `painting made one forest (${b1.biomes} biomes, ${b1.biomeChunks} chunks)`);
+  check(b1.land === r6.land, "painting a biome leaves the land alone");
+  // A second stroke reaching into the sea continues the same region and stays on land.
+  const forest2 = [];
+  for (let i = 0; i <= 30; i++) forest2.push(await at(w * (0.5 + i * 0.015), h * 0.53));
+  await dragPath(forest2);
+  const b2 = await regionAfter(b1);
+  check(b2.biomes === 1 && b2.biomeArea > b1.biomeArea, `the next stroke grew the same forest (${b2.biomes} biomes)`);
+  check(b2.biomeArea <= b2.land + 1, "the forest stays on land");
+  await shot("biomes");
+  await key("z", ["Control"]);
+  await key("z", ["Control"]);
+  const b3 = await regionAfter(b2);
+  check(b3.biomes === 0 && b3.biomeChunks === 0, "undoing both strokes removes the forest");
+  await key("y", ["Control"]);
+  await key("y", ["Control"]);
+  const b4 = await regionAfter(b3);
+  check(b4.biomes === 1 && near(b4.biomeArea, b2.biomeArea, 1e-6), "redo brings it back");
+
+  // A second biome overlapping the forest: a separate region, blended where they meet.
+  await page.select(".tool-options-bar select[aria-label=Biome]", "desert");
+  await sleep(300);
+  const desert = [];
+  for (let i = 0; i <= 12; i++) desert.push(await at(w * (0.47 + i * 0.008), h * (0.42 + i * 0.012)));
+  await dragPath(desert);
+  const b5 = await regionAfter(b4);
+  check(b5.biomes === 2, `a desert overlapping the forest is its own region (${b5.biomes} biomes)`);
+  await shot("overlapping-biomes");
+
+  // Phase 4 exit: stroke-to-tile time, and the longest main-thread frame while it happens.
+  await page.select(".tool-options-bar select[aria-label=Biome]", "forest");
+  await key("l");
+  // Baseline: the longest frame with nothing happening (headless Chrome's frame clock is noisy).
+  const idleMaxFrame = await editor(() => new Promise((resolve) => {
+    const frames = [];
+    let last = performance.now();
+    const end = last + 1500;
+    const tick = (t) => { frames.push(t - last); last = t; if (t < end) requestAnimationFrame(tick); else resolve(Math.max(...frames.slice(2))); };
+    requestAnimationFrame(tick);
+  }));
+  // Measured in the page from the pointer release: when the change reaches the canvas's copy of
+  // the map, and when every visible tile has been redrawn.
+  await editor(() => {
+    const e = window.inkAndRealmEditor;
+    const maskId = e.scene.settings.landMaskId;
+    const sig = () => { let n = 0, len = 0; for (const c of e.scene.mirror.chunks.values()) if (c.ownerId === maskId) { n++; len += c.geometry.length; } return `${n}:${len}`; };
+    const probe = window.__strokeProbe = { up: 0, applied: 0, settled: 0, frames: [], last: performance.now(), running: true, done: false };
+    const tick = (t) => { probe.frames.push(t - probe.last); probe.last = t; if (probe.running) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    window.addEventListener("pointerup", async () => {
+      probe.up = performance.now();
+      const before = sig();
+      const deadline = probe.up + 10000;
+      while (performance.now() < deadline && !probe.applied) {
+        if (sig() !== before) probe.applied = performance.now();
+        else await new Promise((r) => setTimeout(r, 2));
+      }
+      while (performance.now() < deadline && !(await e.whenSettled(20))) { /* keep waiting */ }
+      probe.settled = performance.now();
+      probe.running = false;
+      probe.done = true;
+    }, { capture: true, once: true });
+  });
+  const timed = [];
+  for (let i = 0; i <= 30; i++) timed.push(await at(w * (0.2 + i * 0.01), h * (0.12 + 0.03 * Math.sin(i / 3))));
+  const beforeTimed = await regionState();
+  await dragPath(timed);
+  await page.waitForFunction(() => window.__strokeProbe.done, { timeout: 15000 });
+  const timing = await editor(() => {
+    const p = window.__strokeProbe;
+    const frames = p.frames.slice(2);
+    return { applied: p.applied ? p.applied - p.up : NaN, tiles: p.settled - p.up, maxFrame: Math.max(...frames), frames: frames.length };
+  });
+  await regionAfter(beforeTimed);
+  console.log(`  ...  stroke → change applied ${timing.applied.toFixed(0)} ms, → tiles settled ${timing.tiles.toFixed(0)} ms; longest frame ${timing.maxFrame.toFixed(1)} ms over ${timing.frames} frames (idle: ${idleMaxFrame.toFixed(1)} ms)`);
+  check(timing.tiles < 1000, `a land stroke reaches the tiles quickly (${timing.tiles.toFixed(0)} ms)`);
+
+  // Coast detail refines on zoom (same coastline, more detail).
+  const coastPoint = await editor(() => {
+    const e = window.inkAndRealmEditor, maskId = e.scene.settings.landMaskId;
+    // A vertex of the mask that isn't on its cell's border: a point on the coast.
+    const s = e.scene.settings.chunkSize;
+    for (const c of e.scene.mirror.chunks.values()) {
+      if (c.ownerId !== maskId) continue;
+      const bytes = Uint8Array.from(atob(c.geometry), (ch) => ch.charCodeAt(0));
+      const view = new DataView(bytes.buffer);
+      const stride = bytes[1], rings = view.getInt32(4, true), n = view.getInt32(8, true);
+      const offset = 8 + rings * 4;
+      for (let i = 0; i < n; i++) {
+        const x = view.getFloat32(offset + i * stride * 4, true), y = view.getFloat32(offset + i * stride * 4 + 4, true);
+        const onBorder = Math.abs(x - c.cx * s) < 0.5 || Math.abs(x - (c.cx + 1) * s) < 0.5 || Math.abs(y - c.cy * s) < 0.5 || Math.abs(y - (c.cy + 1) * s) < 0.5;
+        if (!onBorder) return { x, y };
+      }
+    }
+    return null;
+  });
+  if (coastPoint) {
+    for (const zoom of [4, 16]) {
+      await editor((p, z) => window.inkAndRealmEditor.centerOn(p.x, p.y, z), coastPoint, zoom);
+      await settled();
+      await shot(`coast-zoom-${zoom}`);
+    }
+    await editor(() => window.inkAndRealmEditor.fit());
+    await settled();
+  }
+  await key("Escape");
+  await key("v");
+
   // ── Layers: add one, hide it ───────────────────────────────────────────────────
   console.log("Layers");
   await page.click(".layer-panel-add-btn");
@@ -214,6 +431,9 @@ try {
   check(snap.objects?.length === local.objects, `server has ${snap.objects?.length} objects (editor ${local.objects})`);
   check(snap.elevation?.length === 1 && snap.titles?.length === 1, "server has the region and the title");
   check(snap.layers?.some((l) => l.name === "E2E layer"), "server has the new layer");
+  const localRegions = await regionState();
+  check(snap.chunks?.length === localRegions.chunks && snap.biomes?.length === localRegions.biomes,
+    `server has the land and forest (${snap.chunks?.length} chunks, ${snap.biomes?.length} biomes; editor ${localRegions.chunks}, ${localRegions.biomes})`);
 
   // ── Undo a delete across a save ────────────────────────────────────────────────
   console.log("Delete, save, undo, save");
@@ -237,6 +457,9 @@ try {
   const reloaded = await counts();
   check(reloaded.objects === local.objects && reloaded.elevation === 1 && reloaded.titles === 1 && reloaded.layers === 6,
     `reload shows the same map (${JSON.stringify(reloaded)})`);
+  const reloadedRegions = await regionState();
+  check(near(reloadedRegions.land, localRegions.land, 1e-9) && near(reloadedRegions.biomeArea, localRegions.biomeArea, 1e-9)
+    && reloadedRegions.chunks === localRegions.chunks && reloadedRegions.biomes === localRegions.biomes, `reload shows the same land and forest (${JSON.stringify(reloadedRegions)} vs ${JSON.stringify(localRegions)})`);
   await shot("reloaded");
 
   // ── Export ─────────────────────────────────────────────────────────────────────

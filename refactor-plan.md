@@ -572,6 +572,21 @@ Not yet measured: memory over a 1-hour session.
 - Overlapping biomes blend.
 - Coastlines gain detail on zoom-in without visibly shifting.
 
+**Spike results (recorded 2026-12-04)**
+- **Clipper2:** the TypeScript port (`clipper2-ts` 3.0.0, BSL-1.0), in geometry.worker, on integer centimeters. A 300-point brush stroke into a 50k-vertex ragged coastline in one chunk takes 61 ms (`ts/test/regions.test.ts`), the worst case. Ordinary strokes touch a few small chunks and take a few ms. A WASM build isn't needed.
+- **Blur:** `filter: blur()` on an OffscreenCanvas 2D context is detected at runtime (`blurSupported()` in groundPainter.ts). Where it's missing, the concentric-stroke fallback is used. Chrome was verified; Firefox and Safari have not been run here.
+- **Coast detail:** recursive midpoint displacement per coast edge, hashed from (seed, quantized endpoints, depth). It is the same in both directions, so neighboring tiles and biome edges agree. It stops at about 2 device px, so the cost grows with zoom only for edges in the tile.
+- **Chunk grid:** 32 cells on the map's long side (`RegionGrid.CellsPerLongSide`), at least 1 m.
+
+**Exit measurements (headless Chrome, 2026-12-04, tools/bench/e2e.mjs)**
+| Criterion | Result |
+| --- | --- |
+| Continent and pond with the same tools | Starter land mass, a lake (Shift-drag), a land stroke, filling the lake, and two biome strokes take a few seconds of input. Fill refuses the open sea with a message. |
+| Stroke to tile update < 100 ms | 41–55 ms from pointer release to the change in the canvas's copy of the map. 51–101 ms to every visible tile redrawn (1600×960 viewport, five runs). |
+| No main-thread frame over 16 ms | Longest frame during a stroke 20.2 ms; idle baseline in the same run also 20.2 ms (the headless frame clock), so strokes add nothing. |
+| Overlapping biomes blend | Forest and desert overlap with soft (blurred) edges, cut to the coast. The registry's forest and desert textures are still placeholders (`road_5.png`, `road_18.png`). |
+| Coast detail on zoom | Shots at zoom 4 and 16 show the same coastline refined. `coast.test.ts` checks that every coarser point stays in the finer outline. |
+
 ### Phase 5: Rivers (medium)
 - Section G.
 

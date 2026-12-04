@@ -63,6 +63,24 @@ public sealed class HistoryTests
     }
 
     [Fact]
+    public void UndoKeepsLaterCoastlineVisibilityAndLock()
+    {
+        var (doc, _) = TestMaps.WithLayer();
+        var history = new History(doc);
+        history.Execute("Rename map", doc.Replace(doc.Settings with { Name = "Isles" }));
+        history.Execute(ChangeSet.Of("hide coast", new[] { doc.Replace(doc.Settings with { CoastVisible = false, CoastLocked = true }) }, undoable: false));
+
+        history.Undo();
+        Assert.Equal("Test map", doc.Settings.Name);
+        Assert.False(doc.Settings.CoastVisible);
+        Assert.True(doc.Settings.CoastLocked);
+
+        history.Redo();
+        Assert.Equal("Isles", doc.Settings.Name);
+        Assert.False(doc.Settings.CoastVisible);
+    }
+
+    [Fact]
     public void UndoIsExactAfterAnUnrelatedEdit()
     {
         var (doc, layer) = TestMaps.WithLayer();

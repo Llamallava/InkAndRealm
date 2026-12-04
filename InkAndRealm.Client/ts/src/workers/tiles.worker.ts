@@ -132,7 +132,8 @@ self.onmessage = (event: MessageEvent<ToWorker>) => {
     case "image": {
       const keys = images.receive(message.url, message.bitmap);
       const stale = keys.filter((key) => delivered.delete(key));
-      if (stale.length > 0) post({ t: "invalidateTiles", keys: stale });
+      // Always answered, so the main thread knows the image is in (see TileLayer.isComplete).
+      post({ t: "invalidateTiles", keys: stale, image: true });
       break;
     }
     case "options": {

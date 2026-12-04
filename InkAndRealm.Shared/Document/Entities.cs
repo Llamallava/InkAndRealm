@@ -75,6 +75,11 @@ public sealed record MapSettings(
     public const string Parchment = "Parchment";
     public const float DefaultCoastRoughness = 0.2f;
 
+    // The land mask's fixed "Coastline" row in the layer panel. Like a layer's visibility and lock,
+    // these are saved but not undoable (History keeps them through undo and redo).
+    public bool CoastVisible { get; init; } = true;
+    public bool CoastLocked { get; init; }
+
     [JsonIgnore] public EntityKind Kind => EntityKind.Settings;
 }
 

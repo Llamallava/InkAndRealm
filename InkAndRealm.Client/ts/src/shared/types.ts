@@ -25,6 +25,9 @@ export interface MapSettings {
   landMaskId: Guid;
   chunkSize: number;
   elevation: ElevationDisplay;
+  // The fixed "Coastline" row of the layer panel (the land mask).
+  coastVisible?: boolean;
+  coastLocked?: boolean;
 }
 
 export interface Layer {

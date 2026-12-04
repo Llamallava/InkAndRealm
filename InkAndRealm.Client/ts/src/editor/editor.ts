@@ -7,7 +7,10 @@ import type { Delta, MapSnapshot } from "../shared/types";
 import { Camera } from "./camera";
 import { AssetImages } from "./images";
 import { Intent, IntentSink } from "./intents";
+import { GeometryClient } from "./geometry";
 import { downloadCanvas, renderMapImage } from "./mapImage";
+import { RegionTool, RegionToolOptions } from "./regionTool";
+import { starterLandMass } from "../shared/regions";
 import { Renderer } from "./renderer";
 import { Scene } from "./scene";
 import {
@@ -46,6 +49,7 @@ export class Editor {
   readonly renderer: Renderer;
   readonly images: AssetImages;
   readonly registry: AssetRegistry;
+  readonly geometry: GeometryClient;
   private readonly host: ToolHost;
   private tool: Tool;
   private readonly selection = new Set<string>();
@@ -68,6 +72,7 @@ export class Editor {
     this.registry.set(registryJson);
     this.images = new AssetImages(baseUri);
     this.scene = new Scene(this.registry);
+    this.geometry = new GeometryClient(this.scene.mirror);
     this.renderer = new Renderer(element, this.camera, this.scene, this.images, baseUri, registryJson, this.registry);
     this.renderer.drawOverlay = (ctx) => this.drawOverlay(ctx);
     this.renderer.beforeFrame = () => this.runFrameCallbacks();
@@ -93,6 +98,8 @@ export class Editor {
         if (!this.frameCallbacks.includes(callback)) this.frameCallbacks.push(callback);
         this.renderer.requestFrame();
       },
+      geometry: this.geometry,
+      afterTiles: async () => { await this.whenSettled(3000); },
     };
     this.tool = options.readOnly ? new PanTool(this.host, !!options.clickableCharacters) : new SelectTool(this.host);
     this.attachInput();
@@ -103,6 +110,7 @@ export class Editor {
   load(bytes: Uint8Array): void {
     const snapshot = JSON.parse(new TextDecoder().decode(bytes)) as MapSnapshot;
     this.scene.load(snapshot);
+    this.geometry.load();
     this.renderer.ground.load(bytes);
     this.renderer.objects.load(bytes);
     this.renderer.updateBounds();
@@ -117,6 +125,7 @@ export class Editor {
     const delta = typeof json === "string" ? (JSON.parse(json) as Delta) : json;
     if (delta.upserts.length === 0 && delta.deletes.length === 0) return;
     this.scene.apply(delta);
+    this.geometry.applyDelta(delta);
     this.renderer.ground.applyDelta(delta);
     this.renderer.objects.applyDelta(delta);
     this.renderer.updateBounds();
@@ -135,12 +144,29 @@ export class Editor {
       case "polygon": this.tool = new PolygonTool(this.host, options as PolygonOptions); break;
       case "point": this.tool = new PointTool(this.host, options.cursor); break;
       case "shapeEdit": this.tool = new ShapeEditTool(this.host, options as ShapeEditOptions); break;
+      case "region": this.tool = new RegionTool(this.host, options as RegionToolOptions); break;
       case "pan": this.tool = new PanTool(this.host, !!options.clickable); break;
       default: this.tool = new SelectTool(this.host); break;
     }
     if (this.lastPointer) this.tool.hover?.(this.lastPointer);
     else this.renderer.overlayCanvas.style.cursor = "default";
     this.renderer.invalidateOverlay();
+  }
+
+  // A starter land mass around the middle of the view, sized to what is on screen (the former
+  // editor's generator). Sent to C# like a lasso of land.
+  async generateLand(seed: number): Promise<boolean> {
+    const s = this.scene.settings;
+    if (!s) return false;
+    const center = this.camera.toWorld(this.camera.width / 2, this.camera.height / 2);
+    const span = Math.min(this.camera.width, this.camera.height) / this.camera.zoom;
+    const rng = ((seed >>> 0) % 1000) / 1000;
+    const radius = Math.min(span * (0.18 + rng * 0.09), Math.min(s.width, s.height) * 0.45);
+    const points = starterLandMass(seed, center.x, center.y, radius, s.width, s.height);
+    const result = await this.geometry.run({ kind: "polygon", points, op: { kind: "land" }, minSize: 2 / this.camera.zoom });
+    if (result.edits.length === 0) return false;
+    await this.emit({ type: "region", op: "land", biomeId: null, shape: "generate", edits: result.edits });
+    return true;
   }
 
   setSelection(ids: string[]): void {
@@ -225,6 +251,7 @@ export class Editor {
     window.clearTimeout(this.viewTimer);
     for (const fn of this.cleanup) fn();
     this.renderer.dispose();
+    this.geometry.dispose();
     this.sink = () => Promise.resolve();
   }
 

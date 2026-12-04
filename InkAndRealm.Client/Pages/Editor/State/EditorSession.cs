@@ -8,7 +8,16 @@ public enum ToolKind
     Erase,
     Elevation,
     ElevationEdit,
-    Title
+    Title,
+    Land,
+    Biome
+}
+
+public enum RegionShape
+{
+    Brush,
+    Lasso,
+    Fill
 }
 
 public enum PanelKind
@@ -50,6 +59,16 @@ public sealed class EditorSession
     public bool ElevationLasso { get; set; }
 
     public float TitleSize { get; set; } = 1f;
+
+    // Land & water and biome painting.
+    public RegionShape LandShape { get; set; } = RegionShape.Brush;
+    public bool PaintWater { get; set; }
+    public RegionShape BiomeShape { get; set; } = RegionShape.Brush;
+    public string BiomeStyle { get; set; } = "forest";
+    // The biome strokes paint into; null starts a new one on the next stroke.
+    public Guid? BiomeTargetId { get; set; }
+    // The id the next new biome gets (the canvas paints into it before it exists).
+    public Guid NextBiomeId { get; set; } = Guid.NewGuid();
 
     public HashSet<Guid> Selection { get; } = new();
     public Guid? ActiveLayerId { get; set; }

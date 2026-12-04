@@ -2,6 +2,7 @@
 // border) and the elevation overlay that lifts it. Runs in tiles.worker.
 
 import { AssetRegistry } from "../shared/assets";
+import { displaceEdge } from "../shared/coast";
 import { decode } from "../shared/geometryBlob";
 import { EMPTY_TERRAIN, TerrainModel, buildTerrain, parseRegion } from "../shared/heightField";
 import { Change, MapMirror, AnyEntity } from "../shared/mirror";
@@ -20,6 +21,25 @@ const WATER_FALLBACK = "#7fb7d9";
 const LAND_EDGE = "#8a6a4d";
 const WATER_EDGE = "#5a86a1";
 const TEXTURE_ALPHA = 0.77; // the former renderer: 0.85 per polygon, layer composited at 0.9
+// Biome colors while (or if) a texture is missing.
+const BIOME_FALLBACK: Record<string, string> = { forest: "#7d9a5c", desert: "#e0c98f", plains: LAND_FALLBACK };
+
+// Whether canvas filters work in this worker (OffscreenCanvas `filter` is missing in some browsers).
+let blurOk: boolean | null = null;
+function blurSupported(): boolean {
+  if (blurOk !== null) return blurOk;
+  try {
+    const g = new OffscreenCanvas(16, 16).getContext("2d");
+    if (!g || !("filter" in g)) return (blurOk = false);
+    g.filter = "blur(2px)";
+    g.fillStyle = "#000";
+    g.fillRect(6, 6, 4, 4);
+    blurOk = g.getImageData(3, 8, 1, 1).data[3] > 0; // blurred past the square's edge
+  } catch {
+    blurOk = false;
+  }
+  return blurOk;
+}
 
 interface DecodedChunk {
   chunk: RegionChunk;
@@ -83,6 +103,14 @@ export class GroundPainter {
     return [chunk.cx * size, chunk.cy * size, (chunk.cx + 1) * size, (chunk.cy + 1) * size];
   }
 
+  // How far a chunk can show: coast detail and biome blur reach past its cell.
+  private reachRect(chunk: RegionChunk): Rect {
+    const r = this.chunkRect(chunk);
+    const biome = this.mirror.biomes.get(chunk.ownerId);
+    const pad = (this.mirror.settings?.chunkSize ?? 0) * 0.3 + (biome ? biome.edgeSoftness * 2 : 0);
+    return [r[0] - pad, r[1] - pad, r[2] + pad, r[3] + pad];
+  }
+
   // ── Paint ──────────────────────────────────────────────────────────────────────
 
   private pattern(ctx: Ctx, typeId: string, style: string | null): CanvasPattern | null {
@@ -97,6 +125,21 @@ export class GroundPainter {
       pattern.setTransform(new DOMMatrix().scale(scale, scale));
     }
     return pattern;
+  }
+
+  private fillTexturedPath(ctx: Ctx, path: Path2D, typeId: string, style: string | null, fallback: string, background: string): void {
+    const pattern = this.pattern(ctx, typeId, style);
+    if (pattern) {
+      ctx.fillStyle = background;
+      ctx.fill(path, "nonzero");
+      ctx.globalAlpha = TEXTURE_ALPHA;
+      ctx.fillStyle = pattern;
+      ctx.fill(path, "nonzero");
+      ctx.globalAlpha = 1;
+    } else {
+      ctx.fillStyle = fallback;
+      ctx.fill(path, "nonzero");
+    }
   }
 
   // Fills the current path with a texture (over the background color) or a fallback color.
@@ -115,50 +158,140 @@ export class GroundPainter {
     }
   }
 
-  private ownerPath(ctx: Ctx, ownerId: string, minX: number, minY: number, maxX: number, maxY: number): { edges: Float32Array[]; any: boolean } {
+  // The owner's chunks near a world rect. Chunk pieces are clipped to their cell (and the map), so
+  // edges lying on the cell's border are seams between chunks, not coast.
+  private ownerRegion(ownerId: string, minX: number, minY: number, maxX: number, maxY: number): DecodedChunk[] {
     const ids = this.chunksByOwner.get(ownerId);
-    const edges: Float32Array[] = [];
-    let any = false;
-    ctx.beginPath();
-    if (!ids) return { edges, any };
+    const result: DecodedChunk[] = [];
+    if (!ids) return result;
+    // Coast detail can reach a little past a chunk's own cell.
+    const pad = (this.mirror.settings?.chunkSize ?? 0) * 0.3;
     for (const id of ids) {
       const decoded = this.decodedChunk(id);
       if (!decoded) continue;
       const r = this.chunkRect(decoded.chunk);
-      if (r[2] < minX || r[0] > maxX || r[3] < minY || r[1] > maxY) continue;
-      const stride = 2;
-      for (const ring of decoded.rings) {
-        if (ring.length < 6) continue;
-        any = true;
-        ctx.moveTo(ring[0], ring[1]);
-        for (let i = stride; i < ring.length; i += stride) ctx.lineTo(ring[i], ring[i + 1]);
-        ctx.closePath();
-        edges.push(ring);
-      }
+      if (r[2] + pad < minX || r[0] - pad > maxX || r[3] + pad < minY || r[1] - pad > maxY) continue;
+      if (decoded.rings.some((ring) => ring.length >= 6)) result.push(decoded);
     }
-    return { edges, any };
+    return result;
   }
 
-  // Coast lines: ring edges except those lying on their chunk's border (internal seams).
-  private strokeCoast(ctx: Ctx, ownerId: string, rings: Float32Array[], color: string, k: number): void {
-    const size = this.mirror.settings?.chunkSize ?? 1;
-    const eps = size * 1e-4;
-    const onGrid = (v: number) => Math.abs(v / size - Math.round(v / size)) * size < eps;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = this.dpr / k;
-    ctx.beginPath();
-    for (const ring of rings) {
-      const n = ring.length / 2;
-      for (let i = 0; i < n; i++) {
-        const j = (i + 1) % n;
-        const ax = ring[i * 2], ay = ring[i * 2 + 1], bx = ring[j * 2], by = ring[j * 2 + 1];
-        if ((ax === bx && onGrid(ax)) || (ay === by && onGrid(ay))) continue;
-        ctx.moveTo(ax, ay);
-        ctx.lineTo(bx, by);
+  // A path through the region's rings (non-zero: chunk pieces are clean, holes run the other way).
+  // With detail, coast edges get render-time detail (F3) and are collected for the coast line.
+  private regionPath(chunks: DecodedChunk[], detail: { seed: number; roughness: number; minLength: number; near: Rect } | null,
+    coast: Path2D | null): Path2D {
+    const path = new Path2D();
+    const settings = this.mirror.settings;
+    const mapW = settings?.width ?? Infinity, mapH = settings?.height ?? Infinity;
+    for (const { chunk, rings } of chunks) {
+      const r = this.chunkRect(chunk);
+      const x0 = Math.max(0, r[0]), y0 = Math.max(0, r[1]), x1 = Math.min(mapW, r[2]), y1 = Math.min(mapH, r[3]);
+      const eps = Math.max(1e-4, (r[2] - r[0]) * 1e-4);
+      const onX = (v: number) => Math.abs(v - x0) < eps || Math.abs(v - x1) < eps;
+      const onY = (v: number) => Math.abs(v - y0) < eps || Math.abs(v - y1) < eps;
+      for (const ring of rings) {
+        const n = ring.length / 2;
+        if (n < 3) continue;
+        path.moveTo(ring[0], ring[1]);
+        let open = false; // a coast run is being drawn into `coast`
+        for (let i = 0; i < n; i++) {
+          const ax = ring[i * 2], ay = ring[i * 2 + 1];
+          const j = (i + 1) % n;
+          const bx = ring[j * 2], by = ring[j * 2 + 1];
+          const internal = (Math.abs(ax - bx) < eps && onX(ax) && onX(bx)) || (Math.abs(ay - by) < eps && onY(ay) && onY(by));
+          if (!internal && detail) {
+            const [nx0, ny0, nx1, ny1] = detail.near;
+            const reach = Math.hypot(bx - ax, by - ay) * 0.25;
+            if (!(Math.max(ax, bx) + reach < nx0 || Math.min(ax, bx) - reach > nx1 || Math.max(ay, by) + reach < ny0 || Math.min(ay, by) - reach > ny1)) {
+              const pts: number[] = [];
+              displaceEdge(pts, ax, ay, bx, by, detail.seed, detail.roughness, detail.minLength);
+              for (let p = 0; p < pts.length; p += 2) {
+                path.lineTo(pts[p], pts[p + 1]);
+                if (coast) {
+                  if (!open) { coast.moveTo(ax, ay); open = true; }
+                  coast.lineTo(pts[p], pts[p + 1]);
+                }
+              }
+            }
+          }
+          path.lineTo(bx, by);
+          if (coast) {
+            if (internal) open = false;
+            else {
+              if (!open) { coast.moveTo(ax, ay); open = true; }
+              coast.lineTo(bx, by);
+            }
+          }
+        }
+        path.closePath();
       }
     }
-    ctx.stroke();
-    void ownerId;
+    return path;
+  }
+
+  // ── Biome edges (F1, decision 4): a blurred mask, textured, trimmed to the coast ──────
+
+  private scratch: OffscreenCanvas | null = null;
+
+  private scratchContext(w: number, h: number): Ctx | null {
+    if (!this.scratch) this.scratch = new OffscreenCanvas(w, h);
+    if (this.scratch.width !== w) this.scratch.width = w;
+    if (this.scratch.height !== h) this.scratch.height = h;
+    return this.scratch.getContext("2d");
+  }
+
+  private drawBiome(ctx: Ctx, biomePath: Path2D, style: string, softnessMeters: number, w: number, h: number,
+    viewX: number, viewY: number, k: number, water: { path: Path2D; isWater: boolean } | null, background: string): void {
+    const g = this.scratchContext(w, h);
+    if (!g) return;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = "source-over";
+    g.globalAlpha = 1;
+    g.clearRect(0, 0, w, h);
+    g.setTransform(k, 0, 0, k, -viewX * k, -viewY * k);
+    const softPx = Math.min(40 * this.dpr, Math.max(3 * this.dpr, softnessMeters * k));
+    g.fillStyle = "#fff";
+    if (blurSupported()) {
+      g.filter = `blur(${(softPx / 2).toFixed(2)}px)`;
+      g.fill(biomePath, "nonzero");
+      g.filter = "none";
+    } else {
+      // Fallback: a hard mask with its rim faded by a few concentric strokes.
+      g.fill(biomePath, "nonzero");
+      g.globalCompositeOperation = "destination-out";
+      g.strokeStyle = "#000";
+      for (let i = 0; i < 5; i++) {
+        g.globalAlpha = 0.22;
+        g.lineWidth = (softPx * (1 - i / 5)) / k;
+        g.stroke(biomePath);
+      }
+      g.globalAlpha = 1;
+    }
+    // The texture where the mask is.
+    g.globalCompositeOperation = "source-in";
+    g.fillStyle = background;
+    g.fillRect(viewX, viewY, w / k, h / k);
+    const pattern = this.pattern(g, "land", style);
+    g.globalCompositeOperation = "source-atop";
+    if (pattern) {
+      g.globalAlpha = TEXTURE_ALPHA;
+      g.fillStyle = pattern;
+    } else {
+      g.fillStyle = BIOME_FALLBACK[style] ?? LAND_FALLBACK;
+    }
+    g.fillRect(viewX, viewY, w / k, h / k);
+    g.globalAlpha = 1;
+    // Not over water: cut along the same (detailed) coast the land fill uses.
+    if (water) {
+      g.globalCompositeOperation = water.isWater ? "destination-out" : "destination-in";
+      g.fillStyle = "#000";
+      g.fill(water.path, "nonzero");
+    }
+    g.globalCompositeOperation = "source-over";
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(this.scratch!, 0, 0);
+    ctx.restore();
   }
 
   // The flat ground for a w x h device-px area with top-left (viewX, viewY) at k device px per meter.
@@ -198,25 +331,44 @@ export class GroundPainter {
     else this.fillTextured(ctx, "water", "lake", WATER_FALLBACK, background, "nonzero");
 
     const pad = 2 / k;
-    const mask = this.ownerPath(ctx, settings.landMaskId, minX - pad, minY - pad, maxX + pad, maxY + pad);
-    if (mask.any) {
-      if (settings.baseIsLand) this.fillTextured(ctx, "water", "lake", WATER_FALLBACK, background, "evenodd");
-      else this.fillTextured(ctx, "land", "plains", LAND_FALLBACK, background, "evenodd");
+    // The land mask (the opposite of the base) with its coast detailed for this zoom.
+    const coastShown = settings.coastVisible !== false;
+    const maskChunks = this.ownerRegion(settings.landMaskId, minX - pad, minY - pad, maxX + pad, maxY + pad);
+    const coast = new Path2D();
+    const maskPath = maskChunks.length > 0
+      ? this.regionPath(maskChunks, {
+        seed: settings.seed | 0,
+        roughness: Math.max(0, settings.coastRoughness ?? 0),
+        minLength: 2 / k,
+        near: [minX - pad, minY - pad, maxX + pad, maxY + pad],
+      }, coast)
+      : null;
+    if (maskPath && coastShown) {
+      if (settings.baseIsLand) this.fillTexturedPath(ctx, maskPath, "water", "lake", WATER_FALLBACK, background);
+      else this.fillTexturedPath(ctx, maskPath, "land", "plains", LAND_FALLBACK, background);
     }
 
-    // Biomes in layer order (phase 4 adds feathered edges and coast detail).
+    // Biomes in layer order, blended at their edges and kept off the water.
     const biomes = Array.from(this.mirror.biomes.values()).filter((b) => this.mirror.isLayerVisible(b.layerId));
     if (biomes.length > 0) {
       const rank = this.layerRanks();
       biomes.sort((a, b) => (rank.get(a.layerId) ?? 0) - (rank.get(b.layerId) ?? 0) || a.order - b.order);
+      const water = settings.baseIsLand
+        ? (maskPath ? { path: maskPath, isWater: true } : null)
+        : { path: maskPath ?? new Path2D(), isWater: false };
       for (const biome of biomes) {
-        const path = this.ownerPath(ctx, biome.id, minX - pad, minY - pad, maxX + pad, maxY + pad);
-        if (path.any) this.fillTextured(ctx, "land", biome.style, LAND_FALLBACK, background, "evenodd");
+        const reach = Math.max(biome.edgeSoftness, 40 / k);
+        const chunks = this.ownerRegion(biome.id, minX - reach, minY - reach, maxX + reach, maxY + reach);
+        if (chunks.length === 0) continue;
+        this.drawBiome(ctx, this.regionPath(chunks, null, null), biome.style, biome.edgeSoftness, w, h, viewX, viewY, k, water, background);
       }
     }
 
-    if (mask.any) {
-      this.strokeCoast(ctx, settings.landMaskId, mask.edges, settings.baseIsLand ? WATER_EDGE : LAND_EDGE, k);
+    if (maskPath && coastShown) {
+      ctx.strokeStyle = settings.baseIsLand ? WATER_EDGE : LAND_EDGE;
+      ctx.lineWidth = this.dpr / k;
+      ctx.lineJoin = "round";
+      ctx.stroke(coast);
     }
 
     if (settings.showGrid) {
@@ -333,8 +485,8 @@ export class GroundPainter {
         case "regionChunk": {
           const before = change.before as RegionChunk | null;
           const after = change.after as RegionChunk | null;
-          if (before) { this.unindexChunk(before); rects.push(this.chunkRect(before)); }
-          if (after) { this.decoded.delete(after.id); this.indexChunk(after); rects.push(this.chunkRect(after)); }
+          if (before) { this.unindexChunk(before); rects.push(this.reachRect(before)); }
+          if (after) { this.decoded.delete(after.id); this.indexChunk(after); rects.push(this.reachRect(after)); }
           break;
         }
         case "biome": {
@@ -374,7 +526,7 @@ export class GroundPainter {
     if (!ids) return;
     for (const id of ids) {
       const chunk = this.mirror.chunks.get(id);
-      if (chunk) rects.push(this.chunkRect(chunk));
+      if (chunk) rects.push(this.reachRect(chunk));
     }
   }
 }

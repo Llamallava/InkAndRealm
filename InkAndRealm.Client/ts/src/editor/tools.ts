@@ -5,6 +5,7 @@ import { lodIndexFor } from "../shared/assets";
 import { PlaceItem } from "../shared/placeIndex";
 import { Placeable, drawPlaceable, drawPlaceholder, hitRectOf, resolvePlaceable } from "../shared/placement";
 import { Camera } from "./camera";
+import type { GeometryClient } from "./geometry";
 import { AssetImages } from "./images";
 import { Intent } from "./intents";
 import { Scene } from "./scene";
@@ -43,6 +44,9 @@ export interface ToolHost {
   beginPan(p: PointerInfo): void;
   setCursor(cursor: string): void;
   onFrame(callback: () => void): void;
+  geometry: GeometryClient;
+  // Resolves once every visible tile shows the current document (or after a timeout).
+  afterTiles(): Promise<void>;
 }
 
 export interface Tool {
@@ -413,7 +417,13 @@ export class PolygonTool implements Tool {
   private press: PointerInfo | null = null;
   private lastLasso: { sx: number; sy: number } | null = null;
 
-  constructor(private readonly host: ToolHost, private readonly options: PolygonOptions) {}
+  // onPolygon: receives the finished outline instead of a "polygon" intent (the region tool).
+  constructor(private readonly host: ToolHost, private readonly options: PolygonOptions, private readonly onPolygon?: (points: number[]) => void) {}
+
+  private complete(points: number[]): void {
+    if (this.onPolygon) this.onPolygon(points);
+    else void this.host.emit({ type: "polygon", points });
+  }
 
   private groundOf(p: { wx: number; wy: number }): { x: number; y: number } {
     if (this.options.flat) return { x: p.wx, y: p.wy };
@@ -472,7 +482,7 @@ export class PolygonTool implements Tool {
     if (this.lasso) {
       const lasso = this.lasso;
       this.lasso = null;
-      if (lasso.length / 2 >= (this.options.minPoints ?? 3)) void this.host.emit({ type: "polygon", points: lasso });
+      if (lasso.length / 2 >= (this.options.minPoints ?? 3)) this.complete(lasso);
       this.host.invalidateOverlay();
       return;
     }
@@ -498,7 +508,7 @@ export class PolygonTool implements Tool {
   private finish(): void {
     const points = this.points;
     this.points = [];
-    if (points.length / 2 >= (this.options.minPoints ?? 3)) void this.host.emit({ type: "polygon", points });
+    if (points.length / 2 >= (this.options.minPoints ?? 3)) this.complete(points);
     this.host.invalidateOverlay();
   }
 

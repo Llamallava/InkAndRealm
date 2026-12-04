@@ -110,6 +110,58 @@
             </div>
             break;
 
+        case ToolKind.Land:
+            <div class="map-ribbon-divider"></div>
+            <div class="map-ribbon-segmented" role="radiogroup" aria-label="Paint">
+                <button class="map-ribbon-segment @(!session.PaintWater ? "is-active" : "")" role="radio" aria-checked="@(!session.PaintWater)"
+                        @onclick="() => SetPaintWater(false)">Land</button>
+                <button class="map-ribbon-segment @(session.PaintWater ? "is-active" : "")" role="radio" aria-checked="@session.PaintWater"
+                        @onclick="() => SetPaintWater(true)">Water</button>
+            </div>
+            @ShapePicker(session.LandShape, SetLandShape)
+            @if (session.LandShape == RegionShape.Brush)
+            {
+                @BrushSlider
+            }
+            @if (Ctx.Settings.CoastLocked)
+            {
+                <span class="tool-options-warning"><Icon Name="lock" Size="15" /> The coastline is locked</span>
+            }
+            <button class="map-ribbon-action-btn map-ribbon-action-btn--text" @onclick="OnGenerateLand"
+                    title="Add a rounded land mass around the middle of the view">
+                <Icon Name="sparkles" Size="15" /> Starter land mass
+            </button>
+            <span class="tool-options-hint">@LandHint(session)</span>
+            break;
+
+        case ToolKind.Biome:
+        {
+            var target = session.BiomeTargetId is { } id ? Ctx.Document.Get<InkAndRealm.Shared.Document.BiomeRegion>(id) : null;
+            <div class="map-ribbon-divider"></div>
+            <div class="map-ribbon-control">
+                <span class="map-ribbon-control-label">Biome</span>
+                <select class="map-ribbon-select" aria-label="Biome" value="@session.BiomeStyle" @onchange="e => SetBiomeStyle(e.Value)">
+                    @foreach (var style in BiomeStyles)
+                    {
+                        <option value="@style">@(Ctx.Assets.GetStyleDisplayName(RegionPaintTool.BiomeType, style) ?? style)</option>
+                    }
+                </select>
+            </div>
+            @ShapePicker(session.BiomeShape, SetBiomeShape)
+            @if (session.BiomeShape == RegionShape.Brush)
+            {
+                @BrushSlider
+            }
+            <button class="map-ribbon-action-btn map-ribbon-action-btn--text" @onclick="NewBiomeRegion" disabled="@(target is null)"
+                    title="Strokes after this start a separate region (its own layer and order)">
+                <Icon Name="plus" Size="15" /> New region
+            </button>
+            <span class="tool-options-hint">
+                @(target is null ? "The next stroke starts a new region" : "Adding to the last region") · Shift or right-drag erases
+            </span>
+            break;
+        }
+
         case ToolKind.Elevation:
             <div class="map-ribbon-divider"></div>
             <div class="map-ribbon-control" title="Positive raises the ground into a hill or plateau; negative lowers it into a basin.">
@@ -169,6 +221,74 @@
     [Parameter, EditorRequired] public EditorContext Ctx { get; set; } = null!;
     // The tool's options changed: re-send them to the canvas.
     [Parameter] public EventCallback OnToolChanged { get; set; }
+    [Parameter] public EventCallback OnGenerateLand { get; set; }
+
+    private IEnumerable<string> BiomeStyles
+    {
+        get
+        {
+            var styles = Ctx.Assets.GetStyleIds(RegionPaintTool.BiomeType);
+            return styles.Count > 0 ? styles : new[] { "forest", "plains", "desert" };
+        }
+    }
+
+    private static string LandHint(EditorSession session) => (session.LandShape, session.PaintWater) switch
+    {
+        (RegionShape.Fill, false) => "Click a lake to fill it with land · Shift-click land to flood it",
+        (RegionShape.Fill, true) => "Click land to flood it · Shift-click a lake to fill it",
+        (RegionShape.Lasso, _) => "Drag around an area, or click points and press Enter · Shift paints the opposite",
+        (_, false) => "Drag to paint land · Shift or right-drag paints water",
+        _ => "Drag to paint water · Shift or right-drag paints land"
+    };
+
+    private RenderFragment BrushSlider => @<div class="map-ribbon-control">
+        <span class="map-ribbon-control-label">Brush</span>
+        <input class="map-ribbon-slider" type="range" min="16" max="320" step="4" aria-label="Brush size"
+               value="@Ctx.Session.BrushSizePx" @onchange="e => SetBrush(e.Value)" />
+    </div>;
+
+    private RenderFragment ShapePicker(RegionShape current, Func<RegionShape, Task> set) => @<div class="map-ribbon-segmented" role="radiogroup" aria-label="Shape">
+        @foreach (var (shape, label) in new[] { (RegionShape.Brush, "Brush"), (RegionShape.Lasso, "Lasso"), (RegionShape.Fill, "Fill") })
+        {
+            <button class="map-ribbon-segment @(current == shape ? "is-active" : "")" role="radio" aria-checked="@(current == shape)"
+                    @onclick="() => set(shape)">@label</button>
+        }
+    </div>;
+
+    private async Task SetPaintWater(bool water)
+    {
+        Ctx.Session.PaintWater = water;
+        await OnToolChanged.InvokeAsync();
+    }
+
+    private async Task SetLandShape(RegionShape shape)
+    {
+        Ctx.Session.LandShape = shape;
+        await OnToolChanged.InvokeAsync();
+    }
+
+    private async Task SetBiomeShape(RegionShape shape)
+    {
+        Ctx.Session.BiomeShape = shape;
+        await OnToolChanged.InvokeAsync();
+    }
+
+    private async Task SetBiomeStyle(object? value)
+    {
+        var style = value?.ToString();
+        if (string.IsNullOrEmpty(style)) return;
+        Ctx.Session.BiomeStyle = style;
+        // A different biome is a different region.
+        Ctx.Session.BiomeTargetId = null;
+        await OnToolChanged.InvokeAsync();
+    }
+
+    private async Task NewBiomeRegion()
+    {
+        Ctx.Session.BiomeTargetId = null;
+        Ctx.Session.NextBiomeId = Guid.NewGuid();
+        await OnToolChanged.InvokeAsync();
+    }
 
     private static float ParseFloat(object? value, float fallback) =>
         float.TryParse(value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && float.IsFinite(v) ? v : fallback;

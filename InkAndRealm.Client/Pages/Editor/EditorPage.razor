@@ -131,7 +131,7 @@ else
 
                         @if (!ctx.ReadOnly && session.Panel is PanelKind.None or PanelKind.Elevation)
                         {
-                            <ToolOptionsBar Ctx="ctx" OnToolChanged="() => SetTool(session.Tool)" />
+                            <ToolOptionsBar Ctx="ctx" OnToolChanged="() => SetTool(session.Tool)" OnGenerateLand="GenerateLandAsync" />
                         }
 
                         @if (!string.IsNullOrWhiteSpace(session.StatusMessage) && session.Panel is PanelKind.None or PanelKind.Elevation)

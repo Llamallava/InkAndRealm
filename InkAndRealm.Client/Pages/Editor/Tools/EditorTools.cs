@@ -721,6 +721,197 @@ public sealed class ElevationEditTool : EditorToolBase
     }
 }
 
+// ── Land, water and biomes ────────────────────────────────────────────────────────────
+// The canvas (ts/src/editor/regionTool.ts) previews the stroke and geometry.worker computes the
+// chunks; these tools check and apply them as one undoable change (refactor-plan.md, section F2).
+
+public abstract class RegionPaintTool : EditorToolBase
+{
+    public const string BiomeType = "land";
+    public const string LandColor = "#6f8f4e";
+    public const string WaterColor = "#2f6f9f";
+
+    protected RegionPaintTool(EditorContext ctx) : base(ctx) { }
+
+    protected static string ShapeName(RegionShape shape) => shape switch
+    {
+        RegionShape.Lasso => "lasso",
+        RegionShape.Fill => "fill",
+        _ => "brush"
+    };
+
+    public static string BiomeColor(string style) => style switch
+    {
+        "forest" => "#4f7a3a",
+        "desert" => "#d8b56a",
+        "plains" => "#a7bf6a",
+        _ => "#8a9a5b"
+    };
+
+    public override Task<bool> HandleAsync(CanvasIntent intent)
+    {
+        switch (intent.Type)
+        {
+            case "notice":
+                Ctx.Status(intent.Message);
+                return Task.FromResult(true);
+            case "region":
+                Apply(Ctx, intent);
+                return Task.FromResult(true);
+            default:
+                return Task.FromResult(false);
+        }
+    }
+
+    // Also used for the starter land mass (which can arrive while any tool is active).
+    public static void Apply(EditorContext ctx, CanvasIntent intent)
+    {
+        var doc = ctx.Document;
+        var session = ctx.Session;
+        var edits = intent.Edits ?? new List<ChunkEdit>();
+        if (edits.Count == 0) return;
+        var isBiome = intent.Op is "biome" or "biomeErase";
+        var maskId = ctx.Settings.LandMaskId;
+
+        if (!isBiome && ctx.Settings.CoastLocked)
+        {
+            ctx.Status("The coastline is locked. Unlock it in the layer panel to change land and water.");
+            return;
+        }
+        if (!isBiome)
+        {
+            // Water trims biomes to the land, but not on locked or hidden layers (biomes are drawn
+            // cut to the land anyway, so what is left under the water doesn't show).
+            edits = edits.Where(e => e.OwnerId == maskId || doc.Get<BiomeRegion>(e.OwnerId) is not { } b || ctx.CanEdit(b.LayerId)).ToList();
+        }
+
+        BiomeRegion? newBiome = null;
+        string label;
+        if (isBiome)
+        {
+            if (intent.BiomeId is not { } biomeId)
+            {
+                return;
+            }
+            if (doc.Get<BiomeRegion>(biomeId) is { } biome)
+            {
+                if (!ctx.CanEdit(biome.LayerId))
+                {
+                    ctx.Status("That biome is on a locked or hidden layer.");
+                    return;
+                }
+                label = $"{(intent.Op == "biome" ? "Paint" : "Erase")} {ctx.Assets.GetStyleDisplayName(BiomeType, biome.Style)?.ToLowerInvariant() ?? biome.Style}";
+            }
+            else
+            {
+                if (intent.Op != "biome") return;
+                var layer = ctx.TargetLayer(out var problem);
+                if (layer is null)
+                {
+                    ctx.Status(problem);
+                    return;
+                }
+                newBiome = new BiomeRegion(biomeId, layer.Id, session.BiomeStyle, Random.Shared.Next(),
+                    RegionEdits.DefaultEdgeSoftness(ctx.Settings), RegionEdits.NextBiomeOrder(doc, layer.Id));
+                label = $"Paint {ctx.Assets.GetStyleDisplayName(BiomeType, session.BiomeStyle)?.ToLowerInvariant() ?? session.BiomeStyle}";
+            }
+        }
+        else
+        {
+            label = intent.Shape switch
+            {
+                "generate" => "Starter land mass",
+                "fill" => intent.Op == "land" ? "Fill lake" : "Flood land",
+                _ => intent.Op == "land" ? "Paint land" : "Paint water"
+            };
+        }
+
+        var changes = new List<EntityChange>();
+        var error = RegionEdits.Build(doc, edits, newBiome, changes);
+        if (error is not null)
+        {
+            ctx.Status(error);
+            return;
+        }
+        if (changes.Count == 0) return;
+        ctx.Execute(label, changes);
+
+        if (newBiome is not null && doc.Contains(newBiome.Id))
+        {
+            // Later strokes continue this biome; the next "new" one gets a fresh id.
+            session.BiomeTargetId = newBiome.Id;
+            session.NextBiomeId = Guid.NewGuid();
+            ctx.RequestUi();
+        }
+    }
+}
+
+public sealed class LandTool : RegionPaintTool
+{
+    public LandTool(EditorContext ctx) : base(ctx) { }
+
+    public override ToolKind Kind => ToolKind.Land;
+
+    public override void Activate() => Ctx.Bridge.SetTool("region", new
+    {
+        shape = ShapeName(Session.LandShape),
+        op = Session.PaintWater ? "water" : "land",
+        radiusPx = Session.BrushSizePx,
+        color = Session.PaintWater ? WaterColor : LandColor,
+        eraseColor = Session.PaintWater ? LandColor : WaterColor
+    });
+}
+
+public sealed class BiomeTool : RegionPaintTool
+{
+    public BiomeTool(EditorContext ctx) : base(ctx) { }
+
+    public override ToolKind Kind => ToolKind.Biome;
+
+    // The biome strokes go into: the chosen one if it still exists, else a new one (created by the
+    // first stroke that paints something).
+    public Guid TargetId
+    {
+        get
+        {
+            if (Session.BiomeTargetId is { } id && Doc.Get<BiomeRegion>(id) is { } biome && biome.Style == Session.BiomeStyle
+                && (Session.ActiveLayerId is not { } layer || biome.LayerId == layer))
+            {
+                return id;
+            }
+            Session.BiomeTargetId = null;
+            return Session.NextBiomeId;
+        }
+    }
+
+    private Guid _sent;
+
+    public override void Activate()
+    {
+        var target = TargetId;
+        _sent = target;
+        var style = Doc.Get<BiomeRegion>(target)?.Style ?? Session.BiomeStyle;
+        Ctx.Bridge.SetTool("region", new
+        {
+            shape = ShapeName(Session.BiomeShape),
+            op = "biome",
+            biomeId = target,
+            radiusPx = Session.BrushSizePx,
+            color = BiomeColor(style),
+            eraseColor = "#b04a3a"
+        });
+    }
+
+    public override async Task<bool> HandleAsync(CanvasIntent intent)
+    {
+        var handled = await base.HandleAsync(intent);
+        // A new biome was created: the canvas keeps painting into it. (Replacing the canvas tool
+        // only when the target changes keeps the stroke preview up until the tiles redraw.)
+        if (intent.Type == "region" && TargetId != _sent) Activate();
+        return handled;
+    }
+}
+
 // ── Titles ───────────────────────────────────────────────────────────────────────────
 
 public sealed class TitleTool : EditorToolBase

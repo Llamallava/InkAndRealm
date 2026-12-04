@@ -86,6 +86,36 @@
                     }
                 </div>
             }
+            @* The land mask: always at the bottom (drawn under every layer), never deleted or moved. *@
+            @{
+                var settings = Ctx.Settings;
+                var coastChunks = doc.ChunksOf(settings.LandMaskId).Count();
+            }
+            <div class="layer-panel-item layer-panel-item--fixed @(!settings.CoastVisible ? "layer-panel-item--hidden" : "")"
+                 title="Land and water. Paint it with the Land &amp; water tool.">
+                <button class="layer-panel-action-btn @(settings.CoastVisible ? "" : "is-off")" title="@(settings.CoastVisible ? "Hide" : "Show")"
+                        aria-label="@(settings.CoastVisible ? "Hide coastline" : "Show coastline")" aria-pressed="@(!settings.CoastVisible)"
+                        disabled="@Ctx.ReadOnly" @onclick="ToggleCoastVisible">
+                    <Icon Name="@(settings.CoastVisible ? "eye" : "eye-off")" Size="14" />
+                </button>
+                <span class="layer-panel-item-name"><Icon Name="waves" Size="13" /> Coastline</span>
+                @if (coastChunks == 0)
+                {
+                    <span class="layer-panel-item-badge" title="No @(settings.BaseIsLand ? "water" : "land") painted yet">empty</span>
+                }
+                @if (settings.CoastLocked)
+                {
+                    <span class="layer-panel-item-badge" title="Locked"><Icon Name="lock" Size="12" /></span>
+                }
+                @if (!Ctx.ReadOnly)
+                {
+                    <div class="layer-panel-item-actions">
+                        <button class="layer-panel-action-btn" title="@(settings.CoastLocked ? "Unlock" : "Lock")"
+                                aria-label="@(settings.CoastLocked ? "Unlock coastline" : "Lock coastline")"
+                                @onclick="ToggleCoastLocked"><Icon Name="@(settings.CoastLocked ? "unlock" : "lock")" Size="13" /></button>
+                    </div>
+                }
+            </div>
         </div>
     }
 </div>
@@ -176,6 +206,15 @@
 
     private void ToggleLocked(Layer layer) =>
         Ctx.ExecuteUnrecorded(layer.Locked ? "Unlock layer" : "Lock layer", Ctx.Document.Replace(layer with { Locked = !layer.Locked }));
+
+    // Saved but not undoable, like a layer's eye and lock.
+    private void ToggleCoastVisible() =>
+        Ctx.ExecuteUnrecorded(Ctx.Settings.CoastVisible ? "Hide coastline" : "Show coastline",
+            Ctx.Document.Replace(Ctx.Settings with { CoastVisible = !Ctx.Settings.CoastVisible }));
+
+    private void ToggleCoastLocked() =>
+        Ctx.ExecuteUnrecorded(Ctx.Settings.CoastLocked ? "Unlock coastline" : "Lock coastline",
+            Ctx.Document.Replace(Ctx.Settings with { CoastLocked = !Ctx.Settings.CoastLocked }));
 
     // dir +1 = up (drawn later), -1 = down. One write: the midpoint between the new neighbours.
     private void Move(Layer layer, int dir)
