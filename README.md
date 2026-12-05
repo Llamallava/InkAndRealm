@@ -93,7 +93,9 @@ InkAndRealm/
 ### Prerequisites
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- [Node.js](https://nodejs.org/) (the build bundles the editor's TypeScript with esbuild)
 - SQL Server or SQL Server Express (LocalDB works)
+- For Release publishes only: the WebAssembly build tools, `dotnet workload install wasm-tools`
 
 ### 1. Configure the database connection
 
@@ -126,6 +128,14 @@ dotnet watch
 ```
 
 The client runs at `http://localhost:5216`.
+
+### Publishing
+
+```bash
+dotnet publish InkAndRealm.Client -c Release -o <folder>
+```
+
+Release publishes compile the client ahead of time (AOT) to WebAssembly, which roughly halves map load times (about 5 minutes to build; it needs the `wasm-tools` workload). Pass `-p:RunAOTCompilation=false` for a quick publish without it. A publish shares `obj/Release` with ordinary Release builds: run `dotnet clean InkAndRealm.Client -c Release` before running the client from a Release build again.
 
 ---
 

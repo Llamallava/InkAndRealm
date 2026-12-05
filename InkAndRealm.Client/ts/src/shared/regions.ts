@@ -4,7 +4,7 @@
 //
 // The land mask holds the opposite of the map's base: water areas on a land map, land areas on a
 // water map. "Add land" therefore subtracts from the mask on a land map and adds to it on a water
-// map. Biomes are kept inside land.
+// map. Biomes are kept inside land, water styles (swamp, deep ocean) inside water.
 
 import {
   ClipType, EndType, FillRule, JoinType, Path64, Paths64, PointInPolygonResult, PolyPath64, PolyTree64, Rect64,
@@ -32,6 +32,8 @@ export interface RegionWorld {
   landMaskId: string;
   read(ownerId: string, cx: number, cy: number): ChunkRead;
   biomesAt(cx: number, cy: number): string[];
+  // Whether a biome is a water style (kept on water) rather than a land biome.
+  isWaterStyle(biomeId: string): boolean;
   // Cells that hold a chunk of the owner (for fills).
   cellsOf(ownerId: string): [number, number][];
 }
@@ -39,7 +41,8 @@ export interface RegionWorld {
 export type RegionOp =
   | { kind: "land" }
   | { kind: "water" }
-  | { kind: "biome"; biomeId: string }
+  // onWater: a water style, painted only on water.
+  | { kind: "biome"; biomeId: string; onWater?: boolean }
   | { kind: "biomeErase"; biomeId: string };
 
 export interface ChunkEdit {
@@ -194,54 +197,131 @@ function landIn(world: RegionWorld, mask: Paths64, rect: Rect64): Paths64 {
   return world.baseIsLand ? difference([rectPath(rect)], mask) : mask;
 }
 
+function waterIn(world: RegionWorld, mask: Paths64, rect: Rect64): Paths64 {
+  return world.baseIsLand ? mask : difference([rectPath(rect)], mask);
+}
+
 // Smallest piece kept, in square meters, for a stroke of the given radius (or a screen tolerance).
 export function minAreaFor(meters: number): number {
   const side = Math.max(0.01, meters) * SCALE;
   return side * side;
 }
 
+// The touched cells as one block: an edit works on an owner's pieces merged across the block, so a
+// piece a cell only just contains (the corner of a big stroke) is judged by the whole piece, not by
+// the bit inside that cell.
+interface Block {
+  grid: Grid;
+  cells: [number, number][];
+  rect: Rect64;
+  mapRect: Rect64;
+}
+
+function blockFor(world: RegionWorld, shape: Paths64): Block | null {
+  const cells = cellsIn(world.grid, getBoundsPaths(shape)).filter(([cx, cy]) => {
+    const r = cellRect(world.grid, cx, cy);
+    return r.right > r.left && r.bottom > r.top;
+  });
+  if (cells.length === 0) return null;
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const [cx, cy] of cells) {
+    const r = cellRect(world.grid, cx, cy);
+    left = Math.min(left, r.left); top = Math.min(top, r.top);
+    right = Math.max(right, r.right); bottom = Math.max(bottom, r.bottom);
+  }
+  const mapRect = { left: 0, top: 0, right: Math.round(world.grid.width * SCALE), bottom: Math.round(world.grid.height * SCALE) };
+  return { grid: world.grid, cells, rect: { left, top, right, bottom }, mapRect };
+}
+
+interface BlockRead {
+  cells: Map<string, ChunkRead>;
+  merged: Paths64;
+}
+
+function readBlock(world: RegionWorld, ownerId: string, block: Block): BlockRead {
+  const cells = new Map<string, ChunkRead>();
+  const pieces: Paths64 = [];
+  for (const [cx, cy] of block.cells) {
+    const read = world.read(ownerId, cx, cy);
+    cells.set(`${cx},${cy}`, read);
+    pieces.push(...read.paths);
+  }
+  return { cells, merged: pieces.length > 0 ? union(pieces, []) : [] };
+}
+
+// Whether a ring reaches the block's edge where the block doesn't end at the map's edge: the piece
+// carries on into a cell outside the block, so its size here says nothing.
+function continuesOutside(path: Path64, block: Block): boolean {
+  const { rect, mapRect } = block;
+  for (const p of path) {
+    if ((p.x <= rect.left && rect.left > mapRect.left) || (p.x >= rect.right && rect.right < mapRect.right)
+      || (p.y <= rect.top && rect.top > mapRect.top) || (p.y >= rect.bottom && rect.bottom < mapRect.bottom)) return true;
+  }
+  return false;
+}
+
+// Cleans the block's new geometry, cuts it back into cells, and returns the cells that changed.
+function writeBlock(ownerId: string, block: Block, before: BlockRead, after: Paths64, minArea: number): { edits: ChunkEdit[]; merged: Paths64 } {
+  const kept = after.filter((p) => continuesOutside(p, block));
+  const judged = clean(after.filter((p) => !continuesOutside(p, block)), minArea, before.merged);
+  // Re-merge with the rings' own winding (Clipper's outers are positive, holes negative): a dropped
+  // pinhole fills in, and a hole whose outer was dropped stays empty.
+  const rings = [...kept, ...judged];
+  const merged = rings.length > 0 ? booleanOp(ClipType.Union, rings, null, FillRule.Positive) : [];
+  const edits: ChunkEdit[] = [];
+  for (const [cx, cy] of block.cells) {
+    const old = before.cells.get(`${cx},${cy}`)!;
+    const cell = merged.length > 0 ? intersect(merged, [rectPath(cellRect(block.grid, cx, cy))]) : [];
+    if (sameArea(old.paths, cell)) continue;
+    edits.push({ ownerId, cx, cy, before: old.fingerprint, paths: cell });
+  }
+  return { edits, merged };
+}
+
+// The same area to the square centimeter: nothing to store.
+function sameArea(before: Paths64, after: Paths64): boolean {
+  if (before.length === 0 && after.length === 0) return true;
+  if (unchanged(before, after)) return true;
+  const xor = booleanOp(ClipType.Xor, before, after, FillRule.NonZero);
+  return Math.abs(totalArea(xor)) < 1;
+}
+
 // Applies a shape (integer units) to every chunk it touches. Returns the changed chunks.
 export function applyShape(world: RegionWorld, op: RegionOp, shape: Paths64, minArea: number): ChunkEdit[] {
   if (shape.length === 0) return [];
-  const edits: ChunkEdit[] = [];
+  const block = blockFor(world, shape);
+  if (!block) return [];
+  const s = rectClip(block.rect, shape);
+  if (s.length === 0) return [];
   const maskId = world.landMaskId;
-  for (const [cx, cy] of cellsIn(world.grid, getBoundsPaths(shape))) {
-    const rect = cellRect(world.grid, cx, cy);
-    if (rect.right <= rect.left || rect.bottom <= rect.top) continue;
-    const s = rectClip(rect, shape);
-    if (s.length === 0) continue;
+  const mask = readBlock(world, maskId, block);
 
-    if (op.kind === "land" || op.kind === "water") {
-      const mask = world.read(maskId, cx, cy);
-      const addToMask = (op.kind === "water") === world.baseIsLand;
-      const next = clean(addToMask ? union(mask.paths, s) : difference(mask.paths, s), minArea, mask.paths);
-      if (!unchanged(mask.paths, next)) edits.push({ ownerId: maskId, cx, cy, before: mask.fingerprint, paths: next });
-      if (op.kind === "water") {
-        // Biomes stay on land.
-        const land = landIn(world, next, rect);
-        for (const biomeId of world.biomesAt(cx, cy)) {
-          const biome = world.read(biomeId, cx, cy);
-          if (biome.paths.length === 0) continue;
-          const trimmed = clean(intersect(biome.paths, land), minArea, biome.paths);
-          if (!unchanged(biome.paths, trimmed)) edits.push({ ownerId: biomeId, cx, cy, before: biome.fingerprint, paths: trimmed });
-        }
-      }
-    } else {
-      const biome = world.read(op.biomeId, cx, cy);
-      let next: Paths64;
-      if (op.kind === "biome") {
-        const land = landIn(world, world.read(maskId, cx, cy).paths, rect);
-        const add = intersect(s, land);
-        if (add.length === 0) continue;
-        next = clean(union(biome.paths, add), minArea, biome.paths);
-      } else {
-        if (biome.paths.length === 0) continue;
-        next = clean(difference(biome.paths, s), minArea, biome.paths);
-      }
-      if (!unchanged(biome.paths, next)) edits.push({ ownerId: op.biomeId, cx, cy, before: biome.fingerprint, paths: next });
+  if (op.kind === "land" || op.kind === "water") {
+    const addToMask = (op.kind === "water") === world.baseIsLand;
+    const written = writeBlock(maskId, block, mask, addToMask ? union(mask.merged, s) : difference(mask.merged, s), minArea);
+    const edits = written.edits;
+    // Land biomes stay on land, water styles on water: painting one trims the other kind.
+    const keep = op.kind === "water" ? landIn(world, written.merged, block.rect) : waterIn(world, written.merged, block.rect);
+    const biomeIds = new Set<string>();
+    for (const [cx, cy] of block.cells) for (const id of world.biomesAt(cx, cy)) biomeIds.add(id);
+    for (const biomeId of biomeIds) {
+      if (world.isWaterStyle(biomeId) !== (op.kind === "land")) continue;
+      const biome = readBlock(world, biomeId, block);
+      if (biome.merged.length === 0) continue;
+      edits.push(...writeBlock(biomeId, block, biome, intersect(biome.merged, keep), minArea).edits);
     }
+    return edits;
   }
-  return edits;
+
+  const biome = readBlock(world, op.biomeId, block);
+  if (op.kind === "biome") {
+    const ground = op.onWater ? waterIn(world, mask.merged, block.rect) : landIn(world, mask.merged, block.rect);
+    const add = intersect(s, ground);
+    if (add.length === 0) return [];
+    return writeBlock(op.biomeId, block, biome, union(biome.merged, add), minArea).edits;
+  }
+  if (biome.merged.length === 0) return [];
+  return writeBlock(op.biomeId, block, biome, difference(biome.merged, s), minArea).edits;
 }
 
 // ── Fill ─────────────────────────────────────────────────────────────────────────

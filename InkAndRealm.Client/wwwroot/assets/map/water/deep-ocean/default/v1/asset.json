@@ -1,0 +1,11 @@
+{
+  "description": "Open deep sea seen from directly above: dark blue with long swells and sparse glints.",
+  "displayName": "Deep ocean",
+  "kind": "texture",
+  "schema": 1,
+  "status": "draft",
+  "texture": {
+    "file": "texture.svg",
+    "tileMeters": 24
+  }
+}

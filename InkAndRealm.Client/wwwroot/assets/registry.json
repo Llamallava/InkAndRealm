@@ -792,9 +792,31 @@
       "kind": "texture",
       "legacyFeature": "Water",
       "styleOrder": [
-        "lake"
+        "lake",
+        "deep-ocean",
+        "swamp"
       ],
       "styles": {
+        "deep-ocean": {
+          "displayName": "Deep ocean",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Deep ocean",
+                  "id": "water/deep-ocean/default/v1",
+                  "status": "draft",
+                  "texture": {
+                    "tileMeters": 24,
+                    "url": "/assets/map/water/deep-ocean/default/v1/texture.svg"
+                  },
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
         "lake": {
           "displayName": "Lake",
           "variants": {
@@ -808,6 +830,26 @@
                   "texture": {
                     "tileMeters": 24,
                     "url": "/assets/map/water/lake/default/v1/texture.svg"
+                  },
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "swamp": {
+          "displayName": "Swamp",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Swamp",
+                  "id": "water/swamp/default/v1",
+                  "status": "draft",
+                  "texture": {
+                    "tileMeters": 24,
+                    "url": "/assets/map/water/swamp/default/v1/texture.svg"
                   },
                   "version": 1
                 }

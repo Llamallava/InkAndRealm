@@ -6,7 +6,7 @@
 //   npm run art -- <asset> [<asset> ...]          write into the asset's newest version folder, which must be a draft
 //   npm run art -- <asset> --out <dir>            write a copy under <dir>/<type>/<style>/<variant>/ instead (experiments)
 //   npm run art -- <asset> --outline 1,3,5        multiply outline widths per LOD (LOD0,LOD1,LOD2) for comparisons
-// Assets: oak, cottage, villager, plains, lake.
+// Assets: oak, cottage, villager, plains, lake, swamp, deep-ocean.
 //
 // Approved versions are frozen. To change one, run `npm run new -- <type> <style>` first (it copies the
 // approved files into a new draft version), edit the drawing code below, then run this.
@@ -621,13 +621,140 @@ function lake(dir) {
     fs.writeFileSync(path.join(dir, "asset.json"), JSON.stringify(json, null, 2) + "\n");
 }
 
+// ---------------------------------------------------------------- WATER: SWAMP (ground texture)
+function swamp(dir) {
+    const TILE = 24, UPM = 64, SIZE = TILE * UPM; // 1536 units = 24 m
+    const r = rng(5521);
+    // Murky olive water: greener and browner than the lake, still dark enough to read as water.
+    const pal = {
+        base: "#55695f",
+        algae: "#6f8152", mud: "#55604d", dark: "#435a55",
+        weed: "#8a9a55", pad: "#6f8a46", padLight: "#8fa65a", reed: "#47552f", reedLight: "#9aa268"
+    };
+    const { mp, offsets, wrap, scatter } = tileKit(TILE, r);
+    let s = `<rect x="0" y="0" width="${TILE}" height="${TILE}" fill="${pal.base}"/>\n`;
+    // 1. Mottled algae and mud patches, rounder than the lake's wind slicks.
+    for (const [col, cell, R, op] of [[pal.algae, 6, 2.8, 0.28], [pal.mud, 6, 2.6, 0.25], [pal.dark, 5, 1.8, 0.22], [pal.algae, 4, 1.4, 0.2]]) {
+        for (const [x, y] of scatter(cell)) {
+            const d = blob(r, x, y, R * (0.7 + r() * 0.6), 9, 0.35, 0.7 + r() * 0.4);
+            s += wrap(d, `fill="${col}" opacity="${op}"`, x, y, R * 1.6);
+        }
+    }
+    s += "\n";
+    // 2. Duckweed: clusters of tiny pale specks.
+    let dW = "";
+    for (const [x, y] of scatter(2)) {
+        const count = 4 + Math.floor(r() * 6);
+        for (let i = 0; i < count; i++) {
+            const px = x + (r() - 0.5) * 0.9, py = y + (r() - 0.5) * 0.6;
+            for (const [ox, oy] of offsets(px, py, 0.1)) dW += `M${mp([px + ox - 0.04, py + oy])}a.04 .04 0 1 0 .08 0a.04 .04 0 1 0 -.08 0`;
+        }
+    }
+    s += `<path d="${dW}" fill="${pal.weed}" opacity="0.6"/>\n`;
+    // 3. Lily pads: small discs with a notch, lit edge on the top-left.
+    let dPad = "", dPadLit = "";
+    for (const [x, y] of scatter(3.2)) {
+        if (r() < 0.35) continue;
+        const R = 0.14 + r() * 0.1, a = r() * Math.PI * 2, gap = 0.5;
+        for (const [ox, oy] of offsets(x, y, R)) {
+            const cx = x + ox, cy = y + oy;
+            const p0 = [cx + Math.cos(a + gap / 2) * R, cy + Math.sin(a + gap / 2) * R];
+            const p1 = [cx + Math.cos(a - gap / 2) * R, cy + Math.sin(a - gap / 2) * R];
+            dPad += `M${mp([cx, cy])}L${mp(p0)}A${R.toFixed(3)} ${R.toFixed(3)} 0 1 1 ${mp(p1)}Z`;
+            dPadLit += `M${mp([cx - R * 0.7, cy - R * 0.1])}a${(R * 0.75).toFixed(3)} ${(R * 0.75).toFixed(3)} 0 0 1 ${mp([R * 0.6, -R * 0.6])}`;
+        }
+    }
+    s += `<path d="${dPad}" fill="${pal.pad}" stroke="${pal.reed}" stroke-width="0.02" opacity="0.85"/>\n`;
+    s += `<path d="${dPadLit}" fill="none" stroke="${pal.padLight}" stroke-width="0.025" opacity="0.7"/>\n`;
+    // 4. Reed clumps seen from above: short radiating strokes.
+    let dReed = "", dReedLit = "";
+    for (const [x, y] of scatter(4)) {
+        if (r() < 0.4) continue;
+        const blades = 5 + Math.floor(r() * 5);
+        const bl = [];
+        for (let b = 0; b < blades; b++) {
+            const a = r() * Math.PI * 2, L = 0.15 + r() * 0.2;
+            bl.push({ dx: Math.cos(a) * L, dy: Math.sin(a) * L, lit: Math.cos(a) + Math.sin(a) < 0 });
+        }
+        for (const [ox, oy] of offsets(x, y, 0.4)) for (const b of bl) {
+            const seg = `M${mp([x + ox, y + oy])}l${mp([b.dx, b.dy])}`;
+            if (b.lit) dReedLit += seg; else dReed += seg;
+        }
+    }
+    s += `<path d="${dReed}" fill="none" stroke="${pal.reed}" stroke-width="0.035" opacity="0.8"/>\n`;
+    s += `<path d="${dReedLit}" fill="none" stroke="${pal.reedLight}" stroke-width="0.03" opacity="0.6"/>\n`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}">\n`
+        + `<g transform="scale(${UPM})" stroke-linecap="round">\n${s}</g>\n</svg>\n`;
+    write(dir, { "texture.svg": svg });
+    const json = JSON.parse(fs.readFileSync(path.join(dir, "asset.json"), "utf8"));
+    Object.assign(json, {
+        displayName: "Swamp",
+        description: "Murky, still marsh water seen from directly above: olive algae, duckweed, lily pads and reed clumps.",
+        texture: { file: "texture.svg", tileMeters: TILE }
+    });
+    fs.writeFileSync(path.join(dir, "asset.json"), JSON.stringify(json, null, 2) + "\n");
+}
+
+// ---------------------------------------------------------------- WATER: DEEP OCEAN (ground texture)
+function deepOcean(dir) {
+    const TILE = 24, UPM = 64, SIZE = TILE * UPM; // 1536 units = 24 m
+    const r = rng(6637);
+    // Darker, bluer than the lake, with long swells instead of small ripples.
+    const pal = {
+        base: "#3f6a86",
+        light: "#4b7792", dark: "#345d79", deep: "#2c536e",
+        crest: "#7ea2b8", trough: "#284b63", glint: "#a9c4d3"
+    };
+    const { m, mp, offsets, wrap, scatter } = tileKit(TILE, r);
+    let s = `<rect x="0" y="0" width="${TILE}" height="${TILE}" fill="${pal.base}"/>\n`;
+    // 1. Large, soft depth patches, stretched sideways like long swells.
+    for (const [col, cell, R, op] of [[pal.light, 8, 3.6, 0.2], [pal.deep, 8, 3.4, 0.25], [pal.dark, 6, 2.4, 0.2], [pal.light, 5, 1.8, 0.14]]) {
+        for (const [x, y] of scatter(cell)) {
+            const d = blob(r, x, y, R * (0.7 + r() * 0.6), 9, 0.3, 0.3 + r() * 0.15);
+            s += wrap(d, `fill="${col}" opacity="${op}"`, x, y, R * 1.6);
+        }
+    }
+    s += "\n";
+    // 2. Swells: long, gently curved crests with a trough below, fewer and longer than lake ripples.
+    let dCrest = "", dTrough = "";
+    for (const [x, y] of scatter(2.4)) {
+        const L = 0.9 + r() * 1.1, h = 0.08 + r() * 0.06, drop = 0.1 + r() * 0.05, shift = 0.1 + r() * 0.15;
+        for (const [ox, oy] of offsets(x, y, L)) {
+            const x0 = x + ox - L / 2, y0 = y + oy;
+            dCrest += `M${mp([x0, y0])}q${mp([L / 2, -h])} ${mp([L, 0])}`;
+            dTrough += `M${mp([x0 + shift, y0 + drop])}q${mp([L * 0.4, -h * 0.8])} ${mp([L * 0.8, 0])}`;
+        }
+    }
+    s += `<path d="${dTrough}" fill="none" stroke="${pal.trough}" stroke-width="0.06" opacity="0.45"/>\n`;
+    s += `<path d="${dCrest}" fill="none" stroke="${pal.crest}" stroke-width="0.05" opacity="0.4"/>\n`;
+    // 3. Very sparse glints.
+    let dG = "";
+    for (const [x, y] of scatter(4.5)) {
+        const L = 0.15 + r() * 0.15;
+        for (const [ox, oy] of offsets(x, y, L)) dG += `M${mp([x + ox, y + oy])}h${m(L)}`;
+    }
+    s += `<path d="${dG}" fill="none" stroke="${pal.glint}" stroke-width="0.05" opacity="0.5"/>\n`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}">\n`
+        + `<g transform="scale(${UPM})" stroke-linecap="round">\n${s}</g>\n</svg>\n`;
+    write(dir, { "texture.svg": svg });
+    const json = JSON.parse(fs.readFileSync(path.join(dir, "asset.json"), "utf8"));
+    Object.assign(json, {
+        displayName: "Deep ocean",
+        description: "Open deep sea seen from directly above: dark blue with long swells and sparse glints.",
+        texture: { file: "texture.svg", tileMeters: TILE }
+    });
+    fs.writeFileSync(path.join(dir, "asset.json"), JSON.stringify(json, null, 2) + "\n");
+}
+
 // ---------------------------------------------------------------- CLI
 const ASSETS = {
     oak: { key: "tree/oak/default", draw: oak },
     cottage: { key: "house/cottage/default", draw: cottage },
     villager: { key: "character/villager/default", draw: villager },
     plains: { key: "land/plains/default", draw: plains },
-    lake: { key: "water/lake/default", draw: lake }
+    lake: { key: "water/lake/default", draw: lake },
+    swamp: { key: "water/swamp/default", draw: swamp },
+    "deep-ocean": { key: "water/deep-ocean/default", draw: deepOcean }
 };
 
 // The newest version folder of an asset (v1, v2, ...), with its asset.json.

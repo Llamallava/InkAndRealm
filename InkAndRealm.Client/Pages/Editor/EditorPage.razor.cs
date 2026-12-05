@@ -608,6 +608,16 @@ public partial class EditorPage : IAsyncDisposable
         StateHasChanged();
     }
 
+    // After a conflict: save this tab's changes over the other version.
+    private async Task KeepMineAsync()
+    {
+        if (_save is null || _ctx is null) return;
+        _ctx.CommitLive();
+        await _save.OverwriteAsync();
+        if (_save.State == SaveState.Saved) _ctx.Status("Your changes are saved. Reload later to see what was changed elsewhere.");
+        StateHasChanged();
+    }
+
     // Leaving the editor inside the app: save first.
     private async Task OnBeforeNavigationAsync(LocationChangingContext context)
     {
@@ -653,7 +663,7 @@ public partial class EditorPage : IAsyncDisposable
         SaveState.Saving => "Saving your changes…",
         SaveState.Unsaved => $"{_save.PendingCount:#,0} unsaved change(s). Saving shortly. Ctrl+S saves now.",
         SaveState.Offline => $"Can't reach the server; retrying. Your changes are kept in this tab. {_save.LastError}",
-        SaveState.Conflict => "This map was changed in another tab or window. Reload to get the latest version.",
+        SaveState.Conflict => "This map was saved from another tab or window. Choose which version to keep.",
         SaveState.Rejected => $"The server refused these changes: {_save.LastError}",
         _ => _save?.LastSavedUtc is { } at ? $"All changes saved ({at.ToLocalTime():t})." : "All changes saved."
     };

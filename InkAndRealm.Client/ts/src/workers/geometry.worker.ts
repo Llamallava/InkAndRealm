@@ -62,6 +62,10 @@ class MirrorWorld implements RegionWorld {
     return Array.from(owners).filter((id) => id !== this.landMaskId && mirror.biomes.has(id));
   }
 
+  isWaterStyle(biomeId: string): boolean {
+    return mirror.biomes.get(biomeId)?.onWater === true;
+  }
+
   cellsOf(ownerId: string): [number, number][] {
     const cells: [number, number][] = [];
     for (const key of this.byCell.keys()) {
@@ -85,13 +89,18 @@ function run(job: GeometryJob): { edits: GeometryEdit[]; message?: string } {
       shape = polygonShape(job.points);
       break;
     case "fill": {
-      // Adding land fills the water under the click; everything else works on the land there.
-      const target = job.op.kind === "land" ? "water" : "land";
+      // Adding land fills the water under the click, a water style covers it; everything else
+      // works on the land there.
+      const waterStyle = job.op.kind === "biome" && !!job.op.onWater;
+      const target = job.op.kind === "land" || waterStyle ? "water" : "land";
       const component = componentAt(world, target, job.x, job.y);
       if (!component) {
-        return { edits: [], message: target === "water" ? "Click inside a lake to fill it with land." : "Click on land to fill it." };
+        return {
+          edits: [],
+          message: waterStyle ? "Click on water to cover it." : target === "water" ? "Click inside a lake to fill it with land." : "Click on land to fill it.",
+        };
       }
-      if (component.open && target === "water") {
+      if (component.open && job.op.kind === "land") {
         return { edits: [], message: "That water runs off the map edge, so it isn't a lake. Use the brush or lasso for the open sea." };
       }
       shape = component.paths;

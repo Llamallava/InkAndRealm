@@ -1,0 +1,11 @@
+{
+  "description": "Murky, still marsh water seen from directly above: olive algae, duckweed, lily pads and reed clumps.",
+  "displayName": "Swamp",
+  "kind": "texture",
+  "schema": 1,
+  "status": "draft",
+  "texture": {
+    "file": "texture.svg",
+    "tileMeters": 24
+  }
+}

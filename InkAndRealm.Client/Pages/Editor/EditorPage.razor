@@ -61,10 +61,6 @@ else
                         <Icon Name="@SaveChipIcon" Size="15" />
                         <span class="save-chip-text">@SaveChipLabel</span>
                     </button>
-                    @if (_save.State == SaveState.Conflict)
-                    {
-                        <button class="btn btn-warning btn-sm" @onclick="ReloadAsync" title="Load the latest version of this map. Changes made here since the last save are lost.">Reload</button>
-                    }
                 }
                 else if (ctx.ReadOnly)
                 {
@@ -139,6 +135,24 @@ else
                             <div class="stage-hint float-surface" @key="session.StatusVersion" role="status" aria-live="polite">
                                 <Icon Name="info" Size="15" />
                                 <span class="stage-hint-text">@session.StatusMessage</span>
+                            </div>
+                        }
+
+                        @if (_save?.State == SaveState.Conflict)
+                        {
+                            <div class="conflict-banner float-surface" role="alertdialog" aria-labelledby="conflict-title" aria-describedby="conflict-text">
+                                <Icon Name="alert" Size="18" />
+                                <div class="conflict-banner-body">
+                                    <div id="conflict-title" class="conflict-banner-title">This map was saved from another tab or window</div>
+                                    <div id="conflict-text" class="conflict-banner-text">
+                                        @($"{_save.PendingCount:#,0}") change(s) made here aren't saved yet. Load the other version (your unsaved changes here are lost),
+                                        or keep your changes and save them over it: what you changed here wins, everything else from the other version stays.
+                                    </div>
+                                </div>
+                                <div class="conflict-banner-actions">
+                                    <button class="btn btn-outline-secondary btn-sm" @onclick="ReloadAsync">Load the other version</button>
+                                    <button class="btn btn-primary btn-sm" @onclick="KeepMineAsync">Keep my changes</button>
+                                </div>
                             </div>
                         }
 

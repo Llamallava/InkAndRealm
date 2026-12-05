@@ -103,6 +103,8 @@ export interface BiomeRegion {
   seed: number;
   edgeSoftness: number;
   order: number;
+  // A water style (swamp, deep ocean) kept on water; otherwise a land biome.
+  onWater?: boolean;
 }
 
 export interface River {

@@ -13,6 +13,7 @@ export interface RegionToolOptions {
   shape: RegionShape;
   op: RegionKind;
   biomeId?: string | null; // the biome region a biome stroke paints into
+  onWater?: boolean; // the biome is a water style (painted only on water)
   radiusPx: number;
   color?: string; // preview of adding (land, or the biome's color)
   eraseColor?: string; // preview of the inverted stroke (Shift or right button)
@@ -51,7 +52,9 @@ export class RegionTool implements Tool {
       case "water": return { kind: invert ? "land" : "water" };
       case "biome":
         if (!this.options.biomeId) return null;
-        return { kind: invert ? "biomeErase" : "biome", biomeId: this.options.biomeId };
+        return invert
+          ? { kind: "biomeErase", biomeId: this.options.biomeId }
+          : { kind: "biome", biomeId: this.options.biomeId, onWater: !!this.options.onWater };
     }
   }
 

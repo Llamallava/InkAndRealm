@@ -37,6 +37,7 @@ public sealed class SaveService : IAsyncDisposable
     private CancellationTokenSource? _timer;
     private DateTime? _firstPendingUtc;
     private int _failures;
+    private long? _conflictRevision; // the server's revision when a save was refused as a conflict
     private bool _disposed;
 
     public SaveService(MapsApi api, AuthTokenStore tokens)
@@ -189,6 +190,7 @@ public sealed class SaveService : IAsyncDisposable
         {
             case HttpStatusCode.Conflict:
                 LastError = "This map changed in another tab or window.";
+                _conflictRevision = result.Revision;
                 SetState(SaveState.Conflict);
                 break;
             case HttpStatusCode.BadRequest:
@@ -213,6 +215,18 @@ public sealed class SaveService : IAsyncDisposable
         _failures += 1;
         SetState(SaveState.Offline);
         Restart(wait);
+    }
+
+    // After a conflict, the user chose to keep this tab's changes: they are saved on top of the
+    // newer version (whatever else changed there stays; the same items get this tab's values).
+    public async Task OverwriteAsync()
+    {
+        if (State != SaveState.Conflict || _conflictRevision is not { } revision) return;
+        _revision = revision;
+        _conflictRevision = null;
+        LastError = null;
+        SetState(SaveState.Unsaved);
+        await FlushAsync();
     }
 
     // Retry now after a rejection or conflict was resolved by the user (e.g. reloading is declined).

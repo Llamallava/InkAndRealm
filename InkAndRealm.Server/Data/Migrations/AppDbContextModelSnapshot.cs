@@ -36,6 +36,9 @@ namespace InkAndRealm.Server.Data.Migrations
                     b.Property<Guid>("MapId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("OnWater")
+                        .HasColumnType("bit");
+
                     b.Property<int>("Seed")
                         .HasColumnType("int");
 

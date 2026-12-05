@@ -22,8 +22,13 @@ const WATER_FALLBACK = "#7fb7d9";
 const LAND_EDGE = "#8a6a4d";
 const WATER_EDGE = "#5a86a1";
 const TEXTURE_ALPHA = 0.77; // the former renderer: 0.85 per polygon, layer composited at 0.9
+// Coast ripples: distance from the coast in device px per dpr, and opacity (fading outward).
+const RIPPLES: [number, number][] = [[4, 0.5], [8.5, 0.32], [14, 0.16]];
+const RIPPLE_RGB = "47, 93, 128";
 // Biome colors while (or if) a texture is missing.
-const BIOME_FALLBACK: Record<string, string> = { forest: "#7d9a5c", desert: "#e0c98f", plains: LAND_FALLBACK };
+const BIOME_FALLBACK: Record<string, string> = {
+  forest: "#7d9a5c", desert: "#e0c98f", plains: LAND_FALLBACK, swamp: "#61735a", "deep-ocean": "#3f6a86",
+};
 
 // Whether canvas filters work in this worker (OffscreenCanvas `filter` is missing in some browsers).
 let blurOk: boolean | null = null;
@@ -242,8 +247,10 @@ export class GroundPainter {
     return this.scratch.getContext("2d");
   }
 
-  private drawBiome(ctx: Ctx, biomePath: Path2D, style: string, softnessMeters: number, w: number, h: number,
+  private drawBiome(ctx: Ctx, biomePath: Path2D, style: string, onWater: boolean, softnessMeters: number, w: number, h: number,
     viewX: number, viewY: number, k: number, water: { path: Path2D; isWater: boolean } | null, background: string): void {
+    // A water style with no water on the map has nothing to cover.
+    if (onWater && !water) return;
     const g = this.scratchContext(w, h);
     if (!g) return;
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -273,19 +280,20 @@ export class GroundPainter {
     g.globalCompositeOperation = "source-in";
     g.fillStyle = background;
     g.fillRect(viewX, viewY, w / k, h / k);
-    const pattern = this.pattern(g, "land", style);
+    const pattern = this.pattern(g, onWater ? "water" : "land", style);
     g.globalCompositeOperation = "source-atop";
     if (pattern) {
       g.globalAlpha = TEXTURE_ALPHA;
       g.fillStyle = pattern;
     } else {
-      g.fillStyle = BIOME_FALLBACK[style] ?? LAND_FALLBACK;
+      g.fillStyle = BIOME_FALLBACK[style] ?? (onWater ? WATER_FALLBACK : LAND_FALLBACK);
     }
     g.fillRect(viewX, viewY, w / k, h / k);
     g.globalAlpha = 1;
-    // Not over water: cut along the same (detailed) coast the land fill uses.
+    // Land biomes not over water, water styles not over land: cut along the same (detailed) coast
+    // the land fill uses.
     if (water) {
-      g.globalCompositeOperation = water.isWater ? "destination-out" : "destination-in";
+      g.globalCompositeOperation = water.isWater !== onWater ? "destination-out" : "destination-in";
       g.fillStyle = "#000";
       g.fill(water.path, "nonzero");
     }
@@ -335,14 +343,16 @@ export class GroundPainter {
     const pad = 2 / k;
     // The land mask (the opposite of the base) with its coast detailed for this zoom.
     const coastShown = settings.coastVisible !== false;
-    const maskChunks = this.ownerRegion(settings.landMaskId, minX - pad, minY - pad, maxX + pad, maxY + pad);
+    // Coast just outside the tile is detailed too: its ripples reach into the tile.
+    const reach = pad + ((RIPPLES[RIPPLES.length - 1][0] + 2) * this.dpr) / k;
+    const maskChunks = this.ownerRegion(settings.landMaskId, minX - reach, minY - reach, maxX + reach, maxY + reach);
     const coast = new Path2D();
     const maskPath = maskChunks.length > 0
       ? this.regionPath(maskChunks, {
         seed: settings.seed | 0,
         roughness: Math.max(0, settings.coastRoughness ?? 0),
         minLength: 2 / k,
-        near: [minX - pad, minY - pad, maxX + pad, maxY + pad],
+        near: [minX - reach, minY - reach, maxX + reach, maxY + reach],
       }, coast)
       : null;
     if (maskPath && coastShown) {
@@ -362,11 +372,12 @@ export class GroundPainter {
         const reach = Math.max(biome.edgeSoftness, 40 / k);
         const chunks = this.ownerRegion(biome.id, minX - reach, minY - reach, maxX + reach, maxY + reach);
         if (chunks.length === 0) continue;
-        this.drawBiome(ctx, this.regionPath(chunks, null, null), biome.style, biome.edgeSoftness, w, h, viewX, viewY, k, water, background);
+        this.drawBiome(ctx, this.regionPath(chunks, null, null), biome.style, !!biome.onWater, biome.edgeSoftness, w, h, viewX, viewY, k, water, background);
       }
     }
 
     if (maskPath && coastShown) {
+      this.paintRipples(ctx, settings, w, h, viewX, viewY, k, coast, maskPath);
       ctx.strokeStyle = settings.baseIsLand ? WATER_EDGE : LAND_EDGE;
       ctx.lineWidth = this.dpr / k;
       ctx.lineJoin = "round";
@@ -401,6 +412,46 @@ export class GroundPainter {
     ctx.strokeStyle = BORDER_COLOR;
     ctx.lineWidth = (2 * this.dpr) / k;
     ctx.strokeRect(0, 0, mapW, mapH);
+  }
+
+  // ── Coast ripples: thin lines following the coast out into the water ───────────────
+
+  private paintRipples(ctx: Ctx, settings: MapSettings, w: number, h: number, viewX: number, viewY: number, k: number,
+    coast: Path2D, maskPath: Path2D): void {
+    const g = this.scratchContext(w, h);
+    if (!g) return;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = "source-over";
+    g.globalAlpha = 1;
+    g.filter = "none";
+    g.clearRect(0, 0, w, h);
+    g.setTransform(k, 0, 0, k, -viewX * k, -viewY * k);
+    g.lineJoin = "round";
+    g.lineCap = "round";
+    const px = this.dpr / k; // one device px in meters
+    const line = 0.9 * px;
+    // Outermost first: each ring's cut clears only the inside, where the next ring goes.
+    for (let i = RIPPLES.length - 1; i >= 0; i--) {
+      const [offsetCss, alpha] = RIPPLES[i];
+      const d = offsetCss * px;
+      g.globalCompositeOperation = "source-over";
+      g.strokeStyle = `rgba(${RIPPLE_RGB}, ${alpha})`;
+      g.lineWidth = 2 * d + line;
+      g.stroke(coast);
+      g.globalCompositeOperation = "destination-out";
+      g.strokeStyle = "#000";
+      g.lineWidth = Math.max(0, 2 * d - line);
+      g.stroke(coast);
+    }
+    // Only on the water side.
+    g.globalCompositeOperation = settings.baseIsLand ? "destination-in" : "destination-out";
+    g.fillStyle = "#000";
+    g.fill(maskPath, "nonzero");
+    g.globalCompositeOperation = "source-over";
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(this.scratch!, 0, 0);
+    ctx.restore();
   }
 
   // ── Rivers (section G): water fill, then bank lines cut away from all water ──────────

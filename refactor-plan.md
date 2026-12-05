@@ -622,8 +622,46 @@ Not yet measured: memory over a 1-hour session.
 ### Phase 6: Polish (small–medium)
 - AOT Release builds; Poisson-disc scatter (no stacking, using the spatial hash); coast ripples; water styles; crash recovery (decision 9, when wanted); conflict UX.
 
+**What was built (2026-12-04)**
+- **AOT:** Release publishes set `RunAOTCompilation` (InkAndRealm.Client.csproj). They need the `wasm-tools` workload and take about 5 minutes. `-p:RunAOTCompilation=false` turns it off. The README covers it, including a hazard: a publish shares `obj/Release` with Release builds, so run `dotnet clean -c Release` before running the dev server from a Release build again. Otherwise the runtime fails with "function signature mismatch".
+- **Poisson-disc scatter (`PoissonDisc.FillCircle`, `ScatterTool.Stamp`):**
+  - Bridson's algorithm over a sparse grid.
+  - Seeded with the objects already near the brush (`PositionIndex.Near`) and the ones this stroke just placed, so overlapping dabs and repeated strokes don't stack.
+  - Spacing is the brush's density. Small brushes place one object.
+- **Coast ripples (groundPainter `paintRipples`):** three thin lines following the coast out into the water (about 4, 8.5 and 14 CSS px, fading). They are drawn on the scratch canvas and cut to the water side of the same detailed coast the fill uses, so they follow elevation like the rest of the ground. Mask chunks just outside a tile are detailed too, because their ripples reach into it.
+- **Water styles:**
+  - Model: `BiomeRegion.OnWater` (migration `BiomeOnWater`).
+  - The biome picker lists the registry's `water` styles other than `lake` under "On water".
+  - Geometry: a water style is painted only on water. Land strokes trim water styles, and water strokes trim land biomes; neither touches the other kind. Fill with a water style fills the water area under the cursor, the open sea included.
+  - Painter: uses the water texture and keeps it to the water side of the coast.
+  - Assets: two draft textures, `water/swamp` and `water/deep-ocean`. They were generated in `tools/assets/art/generate.mjs`, with review sheets in `tools/assets/out/`, and are **not approved** (ASSET_GUIDE: owner approval).
+- **Conflict UX:** a 409 shows a banner, "This map was saved from another tab or window", with two choices:
+  - "Load the other version" reloads.
+  - "Keep my changes" saves over it at the server's revision (`SaveService.OverwriteAsync`). The patch only carries what changed here, so everything else from the other version stays.
+- **Crash recovery:** deferred, per decision 9.
+- **Fix found on the way (regions.ts):** `applyShape` used to clean each cell's result separately. The corner of a big stroke that only just reached a neighbouring cell was dropped there as "too small" while the neighbours kept their parts. The result was a missing bite whose edges lie on cell borders, where the painter draws no coast. The touched cells are now edited as one block:
+  - Merge the owner's pieces, apply the operation, and clean the merged result. Pieces that continue past the block's edge are always kept.
+  - Cut the result back into cells and emit only cells whose area changed.
+
+  Two tests were added (`regions.test.ts`), and E2E checks the saved map ("no land stops at a cell border").
+
+**Exit check (tools/bench/e2e.mjs, all passing)**
+- "Biomes": a swamp painted across the coast becomes its own region with `onWater` set, and the land is untouched. It survives save and reload.
+- "Conflict": a second tab saves first. This tab gets the banner, keeps its changes, and the server ends up with both tabs' trees.
+- Shots: `swamp`, `coast-zoom-4` and `coast-zoom-16` (ripples), `conflict`.
+
+**AOT measurements (headless Chrome, tools/bench/bench.mjs, benchmark maps on a land base)**
+| Map | Interpreted Release: load cold / warm | AOT: load cold / warm | Long tasks while panning |
+| --- | --- | --- | --- |
+| 20k objects | 4.0 s / 3.1 s | 3.4 s / 1.9 s | 1 (63 ms) → 0 |
+| 50k objects | 4.3 s / 4.0 s | 2.0 s / 1.9 s | 1 (61 ms) → 0 |
+
+The first cold load includes downloading the AOT runtime: 26.9 MB raw, 5.9 MB brotli (`dotnet.native.wasm` 19.3 MB, 4.0 MB brotli). Pan, zoom and hover stay at the headless frame cap (50 fps) on both maps, with and without AOT. Main-thread map draws are at most 3.5 ms.
+
 ### Phase 7 (only if measurements demand it): WebGL objects layer
 - PixiJS or similar for 50k+ visible sprites. The scene and bridge stay the same.
+
+**Decision (2026-12-04): not needed.** At 50k objects, panning, wheel zoom and hover hold the frame cap, with no long tasks under AOT. Worker tiles render in at most about 200 ms while zooming, off the main thread. Revisit if maps grow well past 50k objects or tile times start to show as blank tiles.
 
 ---
 

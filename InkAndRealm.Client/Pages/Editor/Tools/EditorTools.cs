@@ -361,26 +361,44 @@ public sealed class ScatterTool : EditorToolBase
         return Task.FromResult(true);
     }
 
-    // Random spots in the circle, each kept clear of everything already standing nearby, so strokes
-    // over the same ground never stack.
+    private readonly List<Guid> _near = new();
+    private readonly List<(float X, float Y)> _seeds = new();
+
+    // Fills the brush circle with an even Poisson-disc pattern, grown from what already stands
+    // nearby, so overlapping stamps and repeated strokes never stack or clump.
     private void Stamp(float cx, float cy, float radius, float spacing, Guid layerId, List<EntityChange> created)
     {
-        var area = MathF.PI * radius * radius;
-        var attempts = radius <= spacing * 0.75f ? 1 : (int)Math.Clamp(MathF.Ceiling(area / (spacing * spacing) * 1.3f), 1, 60);
         var clearance = spacing * 0.92f;
-        for (var a = 0; a < attempts && created.Count < MaxPerSegment; a += 1)
+        bool Blocked(float x, float y) =>
+            !InsideMap(x, y) || Ctx.Positions.AnyNear(x, y, clearance) || NearCreated(created, x, y, clearance) || Ctx.Height.IsCliff(x, y);
+
+        if (radius <= spacing * 0.75f)
         {
-            float x = cx, y = cy;
-            if (attempts > 1)
+            // A brush smaller than the spacing places one at a time.
+            if (created.Count < MaxPerSegment && !Blocked(cx, cy)) created.Add(EntityChange.Create(Placement.Create(Ctx, layerId, cx, cy)));
+            return;
+        }
+
+        _seeds.Clear();
+        _near.Clear();
+        Ctx.Positions.Near(cx, cy, radius + 2f * clearance, _near);
+        foreach (var id in _near)
+        {
+            switch (Doc.Get(id))
             {
-                var angle = Random.Shared.NextSingle() * MathF.Tau;
-                var r = radius * MathF.Sqrt(Random.Shared.NextSingle());
-                x += MathF.Cos(angle) * r;
-                y += MathF.Sin(angle) * r;
+                case PlacedObject o: _seeds.Add((o.X, o.Y)); break;
+                case Character c: _seeds.Add((c.X, c.Y)); break;
             }
-            if (!InsideMap(x, y)) continue;
-            if (Ctx.Positions.AnyNear(x, y, clearance) || NearCreated(created, x, y, clearance)) continue;
-            if (Ctx.Height.IsCliff(x, y)) continue;
+        }
+        for (var i = Math.Max(0, created.Count - 120); i < created.Count; i += 1)
+        {
+            if (created[i].After is PlacedObject o) _seeds.Add((o.X, o.Y));
+            else if (created[i].After is Character c) _seeds.Add((c.X, c.Y));
+        }
+
+        var points = PoissonDisc.FillCircle(cx, cy, radius, clearance, _seeds, Blocked, Random.Shared, MaxPerSegment - created.Count);
+        foreach (var (x, y) in points)
+        {
             created.Add(EntityChange.Create(Placement.Create(Ctx, layerId, x, y)));
         }
     }
@@ -729,6 +747,10 @@ public sealed class ElevationEditTool : EditorToolBase
 public abstract class RegionPaintTool : EditorToolBase
 {
     public const string BiomeType = "land";
+    // Water styles (swamp, deep ocean) are painted with the Biome tool too, kept on water.
+    public const string WaterType = "water";
+    // The water the map is made of: not offered as a style to paint.
+    public const string BaseWaterStyle = "lake";
     public const string LandColor = "#6f8f4e";
     public const string WaterColor = "#2f6f9f";
 
@@ -746,8 +768,18 @@ public abstract class RegionPaintTool : EditorToolBase
         "forest" => "#4f7a3a",
         "desert" => "#d8b56a",
         "plains" => "#a7bf6a",
+        "swamp" => "#55684a",
+        "deep-ocean" => "#2e5a78",
         _ => "#8a9a5b"
     };
+
+    public static IEnumerable<string> WaterStyles(EditorContext ctx) =>
+        ctx.Assets.GetStyleIds(WaterType).Where(s => s != BaseWaterStyle && !ctx.Assets.GetStyleIds(BiomeType).Contains(s));
+
+    public static bool IsWaterStyle(EditorContext ctx, string style) => WaterStyles(ctx).Contains(style);
+
+    public static string StyleName(EditorContext ctx, string style, bool onWater) =>
+        (ctx.Assets.GetStyleDisplayName(onWater ? WaterType : BiomeType, style) ?? style).ToLowerInvariant();
 
     public override Task<bool> HandleAsync(CanvasIntent intent)
     {
@@ -801,7 +833,7 @@ public abstract class RegionPaintTool : EditorToolBase
                     ctx.Status("That biome is on a locked or hidden layer.");
                     return;
                 }
-                label = $"{(intent.Op == "biome" ? "Paint" : "Erase")} {ctx.Assets.GetStyleDisplayName(BiomeType, biome.Style)?.ToLowerInvariant() ?? biome.Style}";
+                label = $"{(intent.Op == "biome" ? "Paint" : "Erase")} {StyleName(ctx, biome.Style, biome.OnWater)}";
             }
             else
             {
@@ -812,9 +844,10 @@ public abstract class RegionPaintTool : EditorToolBase
                     ctx.Status(problem);
                     return;
                 }
+                var onWater = IsWaterStyle(ctx, session.BiomeStyle);
                 newBiome = new BiomeRegion(biomeId, layer.Id, session.BiomeStyle, Random.Shared.Next(),
-                    RegionEdits.DefaultEdgeSoftness(ctx.Settings), RegionEdits.NextBiomeOrder(doc, layer.Id));
-                label = $"Paint {ctx.Assets.GetStyleDisplayName(BiomeType, session.BiomeStyle)?.ToLowerInvariant() ?? session.BiomeStyle}";
+                    RegionEdits.DefaultEdgeSoftness(ctx.Settings), RegionEdits.NextBiomeOrder(doc, layer.Id), onWater);
+                label = $"Paint {StyleName(ctx, session.BiomeStyle, onWater)}";
             }
         }
         else
@@ -891,12 +924,14 @@ public sealed class BiomeTool : RegionPaintTool
     {
         var target = TargetId;
         _sent = target;
-        var style = Doc.Get<BiomeRegion>(target)?.Style ?? Session.BiomeStyle;
+        var existing = Doc.Get<BiomeRegion>(target);
+        var style = existing?.Style ?? Session.BiomeStyle;
         Ctx.Bridge.SetTool("region", new
         {
             shape = ShapeName(Session.BiomeShape),
             op = "biome",
             biomeId = target,
+            onWater = existing?.OnWater ?? IsWaterStyle(Ctx, style),
             radiusPx = Session.BrushSizePx,
             color = BiomeColor(style),
             eraseColor = "#b04a3a"

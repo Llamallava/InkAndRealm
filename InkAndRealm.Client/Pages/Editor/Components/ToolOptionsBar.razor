@@ -141,9 +141,21 @@
             <div class="map-ribbon-control">
                 <span class="map-ribbon-control-label">Biome</span>
                 <select class="map-ribbon-select" aria-label="Biome" value="@session.BiomeStyle" @onchange="e => SetBiomeStyle(e.Value)">
-                    @foreach (var style in BiomeStyles)
+                    @{ var waterStyles = RegionPaintTool.WaterStyles(Ctx).ToList(); }
+                    <optgroup label="On land">
+                        @foreach (var style in BiomeStyles)
+                        {
+                            <option value="@style">@(Ctx.Assets.GetStyleDisplayName(RegionPaintTool.BiomeType, style) ?? style)</option>
+                        }
+                    </optgroup>
+                    @if (waterStyles.Count > 0)
                     {
-                        <option value="@style">@(Ctx.Assets.GetStyleDisplayName(RegionPaintTool.BiomeType, style) ?? style)</option>
+                        <optgroup label="On water">
+                            @foreach (var style in waterStyles)
+                            {
+                                <option value="@style">@(Ctx.Assets.GetStyleDisplayName(RegionPaintTool.WaterType, style) ?? style)</option>
+                            }
+                        </optgroup>
                     }
                 </select>
             </div>

@@ -178,8 +178,9 @@ public sealed record RegionChunk(Guid Id, Guid OwnerId, int Cx, int Cy, Geometry
 }
 
 // A painted biome (forest, desert...). Its shape is the chunks it owns; biomes may overlap and
-// are drawn in layer order, then by Order within a layer.
-public sealed record BiomeRegion(Guid Id, Guid LayerId, string Style, int Seed, float EdgeSoftness, double Order) : IMapEntity, ILayered
+// are drawn in layer order, then by Order within a layer. OnWater: a water style (swamp, deep
+// ocean) from the registry's "water" type, kept on water instead of land.
+public sealed record BiomeRegion(Guid Id, Guid LayerId, string Style, int Seed, float EdgeSoftness, double Order, bool OnWater = false) : IMapEntity, ILayered
 {
     [JsonIgnore] public EntityKind Kind => EntityKind.Biome;
 }

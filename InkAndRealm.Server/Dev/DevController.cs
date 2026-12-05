@@ -75,7 +75,8 @@ public sealed class DevController : ControllerBase
         _db.ChangeTracker.AutoDetectChangesEnabled = false;
         foreach (var region in spec.Regions)
         {
-            var source = RegionSource.Create(region.Points, region.HeightMeters, region.SlopeAngle).ToEntity(region.Id, terrain);
+            // The generator's ids are the same for every map of this size; each map needs its own.
+            var source = RegionSource.Create(region.Points, region.HeightMeters, region.SlopeAngle).ToEntity(Guid.NewGuid(), terrain);
             var row = new ElevationSourceRow { Id = source.Id, MapId = summary.Id };
             row.CopyFrom(source);
             _db.ElevationSources.Add(row);

@@ -215,9 +215,10 @@ public sealed class BiomeRow : ContentRow, IContentRow<BiomeRegion>
     public int Seed { get; set; }
     public float EdgeSoftness { get; set; }
     public double SortOrder { get; set; }
+    public bool OnWater { get; set; }
 
-    public void CopyFrom(BiomeRegion e) { LayerId = e.LayerId; Style = e.Style; Seed = e.Seed; EdgeSoftness = e.EdgeSoftness; SortOrder = e.Order; }
-    public BiomeRegion ToEntity() => new(Id, LayerId, Style, Seed, EdgeSoftness, SortOrder);
+    public void CopyFrom(BiomeRegion e) { LayerId = e.LayerId; Style = e.Style; Seed = e.Seed; EdgeSoftness = e.EdgeSoftness; SortOrder = e.Order; OnWater = e.OnWater; }
+    public BiomeRegion ToEntity() => new(Id, LayerId, Style, Seed, EdgeSoftness, SortOrder, OnWater);
 }
 
 public sealed class RiverRow : ContentRow, IContentRow<River>

@@ -120,6 +120,34 @@ const regionState = () => editor(() => {
   return { land, maskChunks, biomeChunks, biomeArea, biomes: m.biomes.size, chunks: m.chunks.size };
 });
 const status = () => page.$eval(".stage-hint-text", (el) => el.textContent.trim()).catch(() => "");
+// Land-mask edges on a cell border (not the map's edge) with no land chunk across it, from a saved map.
+const borderGaps = (snap) => {
+  const s = snap.settings ?? snap.map ?? snap;
+  const size = s.chunkSize, maskId = s.landMaskId, W = s.width, H = s.height, eps = size * 1e-4;
+  const mask = (snap.chunks ?? []).filter((c) => c.ownerId === maskId);
+  const has = new Set(mask.map((c) => `${c.cx},${c.cy}`));
+  const gaps = [];
+  for (const c of mask) {
+    const bytes = Buffer.from(c.geometry, "base64");
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const stride = bytes[1], rings = view.getInt32(4, true);
+    let offset = 8 + rings * 4;
+    const x0 = c.cx * size, y0 = c.cy * size, x1 = x0 + size, y1 = y0 + size;
+    for (let r = 0; r < rings; r++) {
+      const n = view.getInt32(8 + r * 4, true);
+      const pt = (i) => [view.getFloat32(offset + (i % n) * stride * 4, true), view.getFloat32(offset + (i % n) * stride * 4 + 4, true)];
+      for (let i = 0; i < n; i++) {
+        const [ax, ay] = pt(i), [bx, by] = pt(i + 1);
+        const on = (a, b, v) => Math.abs(a - v) < eps && Math.abs(b - v) < eps;
+        const across = on(ax, bx, x0) && x0 > eps ? [-1, 0] : on(ax, bx, x1) && x1 < W - eps ? [1, 0]
+          : on(ay, by, y0) && y0 > eps ? [0, -1] : on(ay, by, y1) && y1 < H - eps ? [0, 1] : null;
+        if (across && !has.has(`${c.cx + across[0]},${c.cy + across[1]}`)) gaps.push(`cell ${c.cx},${c.cy} edge ${ax.toFixed(1)},${ay.toFixed(1)}→${bx.toFixed(1)},${by.toFixed(1)}`);
+      }
+      offset += n * stride * 4;
+    }
+  }
+  return gaps;
+};
 const waitStatus = async (text, ms = 5000) => {
   for (let t = 0; t < ms; t += 100) { if ((await status()).includes(text)) return true; await sleep(100); }
   return false;
@@ -376,6 +404,26 @@ try {
   check(b5.biomes === 2, `a desert overlapping the forest is its own region (${b5.biomes} biomes)`);
   await shot("overlapping-biomes");
 
+  // A water style (swamp) painted across the coast: its own region, flagged onWater, kept off the land.
+  const waterOptions = await page.$$eval(".tool-options-bar select[aria-label=Biome] optgroup[label='On water'] option", (os) => os.map((o) => o.value));
+  check(waterOptions.includes("swamp"), `the biome list has water styles (${waterOptions.join(", ")})`);
+  const swampAt = (s) => editor((s) => {
+    const m = window.inkAndRealmEditor.scene.mirror;
+    const b = [...m.biomes.values()].find((x) => x.style === s);
+    return b ? { onWater: !!b.onWater, chunks: [...m.chunks.values()].filter((c) => c.ownerId === b.id).length } : null;
+  }, s);
+  // A water pixel near the coast: the land brush stroke was at y 0.85 from x 0.1, so its top edge is near 0.83.
+  await page.select(".tool-options-bar select[aria-label=Biome]", "swamp");
+  await sleep(300);
+  const swampStroke = [];
+  for (let i = 0; i <= 16; i++) swampStroke.push(await at(w * (0.06 + i * 0.012), h * 0.9));
+  await dragPath(swampStroke);
+  const b6 = await regionAfter(b5);
+  const swamp = await swampAt("swamp");
+  check(b6.biomes === 3 && swamp?.onWater && swamp.chunks > 0, `the swamp is its own water region (${JSON.stringify(swamp)})`);
+  check(b6.land === b5.land, "painting a swamp leaves the land alone");
+  await shot("swamp");
+
   // Phase 4 exit: stroke-to-tile time, and the longest main-thread frame while it happens.
   await page.select(".tool-options-bar select[aria-label=Biome]", "forest");
   await key("l");
@@ -577,6 +625,11 @@ try {
   const localRegions = await regionState();
   check(snap.chunks?.length === localRegions.chunks && snap.biomes?.length === localRegions.biomes,
     `server has the land and forest (${snap.chunks?.length} chunks, ${snap.biomes?.length} biomes; editor ${localRegions.chunks}, ${localRegions.biomes})`);
+  check(snap.biomes?.some((b) => b.style === "swamp" && b.onWater) && snap.biomes.filter((b) => b.onWater).length === 1,
+    "server keeps the swamp as a water style");
+  // A land edge lying on a cell border always has land across it (else the coast there is hidden).
+  const gaps = borderGaps(snap);
+  check(gaps.length === 0, `no land stops at a cell border (${gaps.length ? gaps.slice(0, 3).join("; ") : "none"})`);
   const localRivers = await riverState();
   check(snap.rivers?.length === localRivers.length && snap.rivers.filter((r) => r.joinsRiver).length === localRivers.filter((r) => r.joinsRiver).length,
     `server has the rivers and their joins (${snap.rivers?.length}; editor ${localRivers.length})`);
@@ -606,10 +659,56 @@ try {
   const reloadedRegions = await regionState();
   check(near(reloadedRegions.land, localRegions.land, 1e-9) && near(reloadedRegions.biomeArea, localRegions.biomeArea, 1e-9)
     && reloadedRegions.chunks === localRegions.chunks && reloadedRegions.biomes === localRegions.biomes, `reload shows the same land and forest (${JSON.stringify(reloadedRegions)} vs ${JSON.stringify(localRegions)})`);
+  check((await swampAt("swamp"))?.onWater === true, "reload keeps the swamp on water");
   const reloadedRivers = await riverState();
   check(JSON.stringify(reloadedRivers.map((r) => [r.id, r.n, r.joinsRiver])) === JSON.stringify(localRivers.map((r) => [r.id, r.n, r.joinsRiver])),
     "reload shows the same rivers");
   await shot("reloaded");
+
+  // ── Conflict: another tab saves first ─────────────────────────────────────────
+  console.log("Conflict");
+  const other = await browser.newPage();
+  await other.evaluateOnNewDocument((value) => localStorage.setItem("inkAndRealm.auth", value), JSON.stringify(auth));
+  await other.goto(page.url(), { waitUntil: "load" });
+  await other.waitForFunction(() => window.inkAndRealmEditor?.scene?.settings, { timeout: 30000 });
+  await other.evaluate(() => window.inkAndRealmEditor.whenSettled(30000));
+  const otherAt = (wx, wy) => other.evaluate((x, y) => {
+    const e = window.inkAndRealmEditor;
+    const p = e.camera.toScreen(x, y);
+    const r = e.renderer.overlayCanvas.getBoundingClientRect();
+    return { x: r.left + p.x, y: r.top + p.y };
+  }, wx, wy);
+  const otherSpot = await otherAt(w * 0.3, h * 0.92);
+  await other.mouse.move(otherSpot.x, otherSpot.y);
+  await other.keyboard.press("p");
+  await sleep(300);
+  await other.mouse.click(otherSpot.x, otherSpot.y);
+  await sleep(300);
+  await other.keyboard.down("Control"); await other.keyboard.press("s"); await other.keyboard.up("Control");
+  let otherSaved = false;
+  for (let i = 0; i < 100 && !otherSaved; i++) { otherSaved = (await other.$eval(".save-chip-text", (el) => el.textContent.trim()).catch(() => "")) === "Saved"; await sleep(200); }
+  check(otherSaved, "the other tab saved a new tree");
+  await other.close();
+
+  await page.bringToFront();
+  await page.mouse.move(800, 500);
+  await key("p");
+  await clickAt(await at(w * 0.35, h * 0.92));
+  const before409 = problems.length;
+  await key("s", ["Control"]);
+  const banner = await page.waitForSelector(".conflict-banner", { timeout: 10000 }).catch(() => null);
+  check(!!banner, "saving over the other tab's save shows the conflict banner");
+  // The browser logs the 409 this save gets on purpose; any other problem still counts.
+  for (let i = problems.length - 1; i >= before409; i--) if (problems[i].includes("409 (Conflict)")) problems.splice(i, 1);
+  await shot("conflict");
+  if (banner) {
+    await clickText(".conflict-banner button", "Keep my changes");
+    check(await waitSaved(), `keeping my changes saves them (${await saveChip()})`);
+    const snap3 = await apiGet(`/api/maps/${mapId}`);
+    check(snap3.objects?.length === local.objects + 2, `the server has both tabs' trees (${snap3.objects?.length}, expected ${local.objects + 2})`);
+  }
+  await key("Escape");
+  await key("v");
 
   // ── Export ─────────────────────────────────────────────────────────────────────
   console.log("Export");
@@ -635,7 +734,8 @@ try {
   await page.waitForFunction(() => window.inkAndRealmEditor?.scene?.settings, { timeout: 30000 });
   await settled();
   const viewed = await counts();
-  check(viewed.objects === local.objects, `viewer shows the map (${viewed.objects} objects)`);
+  const served = (await apiGet(`/api/maps/${mapId}`)).objects?.length;
+  check(viewed.objects === served, `viewer shows the map (${viewed.objects} objects, server ${served})`);
   await shot("viewer");
 
   // ── My Maps thumbnail and Explore ──────────────────────────────────────────────

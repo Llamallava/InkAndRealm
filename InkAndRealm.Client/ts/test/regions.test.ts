@@ -11,7 +11,12 @@ const MASK = "mask";
 // A world held in memory: chunks keyed "owner|cx|cy" as stored geometry (base64), like the mirror.
 class TestWorld implements RegionWorld {
   readonly chunks = new Map<string, string>();
+  readonly waterStyles = new Set<string>();
   constructor(public baseIsLand: boolean, public grid = { chunkSize: 100, width: 400, height: 300 }, public landMaskId = MASK) {}
+
+  isWaterStyle(biomeId: string): boolean {
+    return this.waterStyles.has(biomeId);
+  }
 
   read(ownerId: string, cx: number, cy: number) {
     const geometry = this.chunks.get(`${ownerId}|${cx}|${cy}`) ?? null;
@@ -119,6 +124,26 @@ describe("regions on a land map (the mask holds water)", () => {
     expect(island.length).toBe(1);
   });
 
+  it("keeps the corner of a big shape that a cell only just contains", () => {
+    // The 5 x 5 m corner in cell (1, 1) is under the 100 m² minimum, but it's part of a big piece.
+    const world = new TestWorld(false);
+    world.commit(applyShape(world, { kind: "land" }, polygonShape(square(0, 0, 105, 105)), minAreaFor(10)));
+    expect(world.area(MASK)).toBeCloseTo(105 * 105, 1);
+    expect(world.cellsOf(MASK).length).toBe(4);
+    // A thin strip a stroke cuts into a neighbouring cell is kept too, and erasing takes all of it.
+    world.commit(applyShape(world, { kind: "land" }, polygonShape(square(150, 0, 200.3, 50)), minAreaFor(10)));
+    expect(world.read(MASK, 2, 0).paths.length).toBe(1);
+    world.commit(applyShape(world, { kind: "water" }, polygonShape(square(0, 0, 400, 300)), minAreaFor(10)));
+    expect(world.cellsOf(MASK)).toEqual([]);
+  });
+
+  it("still drops a small piece split across cells", () => {
+    // 4 m² of land straddling a cell corner: small as a whole, so none of its four parts stays.
+    const world = new TestWorld(false);
+    world.commit(applyShape(world, { kind: "land" }, polygonShape(square(99, 99, 101, 101)), minAreaFor(10)));
+    expect(world.cellsOf(MASK)).toEqual([]);
+  });
+
   it("is fast on a ragged 50k-vertex coastline (phase 4 spike)", () => {
     const world = new TestWorld(true, { chunkSize: 1000, width: 1000, height: 1000 });
     // A ragged lake outline with 50,000 vertices.
@@ -158,6 +183,25 @@ describe("regions on a water map (the mask holds land)", () => {
     world.commit(applyShape(world, { kind: "water" }, polygonShape(square(150, 0, 250, 300)), tiny));
     expect(world.area(MASK)).toBeCloseTo(200 * 200, 1);
     expect(world.area("desert")).toBeCloseTo(200 * 50, 1);
+  });
+});
+
+describe("water styles", () => {
+  it("stay on water: painting skips land, land trims them, and they leave land biomes alone", () => {
+    const world = new TestWorld(false); // a water map
+    world.waterStyles.add("swamp");
+    world.commit(applyShape(world, { kind: "land" }, polygonShape(square(0, 0, 200, 300)), tiny));
+    world.commit(applyShape(world, { kind: "biome", biomeId: "forest" }, polygonShape(square(0, 0, 200, 100)), tiny));
+    world.commit(applyShape(world, { kind: "biome", biomeId: "swamp", onWater: true }, polygonShape(square(150, 0, 350, 100)), tiny));
+    expect(world.area("swamp")).toBeCloseTo(150 * 100, 1); // only the part on water
+    // Land over part of the swamp trims it; the forest is untouched.
+    world.commit(applyShape(world, { kind: "land" }, polygonShape(square(200, 0, 250, 300)), tiny));
+    expect(world.area("swamp")).toBeCloseTo(100 * 100, 1);
+    expect(world.area("forest")).toBeCloseTo(200 * 100, 1);
+    // Water over the forest trims it but not the swamp.
+    world.commit(applyShape(world, { kind: "water" }, polygonShape(square(0, 0, 50, 300)), tiny));
+    expect(world.area("forest")).toBeCloseTo(150 * 100, 1);
+    expect(world.area("swamp")).toBeCloseTo(100 * 100, 1);
   });
 });
 
