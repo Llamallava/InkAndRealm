@@ -4,6 +4,7 @@
 
 import type { RegionOp } from "../shared/regions";
 import type { GeometryJob } from "../workers/geometryProtocol";
+import { drawBrushCursor } from "./contrast";
 import { PointerInfo, PolygonTool, Tool, ToolHost } from "./tools";
 
 export type RegionShape = "brush" | "lasso" | "fill";
@@ -164,14 +165,7 @@ export class RegionTool implements Tool {
     if (this.stroke) this.drawPreview(ctx, this.stroke.drawn, this.radius, this.stroke.invert ? remove : add, false);
     this.polygon?.draw(ctx);
     if (this.cursor && this.options.shape === "brush") {
-      ctx.save();
-      ctx.strokeStyle = (this.stroke?.invert ?? this.shift) ? remove : add;
-      ctx.lineWidth = 1.5 / zoom;
-      ctx.setLineDash([6 / zoom, 4 / zoom]);
-      ctx.beginPath();
-      ctx.arc(this.cursor.x, this.cursor.y, this.radius, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
+      drawBrushCursor(ctx, this.cursor.x, this.cursor.y, this.radius, (this.stroke?.invert ?? this.shift) ? remove : add, zoom);
     }
   }
 

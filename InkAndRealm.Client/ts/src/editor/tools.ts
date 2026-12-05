@@ -5,6 +5,7 @@ import { lodIndexFor } from "../shared/assets";
 import { PlaceItem } from "../shared/placeIndex";
 import { Placeable, drawPlaceable, drawPlaceholder, hitRectOf, resolvePlaceable } from "../shared/placement";
 import { Camera } from "./camera";
+import { drawBrushCursor, drawHandleDot, strokeWithHalo } from "./contrast";
 import type { GeometryClient } from "./geometry";
 import { AssetImages } from "./images";
 import { Intent } from "./intents";
@@ -73,13 +74,9 @@ export function outlineItem(ctx: CanvasRenderingContext2D, host: ToolHost, item:
   const r = hitRectOf(host.scene.registry, item.p);
   const px = x ?? item.p.x;
   const py = drawnY ?? item.p.y - item.z;
-  const zoom = host.camera.zoom;
-  ctx.save();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 1.5 / zoom;
-  ctx.setLineDash([4 / zoom, 3 / zoom]);
-  ctx.strokeRect(px + r.x0, py + r.y0, r.x1 - r.x0, r.y1 - r.y0);
-  ctx.restore();
+  ctx.beginPath();
+  ctx.rect(px + r.x0, py + r.y0, r.x1 - r.x0, r.y1 - r.y0);
+  strokeWithHalo(ctx, color, 1.5, host.camera.zoom, [4, 3]);
 }
 
 export function drawGhost(ctx: CanvasRenderingContext2D, host: ToolHost, p: Placeable, drawnY: number, alpha: number): void {
@@ -216,17 +213,16 @@ export class SelectTool implements Tool {
       }
     }
     if (this.hovered && !this.host.selection.has(this.hovered.p.id) && !moving) {
-      outlineItem(ctx, this.host, this.hovered, "rgba(255, 255, 255, 0.85)");
+      outlineItem(ctx, this.host, this.hovered, "#ffffff");
     }
     if (this.box) {
       const b = this.box;
       ctx.save();
-      ctx.fillStyle = "rgba(246, 195, 67, 0.12)";
-      ctx.strokeStyle = HANDLE_ACTIVE;
-      ctx.lineWidth = 1 / zoom;
-      ctx.setLineDash([5 / zoom, 4 / zoom]);
-      ctx.fillRect(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1), Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
-      ctx.strokeRect(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1), Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
+      ctx.fillStyle = "rgba(246, 195, 67, 0.15)";
+      ctx.beginPath();
+      ctx.rect(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1), Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
+      ctx.fill();
+      strokeWithHalo(ctx, HANDLE_ACTIVE, 1.25, zoom, [5, 4]);
       ctx.restore();
     }
   }
@@ -292,15 +288,11 @@ export class PlaceTool implements Tool {
     drawGhost(ctx, this.host, ghost, this.at.y - this.at.z, this.onCliff ? 0.35 : 0.6);
     if (this.onCliff) {
       const zoom = this.host.camera.zoom;
-      ctx.save();
-      ctx.strokeStyle = "#c0392b";
-      ctx.lineWidth = 2 / zoom;
       ctx.beginPath();
       ctx.arc(this.at.x, this.at.y - this.at.z, 8 / zoom, 0, Math.PI * 2);
       ctx.moveTo(this.at.x - 5.6 / zoom, this.at.y - this.at.z - 5.6 / zoom);
       ctx.lineTo(this.at.x + 5.6 / zoom, this.at.y - this.at.z + 5.6 / zoom);
-      ctx.stroke();
-      ctx.restore();
+      strokeWithHalo(ctx, "#d23f31", 2, zoom);
     }
   }
 }
@@ -378,21 +370,8 @@ export class BrushTool implements Tool {
 
   draw(ctx: CanvasRenderingContext2D): void {
     if (!this.cursor) return;
-    const zoom = this.host.camera.zoom;
     const erase = this.active ? this.eraseStroke : !!this.options.erase;
-    ctx.save();
-    ctx.strokeStyle = erase ? "#a33b2b" : this.options.color ?? "#2f5d89";
-    ctx.lineWidth = 1.5 / zoom;
-    ctx.setLineDash([6 / zoom, 4 / zoom]);
-    ctx.beginPath();
-    ctx.arc(this.cursor.x, this.cursor.y, this.radius, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.beginPath();
-    ctx.arc(this.cursor.x, this.cursor.y, 1.5 / zoom, 0, Math.PI * 2);
-    ctx.fillStyle = ctx.strokeStyle;
-    ctx.fill();
-    ctx.restore();
+    drawBrushCursor(ctx, this.cursor.x, this.cursor.y, this.radius, erase ? "#c0392b" : this.options.color ?? "#2f5d89", this.host.camera.zoom);
   }
 
   cancel(): void {
@@ -546,9 +525,8 @@ export class PolygonTool implements Tool {
     const pts = this.lasso ?? this.points;
     if (pts.length === 0) return;
     ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2 / zoom;
     ctx.lineJoin = "round";
+    ctx.lineCap = "round";
     ctx.beginPath();
     for (let i = 0; i < pts.length; i += 2) {
       const y = pts[i + 1] - this.zOf(pts[i], pts[i + 1]);
@@ -556,17 +534,11 @@ export class PolygonTool implements Tool {
     }
     if (this.lasso) ctx.closePath();
     else if (this.cursor) ctx.lineTo(this.cursor.x, this.cursor.y);
-    ctx.stroke();
+    strokeWithHalo(ctx, color, 2, zoom);
     if (!this.lasso) {
       for (let i = 0; i < pts.length; i += 2) {
         const y = pts[i + 1] - this.zOf(pts[i], pts[i + 1]);
-        ctx.beginPath();
-        ctx.fillStyle = i === 0 ? HANDLE_ACTIVE : HANDLE_FILL;
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = 1 / zoom;
-        ctx.arc(pts[i], y, 5 / zoom, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+        drawHandleDot(ctx, pts[i], y, 5, i === 0 ? HANDLE_ACTIVE : HANDLE_FILL, INK, zoom);
       }
     }
     ctx.restore();
@@ -754,37 +726,33 @@ export class ShapeEditTool implements Tool {
     const n = this.points.length / 2;
     if (n < 2) return;
     ctx.save();
-    ctx.strokeStyle = this.options.color ?? HANDLE_ACTIVE;
-    ctx.lineWidth = 2 / zoom;
+    ctx.lineJoin = "round";
     ctx.beginPath();
     for (let i = 0; i < n; i++) {
       const x = this.points[i * 2], y = this.points[i * 2 + 1] - z;
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
     ctx.closePath();
-    ctx.stroke();
-    ctx.lineWidth = 1 / zoom;
-    ctx.strokeStyle = INK;
+    strokeWithHalo(ctx, this.options.color ?? HANDLE_ACTIVE, 2, zoom);
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
       const mx = (this.points[i * 2] + this.points[j * 2]) / 2;
       const my = (this.points[i * 2 + 1] + this.points[j * 2 + 1]) / 2 - z;
-      ctx.beginPath();
-      ctx.fillStyle = this.hoverIndex === n + i ? "#ffd28a" : "#d8e4ef";
-      ctx.arc(mx, my, 4 / zoom, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      drawHandleDot(ctx, mx, my, 4, this.hoverIndex === n + i ? "#ffd28a" : "#d8e4ef", INK, zoom);
     }
     for (let i = 0; i < n; i++) {
-      ctx.beginPath();
-      ctx.fillStyle = this.hoverIndex === i || this.drag?.index === i || this.selected === i ? HANDLE_ACTIVE : HANDLE_FILL;
-      ctx.arc(this.points[i * 2], this.points[i * 2 + 1] - z, (this.selected === i ? 6.5 : 5) / zoom, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      const fill = this.hoverIndex === i || this.drag?.index === i || this.selected === i ? HANDLE_ACTIVE : HANDLE_FILL;
+      drawHandleDot(ctx, this.points[i * 2], this.points[i * 2 + 1] - z, this.selected === i ? 6.5 : 5, fill, INK, zoom);
     }
     const c = this.center();
     ctx.beginPath();
+    ctx.rect(c.x - 6 / zoom, c.y - z - 6 / zoom, 12 / zoom, 12 / zoom);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+    ctx.fill();
+    ctx.beginPath();
     ctx.fillStyle = this.hoverIndex === -2 ? HANDLE_ACTIVE : HANDLE_FILL;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.25 / zoom;
     ctx.rect(c.x - 5 / zoom, c.y - z - 5 / zoom, 10 / zoom, 10 / zoom);
     ctx.fill();
     ctx.stroke();

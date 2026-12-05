@@ -10,6 +10,7 @@ import {
   JOIN_WIDTH, MIN_WIDTH, SOURCE_RATIO, STRIDE, centerline, isWater, nearestOn, outline, riverAt, riverPoints,
   samplesOf, simplify, taper,
 } from "../shared/rivers";
+import { drawHandleDot, strokeWithHalo } from "./contrast";
 import { HANDLE_ACTIVE, HANDLE_FILL, INK, PointerInfo, Tool, ToolHost } from "./tools";
 
 export interface RiverToolOptions {
@@ -487,7 +488,7 @@ export class RiverTool implements Tool {
 
     if (this.hovered && this.hovered !== this.options.editing?.id) {
       const river = this.host.scene.mirror.rivers.get(this.hovered);
-      if (river) this.strokeOutline(ctx, samplesOf(river.id, river.path), "rgba(255, 255, 255, 0.9)", true);
+      if (river) this.strokeOutline(ctx, samplesOf(river.id, river.path), "#ffffff", true);
     }
 
     if (this.points) this.drawEdited(ctx);
@@ -549,21 +550,25 @@ export class RiverTool implements Tool {
       const h = this.widthHandle(pts, i);
       const a = { x: pts[i * 3], y: pts[i * 3 + 1] - this.z(pts[i * 3], pts[i * 3 + 1]) };
       const b = { x: h.x, y: h.y - this.z(h.x, h.y) };
-      ctx.setLineDash([3 / zoom, 3 / zoom]);
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      strokeWithHalo(ctx, INK, 1, zoom, [3, 3]);
       const hot = this.hoverHandle?.kind === "width" || this.drag?.handle.kind === "width";
-      const r = 5 / zoom;
-      ctx.beginPath();
-      ctx.moveTo(b.x, b.y - r);
-      ctx.lineTo(b.x + r, b.y);
-      ctx.lineTo(b.x, b.y + r);
-      ctx.lineTo(b.x - r, b.y);
-      ctx.closePath();
+      const diamond = (r: number) => {
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y - r);
+        ctx.lineTo(b.x + r, b.y);
+        ctx.lineTo(b.x, b.y + r);
+        ctx.lineTo(b.x - r, b.y);
+        ctx.closePath();
+      };
+      diamond(6.5 / zoom);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+      ctx.fill();
+      diamond(5 / zoom);
       ctx.fillStyle = hot ? HANDLE_ACTIVE : "#bfe0f5";
+      ctx.lineWidth = 1.25 / zoom;
       ctx.fill();
       ctx.stroke();
     }
@@ -590,45 +595,24 @@ export class RiverTool implements Tool {
     ctx.globalAlpha = alpha;
     ctx.fillStyle = WATER;
     ctx.fill(path, "nonzero");
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = WATER_LINE;
-    ctx.lineWidth = 1 / this.zoom;
-    ctx.stroke(path);
     ctx.restore();
+    // The edge with a halo: a river drawn over the sea or a lake still shows where it runs.
+    strokeWithHalo(ctx, WATER_LINE, 1, this.zoom, null, path);
   }
 
   private strokeOutline(ctx: CanvasRenderingContext2D, samples: number[], color: string, dashed: boolean): void {
     const path = this.outlinePath(samples);
     if (!path) return;
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1.5 / this.zoom;
-    if (dashed) ctx.setLineDash([5 / this.zoom, 4 / this.zoom]);
-    ctx.stroke(path);
-    ctx.restore();
+    strokeWithHalo(ctx, color, 1.5, this.zoom, dashed ? [5, 4] : null, path);
   }
 
   private dot(ctx: CanvasRenderingContext2D, x: number, y: number, fill: string, radiusPx: number): void {
-    const zoom = this.zoom;
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(x, y - this.z(x, y), radiusPx / zoom, 0, Math.PI * 2);
-    ctx.fillStyle = fill;
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 1 / zoom;
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
+    drawHandleDot(ctx, x, y - this.z(x, y), radiusPx, fill, INK, this.zoom);
   }
 
   private ring(ctx: CanvasRenderingContext2D, x: number, y: number, color: string): void {
-    const zoom = this.zoom;
-    ctx.save();
     ctx.beginPath();
-    ctx.arc(x, y - this.z(x, y), 9 / zoom, 0, Math.PI * 2);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2 / zoom;
-    ctx.stroke();
-    ctx.restore();
+    ctx.arc(x, y - this.z(x, y), 9 / this.zoom, 0, Math.PI * 2);
+    strokeWithHalo(ctx, color, 2, this.zoom);
   }
 }

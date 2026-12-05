@@ -5,6 +5,8 @@ import { AssetRegistry, RegistryJson } from "../shared/assets";
 import { decodeBytes } from "../shared/geometryBlob";
 import type { Delta, MapSnapshot } from "../shared/types";
 import { Camera } from "./camera";
+import { strokeWithHalo } from "./contrast";
+import { cursorCss } from "./cursors";
 import { AssetImages } from "./images";
 import { Intent, IntentSink } from "./intents";
 import { GeometryClient } from "./geometry";
@@ -62,6 +64,7 @@ export class Editor {
   private captured: number | null = null;
   private lastPointer: PointerInfo | null = null;
   private spaceDown = false;
+  private cursorName = "";
   private viewTimer = 0;
   private loaded = false;
   private sink: IntentSink;
@@ -95,7 +98,7 @@ export class Editor {
       setDragHidden: (ids) => this.setDragHidden(ids),
       pick: (wx, wy) => this.pick(wx, wy),
       beginPan: (p) => this.beginPan(p),
-      setCursor: (cursor) => { this.renderer.overlayCanvas.style.cursor = cursor; },
+      setCursor: (cursor) => this.setCursor(cursor),
       onFrame: (callback) => {
         if (!this.frameCallbacks.includes(callback)) this.frameCallbacks.push(callback);
         this.renderer.requestFrame();
@@ -152,7 +155,7 @@ export class Editor {
       default: this.tool = new SelectTool(this.host); break;
     }
     if (this.lastPointer) this.tool.hover?.(this.lastPointer);
-    else this.renderer.overlayCanvas.style.cursor = "default";
+    else this.setCursor("default");
     this.renderer.invalidateOverlay();
   }
 
@@ -321,6 +324,14 @@ export class Editor {
     }, 200);
   }
 
+  // Tools name a CSS cursor; the canvas shows the high-contrast one drawn for it (cursors.ts).
+  // Hover calls this on every pointer move; the style is only touched when the cursor changes.
+  private setCursor(name: string): void {
+    if (name === this.cursorName) return;
+    this.cursorName = name;
+    this.renderer.overlayCanvas.style.cursor = cursorCss(name);
+  }
+
   private beginPan(p: PointerInfo): void {
     this.pan = { pointerId: -1, sx: p.sx, sy: p.sy, moved: false, info: p };
   }
@@ -341,12 +352,7 @@ export class Editor {
         ctx.fillStyle = shape.fill;
         ctx.fill();
       }
-      if (shape.stroke !== "") {
-        ctx.strokeStyle = shape.stroke ?? HANDLE_ACTIVE;
-        ctx.lineWidth = (shape.width ?? 1.5) / zoom;
-        if (shape.dash) ctx.setLineDash(shape.dash.map((d) => d / zoom));
-        ctx.stroke();
-      }
+      if (shape.stroke !== "") strokeWithHalo(ctx, shape.stroke ?? HANDLE_ACTIVE, shape.width ?? 1.5, zoom, shape.dash);
       ctx.restore();
     }
     const moving = this.tool instanceof SelectTool && this.tool.isMoving();
@@ -371,12 +377,9 @@ export class Editor {
     const zoom = this.camera.zoom;
     const width = this.renderer.measureTitle(title) / zoom;
     const height = Math.max(8, 16 * title.size) / zoom;
-    ctx.save();
-    ctx.strokeStyle = HANDLE_ACTIVE;
-    ctx.lineWidth = 1.5 / zoom;
-    ctx.setLineDash([4 / zoom, 3 / zoom]);
-    ctx.strokeRect(title.x - width / 2 - 3 / zoom, title.y - height - 2 / zoom, width + 6 / zoom, height + 4 / zoom);
-    ctx.restore();
+    ctx.beginPath();
+    ctx.rect(title.x - width / 2 - 3 / zoom, title.y - height - 2 / zoom, width + 6 / zoom, height + 4 / zoom);
+    strokeWithHalo(ctx, HANDLE_ACTIVE, 1.5, zoom, [4, 3]);
   }
 
   // ── Input ──────────────────────────────────────────────────────────────────────
@@ -411,7 +414,7 @@ export class Editor {
       if (e.button === 1 || (e.button === 0 && this.spaceDown)) {
         this.pan = { pointerId: e.pointerId, sx: p.sx, sy: p.sy, moved: false, info: p };
         canvas.setPointerCapture(e.pointerId);
-        canvas.style.cursor = "grabbing";
+        this.setCursor("grabbing");
         e.preventDefault();
         return;
       }
@@ -437,7 +440,7 @@ export class Editor {
       if (this.pan && this.pan.pointerId === e.pointerId) {
         const dx = p.sx - this.pan.sx, dy = p.sy - this.pan.sy;
         if (!this.pan.moved && Math.hypot(dx, dy) < DRAG_PX) return;
-        if (!this.pan.moved) canvas.style.cursor = "grabbing";
+        if (!this.pan.moved) this.setCursor("grabbing");
         this.pan.moved = true;
         this.camera.panBy(dx, dy);
         this.pan.sx = p.sx;
@@ -508,7 +511,7 @@ export class Editor {
       if (e.code === "Space") {
         if (!this.spaceDown) {
           this.spaceDown = true;
-          canvas.style.cursor = "grab";
+          this.setCursor("grab");
         }
         if (e.target === canvas || e.target === document.body) e.preventDefault();
         return;
