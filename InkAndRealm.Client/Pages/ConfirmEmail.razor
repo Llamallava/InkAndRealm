@@ -1,0 +1,79 @@
+@page "/confirm-email"
+@using InkAndRealm.Shared
+@using InkAndRealm.Client.State
+@inject HttpClient Http
+@inject UserState UserState
+@inject NavigationManager Navigation
+
+@* The emailed confirmation link lands here (…/confirm-email?token=…). Confirming also signs in. *@
+
+<PageTitle>Confirm email · Ink & Realm</PageTitle>
+
+<div class="auth-page">
+    <div class="auth-card">
+        @switch (state)
+        {
+            case State.Working:
+                <h1 class="auth-card-title">Confirming your email…</h1>
+                <p class="auth-card-sub"><Icon Name="loader" Size="16" Class="spin" /> One moment.</p>
+                break;
+            case State.Done:
+                <h1 class="auth-card-title">You're all set</h1>
+                <p class="auth-card-sub">Your email is confirmed and you're signed in@(UserState.CurrentUser is null ? "" : $" as {UserState.CurrentUser.Username}").</p>
+                <a class="btn btn-primary w-100" href="my-maps"><Icon Name="map" Size="16" /> Go to My Maps</a>
+                break;
+            default:
+                <h1 class="auth-card-title">That link didn't work</h1>
+                <div class="auth-message" role="alert"><Icon Name="info" Size="16" /> @error</div>
+                <p class="auth-card-sub" style="margin:0">Signing in with your email and password will offer to send a fresh link.</p>
+                <a class="btn btn-secondary w-100" href="">Back to the start</a>
+                break;
+        }
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "token")]
+    public string? Token { get; set; }
+
+    private enum State { Working, Done, Failed }
+
+    private State state = State.Working;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var token = Token;
+        // Keep the single-use token out of the address bar and browser history.
+        Navigation.NavigateTo("confirm-email", replace: true);
+
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            Fail("This link is missing its code. Open the link from the email again.");
+            return;
+        }
+
+        try
+        {
+            using var response = await Http.PostAsJsonAsync("api/auth/confirm-email", new ConfirmEmailRequest { Token = token });
+            if (response.IsSuccessStatusCode)
+            {
+                await UserState.SetUserAsync(await response.Content.ReadFromJsonAsync<AuthResponse>());
+                state = State.Done;
+                return;
+            }
+
+            Fail(await ApiErrors.MessageAsync(response, "This confirmation link is invalid or has expired."));
+        }
+        catch (HttpRequestException)
+        {
+            Fail(ApiErrors.Unreachable);
+        }
+    }
+
+    private void Fail(string message)
+    {
+        error = message;
+        state = State.Failed;
+    }
+}

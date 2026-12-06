@@ -39,7 +39,7 @@ public sealed class BearerSessionHandler : AuthenticationHandler<AuthenticationS
         var now = DateTime.UtcNow;
         var session = await _db.Sessions.AsNoTracking()
             .Where(s => s.TokenHash == hash && s.ExpiresUtc > now)
-            .Select(s => new { s.UserId, s.User!.Username })
+            .Select(s => new { s.UserId, s.User!.Username, s.User.Email })
             .FirstOrDefaultAsync(Context.RequestAborted);
         if (session is null)
         {
@@ -49,7 +49,8 @@ public sealed class BearerSessionHandler : AuthenticationHandler<AuthenticationS
         var identity = new ClaimsIdentity(new[]
         {
             new Claim(ClaimTypes.NameIdentifier, session.UserId.ToString()),
-            new Claim(ClaimTypes.Name, session.Username)
+            new Claim(ClaimTypes.Name, session.Username),
+            new Claim(ClaimTypes.Email, session.Email)
         }, SchemeName);
         return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName));
     }

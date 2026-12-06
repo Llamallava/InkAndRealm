@@ -1,0 +1,41 @@
+.google-signin {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+}
+
+/* Google's iframe button; its height is fixed by Google ("large" = 40px). */
+.google-signin-host {
+    display: flex;
+    justify-content: center;
+    min-height: 40px;
+    color-scheme: normal;
+}
+
+.google-signin-busy {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    font-size: 0.85rem;
+    color: var(--text-3);
+}
+
+.google-signin-or {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    font-size: 0.78rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-3);
+}
+
+.google-signin-or::before,
+.google-signin-or::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--line-strong);
+}

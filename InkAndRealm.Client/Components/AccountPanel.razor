@@ -11,11 +11,16 @@
             <div class="account-panel-profile-text">
                 <div class="account-panel-status">Signed in as</div>
                 <div class="account-panel-username">@UserState.CurrentUser.Username</div>
+                @if (!string.IsNullOrEmpty(UserState.CurrentUser.Email))
+                {
+                    <div class="account-panel-email">@UserState.CurrentUser.Email</div>
+                }
             </div>
         </div>
         <nav class="account-panel-menu">
             <a class="map-dropdown-item" href="my-maps"><Icon Name="map" Size="17" /> My Maps</a>
             <a class="map-dropdown-item" href="explore"><Icon Name="compass" Size="17" /> Explore realms</a>
+            <a class="map-dropdown-item" href="account"><Icon Name="user" Size="17" /> Account settings</a>
             <div class="map-dropdown-sep"></div>
             <button class="map-dropdown-item" type="button" @onclick="LogoutAsync">
                 <Icon Name="log-out" Size="17" /> Log out
@@ -25,56 +30,147 @@
     else
     {
         <div class="account-panel-intro">
-            <div class="account-panel-title">@(showRegister ? "Begin your atlas" : "Welcome back, cartographer")</div>
-            <div class="account-panel-sub">@(showRegister ? "Create an account to save and share your maps." : "Sign in to continue to your maps.")</div>
+            <div class="account-panel-title">@Title</div>
+            <div class="account-panel-sub">@Subtitle</div>
         </div>
 
-        <div class="segmented account-panel-switcher" role="tablist">
-            <button type="button" role="tab" aria-selected="@(!showRegister)" class="segmented-btn @(!showRegister ? "is-active" : "")" @onclick="ShowLogin">Sign in</button>
-            <button type="button" role="tab" aria-selected="@showRegister" class="segmented-btn @(showRegister ? "is-active" : "")" @onclick="ShowRegister">Create account</button>
-        </div>
-
-        @if (showRegister)
+        @if (pendingGoogle is not null)
         {
-            <EditForm Model="registerRequest" OnSubmit="RegisterAsync" class="account-panel-form">
+            @* Signed in with Google for the first time: pick the public username. *@
+            <EditForm Model="this" OnSubmit="FinishGoogleSignUpAsync" class="account-panel-form">
+                <div class="account-panel-note">Creating an account for <strong>@pendingGoogle.Email</strong>.</div>
                 <div>
-                    <label class="form-label" for="reg-user">Username</label>
-                    <InputText id="reg-user" class="form-control" autocomplete="username" placeholder="Choose a username" @bind-Value="registerRequest.Username" />
+                    <label class="form-label" for="google-user">Username</label>
+                    <InputText id="google-user" class="form-control" autocomplete="nickname" placeholder="How others see you" @bind-Value="googleUsername" />
+                    <div class="form-hint">Shown on maps you publish. Your Google name stays private.</div>
                 </div>
-                <div>
-                    <label class="form-label" for="reg-pass">Password</label>
-                    <InputText id="reg-pass" class="form-control" type="password" autocomplete="new-password" placeholder="Choose a password" @bind-Value="registerRequest.Password" />
-                </div>
-                @if (!string.IsNullOrWhiteSpace(registerMessage))
+                @if (!string.IsNullOrWhiteSpace(message))
                 {
-                    <div class="account-panel-message" role="alert"><Icon Name="info" Size="16" /> @registerMessage</div>
+                    <div class="auth-message" role="alert"><Icon Name="info" Size="16" /> @message</div>
                 }
                 <button class="btn btn-primary w-100" type="submit" disabled="@isBusy">
                     @if (isBusy) { <Icon Name="loader" Size="16" Class="spin" /> }
                     Create account
                 </button>
+                <button class="btn btn-ghost w-100" type="button" @onclick="CancelGoogleSignUp" disabled="@isBusy">Cancel</button>
             </EditForm>
         }
         else
         {
-            <EditForm Model="loginRequest" OnSubmit="LoginAsync" class="account-panel-form">
+        @if (mode != Mode.Forgot && sentTo is null)
+        {
+            <div class="segmented account-panel-switcher" role="tablist">
+                <button type="button" role="tab" aria-selected="@(mode == Mode.Login)" class="segmented-btn @(mode == Mode.Login ? "is-active" : "")" @onclick="ShowLogin">Sign in</button>
+                <button type="button" role="tab" aria-selected="@(mode == Mode.Register)" class="segmented-btn @(mode == Mode.Register ? "is-active" : "")" @onclick="ShowRegister">Create account</button>
+            </div>
+        }
+
+        @if (sentTo is not null)
+        {
+            @* Registered: waiting for the confirmation link. *@
+            <div class="auth-message auth-message--ok" role="status"><Icon Name="check" Size="16" /> @notice</div>
+            <p class="account-panel-note">
+                Didn't get it? Check your spam folder, or
+                <button type="button" class="btn-link-inline" @onclick="ResendForRegisteredAsync" disabled="@isBusy">send it again</button>.
+            </p>
+            @if (!string.IsNullOrWhiteSpace(message))
+            {
+                <div class="auth-message" role="alert"><Icon Name="info" Size="16" /> @message</div>
+            }
+            <button class="btn btn-secondary w-100" type="button" @onclick="ShowLogin">Back to sign in</button>
+        }
+        else if (mode == Mode.Forgot)
+        {
+            <EditForm Model="forgotRequest" OnSubmit="ForgotAsync" class="account-panel-form">
                 <div>
-                    <label class="form-label" for="login-user">Username</label>
-                    <InputText id="login-user" class="form-control" autocomplete="username" placeholder="Your username" @bind-Value="loginRequest.Username" />
+                    <label class="form-label" for="forgot-email">Email</label>
+                    <InputText id="forgot-email" class="form-control" type="email" autocomplete="email" placeholder="you@example.com" @bind-Value="forgotRequest.Email" />
                 </div>
-                <div>
-                    <label class="form-label" for="login-pass">Password</label>
-                    <InputText id="login-pass" class="form-control" type="password" autocomplete="current-password" placeholder="Your password" @bind-Value="loginRequest.Password" />
-                </div>
-                @if (!string.IsNullOrWhiteSpace(loginMessage))
+                @if (!string.IsNullOrWhiteSpace(notice))
                 {
-                    <div class="account-panel-message" role="alert"><Icon Name="info" Size="16" /> @loginMessage</div>
+                    <div class="auth-message auth-message--ok" role="status"><Icon Name="check" Size="16" /> @notice</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(message))
+                {
+                    <div class="auth-message" role="alert"><Icon Name="info" Size="16" /> @message</div>
                 }
                 <button class="btn btn-primary w-100" type="submit" disabled="@isBusy">
                     @if (isBusy) { <Icon Name="loader" Size="16" Class="spin" /> }
-                    Sign in
+                    Send reset link
+                </button>
+                <button class="btn btn-ghost w-100" type="button" @onclick="ShowLogin">
+                    <Icon Name="arrow-left" Size="16" /> Back to sign in
                 </button>
             </EditForm>
+        }
+        else
+        {
+            <GoogleSignInButton OnSignedIn="OnCompleted" OnNeedsUsername="StartGoogleSignUp" />
+
+            @if (mode == Mode.Register)
+            {
+                <EditForm Model="registerRequest" OnSubmit="RegisterAsync" class="account-panel-form">
+                    <div>
+                        <label class="form-label" for="reg-email">Email</label>
+                        <InputText id="reg-email" class="form-control" type="email" autocomplete="email" placeholder="you@example.com" @bind-Value="registerRequest.Email" />
+                    </div>
+                    <div>
+                        <label class="form-label" for="reg-user">Username</label>
+                        <InputText id="reg-user" class="form-control" autocomplete="nickname" placeholder="How others see you" @bind-Value="registerRequest.Username" />
+                    </div>
+                    <div>
+                        <label class="form-label" for="reg-pass">Password</label>
+                        <InputText id="reg-pass" class="form-control" type="password" autocomplete="new-password" placeholder="Choose a password" @bind-Value="registerRequest.Password" />
+                        <div class="form-hint">At least @AuthRules.PasswordMinLength characters.</div>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(message))
+                    {
+                        <div class="auth-message" role="alert"><Icon Name="info" Size="16" /> @message</div>
+                    }
+                    <button class="btn btn-primary w-100" type="submit" disabled="@isBusy">
+                        @if (isBusy) { <Icon Name="loader" Size="16" Class="spin" /> }
+                        Create account
+                    </button>
+                </EditForm>
+            }
+            else
+            {
+                <EditForm Model="loginRequest" OnSubmit="LoginAsync" class="account-panel-form">
+                    <div>
+                        <label class="form-label" for="login-user">Email or username</label>
+                        <InputText id="login-user" class="form-control" autocomplete="username" placeholder="you@example.com" @bind-Value="loginRequest.Login" />
+                    </div>
+                    <div>
+                        <div class="account-panel-label-row">
+                            <label class="form-label" for="login-pass">Password</label>
+                            <button type="button" class="btn-link-inline" @onclick="ShowForgot">Forgot password?</button>
+                        </div>
+                        <InputText id="login-pass" class="form-control" type="password" autocomplete="current-password" placeholder="Your password" @bind-Value="loginRequest.Password" />
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(notice))
+                    {
+                        <div class="auth-message auth-message--ok" role="status"><Icon Name="check" Size="16" /> @notice</div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(message))
+                    {
+                        <div class="auth-message" role="alert">
+                            <Icon Name="info" Size="16" />
+                            <span>
+                                @message
+                                @if (needsConfirmation)
+                                {
+                                    <button type="button" class="btn-link-inline" @onclick="ResendForLoginAsync" disabled="@isBusy">Send a new link</button>
+                                }
+                            </span>
+                        </div>
+                    }
+                    <button class="btn btn-primary w-100" type="submit" disabled="@isBusy">
+                        @if (isBusy) { <Icon Name="loader" Size="16" Class="spin" /> }
+                        Sign in
+                    </button>
+                </EditForm>
+            }
+        }
         }
     }
 </div>
@@ -86,59 +182,97 @@
     [Parameter]
     public EventCallback OnCompleted { get; set; }
 
+    private enum Mode { Login, Register, Forgot }
+
     private readonly RegisterRequest registerRequest = new();
     private readonly LoginRequest loginRequest = new();
-    private string? registerMessage;
-    private string? loginMessage;
-    private bool showRegister;
+    private readonly EmailRequest forgotRequest = new();
+    private Mode mode = Mode.Login;
+    // Error for the current form.
+    private string? message;
+    // Success note for the current form.
+    private string? notice;
+    // Set after registering: the address the confirmation link went to.
+    private string? sentTo;
+    // Sign-in was refused because the email isn't confirmed yet.
+    private bool needsConfirmation;
     private bool isBusy;
+    // First Google sign-in, waiting for a username.
+    private GoogleSignInButton.PendingSignUp? pendingGoogle;
+    private string googleUsername = string.Empty;
 
     private string PanelClass => Compact
         ? "account-panel account-panel-compact"
         : "account-panel account-panel-page";
 
+    private string Title => pendingGoogle is not null ? "Choose your username"
+        : sentTo is not null ? "Check your inbox"
+        : mode switch
+        {
+            Mode.Register => "Begin your atlas",
+            Mode.Forgot => "Forgot your password?",
+            _ => "Welcome back, cartographer"
+        };
+
+    private string Subtitle => pendingGoogle is not null ? "One last step: pick the name other cartographers will see."
+        : sentTo is not null ? "One more step to finish creating your account."
+        : mode switch
+        {
+            Mode.Register => "Create an account to save and share your maps.",
+            Mode.Forgot => "Enter your account's email and we'll send you a link to choose a new one.",
+            _ => "Sign in to continue to your maps."
+        };
+
     private static string GetInitial(string? name) =>
         string.IsNullOrWhiteSpace(name) ? "?" : name.Trim()[0].ToString();
 
-    private void ShowRegister()
+    private void Show(Mode next)
     {
-        showRegister = true;
-        registerMessage = null;
-        loginMessage = null;
+        mode = next;
+        message = null;
+        notice = null;
+        sentTo = null;
+        needsConfirmation = false;
     }
 
-    private void ShowLogin()
+    private void ShowRegister() => Show(Mode.Register);
+
+    private void ShowLogin() => Show(Mode.Login);
+
+    private void ShowForgot()
     {
-        showRegister = false;
-        registerMessage = null;
-        loginMessage = null;
+        var login = loginRequest.Login.Trim();
+        Show(Mode.Forgot);
+        if (login.Contains('@') && string.IsNullOrWhiteSpace(forgotRequest.Email))
+        {
+            forgotRequest.Email = login;
+        }
     }
 
-    private async Task RegisterAsync()
+    // POSTs and runs onSuccess, or puts the server's reason in `message`.
+    private async Task SubmitAsync<TBody>(string url, TBody body, string fallback, Func<HttpResponseMessage, Task> onSuccess, Func<HttpResponseMessage, Task>? onFailure = null)
     {
-        registerMessage = null;
-        loginMessage = null;
+        message = null;
+        notice = null;
         isBusy = true;
-
         try
         {
-            var response = await Http.PostAsJsonAsync("api/auth/register", registerRequest);
+            using var response = await Http.PostAsJsonAsync(url, body);
             if (response.IsSuccessStatusCode)
             {
-                var user = await response.Content.ReadFromJsonAsync<AuthResponse>();
-                await UserState.SetUserAsync(user);
-                registerRequest.Password = string.Empty;
-                await OnCompleted.InvokeAsync();
+                await onSuccess(response);
                 return;
             }
 
-            registerMessage = await response.Content.ReadAsStringAsync();
-            if (string.IsNullOrWhiteSpace(registerMessage))
-                registerMessage = "Registration failed. Please try again.";
+            message = await ApiErrors.MessageAsync(response, fallback);
+            if (onFailure is not null)
+            {
+                await onFailure(response);
+            }
         }
-        catch
+        catch (HttpRequestException)
         {
-            registerMessage = "Couldn't reach the server. Please try again.";
+            message = ApiErrors.Unreachable;
         }
         finally
         {
@@ -146,36 +280,110 @@
         }
     }
 
-    private async Task LoginAsync()
-    {
-        registerMessage = null;
-        loginMessage = null;
-        isBusy = true;
-
-        try
+    private Task RegisterAsync() =>
+        SubmitAsync("api/auth/register", registerRequest, "Registration failed. Please try again.", async response =>
         {
-            var response = await Http.PostAsJsonAsync("api/auth/login", loginRequest);
-            if (response.IsSuccessStatusCode)
+            var reply = await response.Content.ReadFromJsonAsync<AuthMessage>();
+            sentTo = registerRequest.Email.Trim();
+            notice = reply?.Message ?? $"We sent a confirmation link to {sentTo}.";
+            registerRequest.Password = string.Empty;
+            loginRequest.Login = sentTo;
+        });
+
+    private Task LoginAsync()
+    {
+        needsConfirmation = false;
+        return SubmitAsync("api/auth/login", loginRequest, "Sign-in failed. Please try again.",
+            async response =>
             {
-                var user = await response.Content.ReadFromJsonAsync<AuthResponse>();
-                await UserState.SetUserAsync(user);
+                await UserState.SetUserAsync(await response.Content.ReadFromJsonAsync<AuthResponse>());
                 loginRequest.Password = string.Empty;
                 await OnCompleted.InvokeAsync();
-                return;
-            }
+            },
+            response =>
+            {
+                needsConfirmation = response.StatusCode == System.Net.HttpStatusCode.Forbidden;
+                return Task.CompletedTask;
+            });
+    }
 
-            loginMessage = await response.Content.ReadAsStringAsync();
-            if (string.IsNullOrWhiteSpace(loginMessage))
-                loginMessage = "Login failed. Please try again.";
-        }
-        catch
+    private Task ForgotAsync() =>
+        SubmitAsync("api/auth/forgot-password", forgotRequest, "Couldn't send the link. Please try again.", async response =>
         {
-            loginMessage = "Couldn't reach the server. Please try again.";
-        }
-        finally
+            var reply = await response.Content.ReadFromJsonAsync<AuthMessage>();
+            notice = reply?.Message ?? "Check your inbox for a reset link.";
+        });
+
+    private Task ResendForRegisteredAsync() => ResendAsync(sentTo ?? string.Empty);
+
+    private Task ResendForLoginAsync() => ResendAsync(loginRequest.Login);
+
+    private async Task ResendAsync(string login)
+    {
+        var keepSentTo = sentTo;
+        await SubmitAsync("api/auth/resend-confirmation", new ResendConfirmationRequest { Login = login.Trim() },
+            "Couldn't send the link. Please try again.", async response =>
+            {
+                var reply = await response.Content.ReadFromJsonAsync<AuthMessage>();
+                needsConfirmation = false;
+                notice = keepSentTo is not null
+                    ? $"Sent again. Look for the newest email to {keepSentTo}."
+                    : reply?.Message ?? "A new confirmation link is on its way.";
+            });
+    }
+
+    private void StartGoogleSignUp(GoogleSignInButton.PendingSignUp pending)
+    {
+        message = null;
+        notice = null;
+        googleUsername = string.Empty;
+        pendingGoogle = pending;
+    }
+
+    private void CancelGoogleSignUp()
+    {
+        pendingGoogle = null;
+        message = null;
+    }
+
+    private Task FinishGoogleSignUpAsync()
+    {
+        var pending = pendingGoogle;
+        if (pending is null)
         {
-            isBusy = false;
+            return Task.CompletedTask;
         }
+
+        if (string.IsNullOrWhiteSpace(googleUsername))
+        {
+            message = "Choose a username.";
+            return Task.CompletedTask;
+        }
+
+        return SubmitAsync("api/auth/google", new GoogleSignInRequest { Credential = pending.Credential, Username = googleUsername.Trim() },
+            "Couldn't create the account. Please try again.", async response =>
+            {
+                var result = await response.Content.ReadFromJsonAsync<GoogleSignInResult>();
+                if (result?.Session is null)
+                {
+                    message = "Couldn't create the account. Please try again.";
+                    return;
+                }
+
+                await UserState.SetUserAsync(result.Session);
+                pendingGoogle = null;
+                await OnCompleted.InvokeAsync();
+            },
+            response =>
+            {
+                // Google's token expired (they waited about an hour): start over with the button.
+                if (response.StatusCode == System.Net.HttpStatusCode.BadRequest && message?.StartsWith("Google sign-in failed") == true)
+                {
+                    pendingGoogle = null;
+                    message = "That took a while, so Google's sign-in expired. Please continue with Google again.";
+                }
+                return Task.CompletedTask;
+            });
     }
 
     private async Task LogoutAsync()

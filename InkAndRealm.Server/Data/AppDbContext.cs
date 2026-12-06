@@ -12,6 +12,7 @@ public sealed class AppDbContext : DbContext
 
     public DbSet<UserRow> Users => Set<UserRow>();
     public DbSet<SessionRow> Sessions => Set<SessionRow>();
+    public DbSet<AccountTokenRow> AccountTokens => Set<AccountTokenRow>();
     public DbSet<MapRow> Maps => Set<MapRow>();
     public DbSet<MapShareRow> MapShares => Set<MapShareRow>();
     public DbSet<LayerRow> Layers => Set<LayerRow>();
@@ -31,9 +32,23 @@ public sealed class AppDbContext : DbContext
         {
             user.ToTable("Users");
             user.HasIndex(u => u.UsernameNormalized).IsUnique();
+            user.HasIndex(u => u.EmailNormalized).IsUnique();
+            user.HasIndex(u => u.GoogleSubject).IsUnique().HasFilter("[GoogleSubject] IS NOT NULL");
             user.Property(u => u.Username).HasMaxLength(64);
             user.Property(u => u.UsernameNormalized).HasMaxLength(64);
+            user.Property(u => u.Email).HasMaxLength(254);
+            user.Property(u => u.EmailNormalized).HasMaxLength(254);
             user.Property(u => u.PasswordHash).HasMaxLength(128);
+            user.Property(u => u.GoogleSubject).HasMaxLength(64);
+        });
+
+        modelBuilder.Entity<AccountTokenRow>(token =>
+        {
+            token.ToTable("AccountTokens");
+            token.HasIndex(t => t.TokenHash).IsUnique();
+            token.HasIndex(t => new { t.UserId, t.Purpose });
+            token.Property(t => t.TokenHash).HasMaxLength(32);
+            token.HasOne(t => t.User).WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<SessionRow>(session =>

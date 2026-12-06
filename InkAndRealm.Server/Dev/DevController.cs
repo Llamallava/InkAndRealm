@@ -1,6 +1,7 @@
 using InkAndRealm.Server.Auth;
 using InkAndRealm.Server.Data;
 using InkAndRealm.Server.Services;
+using InkAndRealm.Shared;
 using InkAndRealm.Shared.Api;
 using InkAndRealm.Shared.Document;
 using InkAndRealm.Shared.Elevation;
@@ -41,21 +42,7 @@ public sealed class DevController : ControllerBase
         }
 
         objects = Math.Clamp(objects, 1, 200_000);
-        var normalized = BenchUsername.ToUpperInvariant();
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.UsernameNormalized == normalized);
-        if (user is null)
-        {
-            user = new UserRow
-            {
-                Username = BenchUsername,
-                UsernameNormalized = normalized,
-                PasswordHash = BCrypt.Net.BCrypt.HashPassword(BenchPassword),
-                CreatedUtc = DateTime.UtcNow
-            };
-            _db.Users.Add(user);
-            await _db.SaveChangesAsync();
-        }
-
+        var user = await EnsureConfirmedUserAsync(BenchUsername, BenchPassword);
         var token = await SessionTokens.CreateSessionAsync(_db, user.Id);
         var spec = BenchmarkMapGenerator.Generate(objects);
         var summary = await _catalog.CreateAsync(user.Id, new CreateMapRequest
@@ -104,5 +91,50 @@ public sealed class DevController : ControllerBase
         await _db.SaveChangesAsync();
         return Ok(new BenchmarkMapResponse(summary.Id, user.Id, user.Username, token,
             spec.Objects.Count, spec.Characters.Count, spec.Regions.Count));
+    }
+
+    // POST api/dev/test-user?username=e2e123 → a signed-in session for a confirmed user (created if
+    // missing, email <username>@dev.inkandrealm.local), skipping the emailed confirmation link.
+    [HttpPost("test-user")]
+    public async Task<ActionResult<AuthResponse>> CreateTestUser([FromQuery] string username, [FromQuery] string password = "dev-password-123")
+    {
+        if (!_environment.IsDevelopment())
+        {
+            return NotFound();
+        }
+
+        if (string.IsNullOrWhiteSpace(username) || username.Length > 40 || username.Contains('@'))
+        {
+            return BadRequest("Pass ?username= (up to 40 characters, no @).");
+        }
+
+        var user = await EnsureConfirmedUserAsync(username.Trim(), password);
+        var token = await SessionTokens.CreateSessionAsync(_db, user.Id);
+        return Ok(new AuthResponse { UserId = user.Id, Username = user.Username, Email = user.Email, SessionToken = token });
+    }
+
+    private async Task<UserRow> EnsureConfirmedUserAsync(string username, string password)
+    {
+        var normalized = username.ToUpperInvariant();
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.UsernameNormalized == normalized);
+        if (user is not null)
+        {
+            return user;
+        }
+
+        var email = $"{new string(username.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant()}-{Guid.NewGuid().ToString("N")[..6]}@dev.inkandrealm.local";
+        user = new UserRow
+        {
+            Username = username,
+            UsernameNormalized = normalized,
+            Email = email,
+            EmailNormalized = email.ToUpperInvariant(),
+            EmailConfirmed = true,
+            PasswordHash = Passwords.Hash(password),
+            CreatedUtc = DateTime.UtcNow
+        };
+        _db.Users.Add(user);
+        await _db.SaveChangesAsync();
+        return user;
     }
 }

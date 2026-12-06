@@ -10,8 +10,34 @@ public sealed class UserRow
     public int Id { get; set; }
     public string Username { get; set; } = string.Empty;
     public string UsernameNormalized { get; set; } = string.Empty;
-    public string PasswordHash { get; set; } = string.Empty;
+    public string Email { get; set; } = string.Empty;
+    public string EmailNormalized { get; set; } = string.Empty;
+    // Password sign-in is refused until the owner opens the confirmation link (or proves the
+    // address another way: a password reset link, or Google vouching for it).
+    public bool EmailConfirmed { get; set; }
+    // Null for accounts that only sign in with Google.
+    public string? PasswordHash { get; set; }
+    // Google's stable account id (the ID token's "sub"), once the account has signed in with Google.
+    public string? GoogleSubject { get; set; }
     public DateTime CreatedUtc { get; set; }
+}
+
+public enum AccountTokenPurpose
+{
+    ConfirmEmail = 1,
+    ResetPassword = 2
+}
+
+// Single-use links sent by email. Like sessions, only the SHA-256 of the token is stored.
+public sealed class AccountTokenRow
+{
+    public long Id { get; set; }
+    public int UserId { get; set; }
+    public UserRow? User { get; set; }
+    public AccountTokenPurpose Purpose { get; set; }
+    public byte[] TokenHash { get; set; } = Array.Empty<byte>();
+    public DateTime CreatedUtc { get; set; }
+    public DateTime ExpiresUtc { get; set; }
 }
 
 public sealed class SessionRow

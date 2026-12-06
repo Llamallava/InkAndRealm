@@ -1,0 +1,219 @@
+@page "/account"
+@using InkAndRealm.Shared
+@using InkAndRealm.Client.State
+@inject HttpClient Http
+@inject UserState UserState
+@implements IDisposable
+
+<PageTitle>Account settings · Ink & Realm</PageTitle>
+
+<div class="page account-page">
+    <div class="page-head">
+        <div>
+            <div class="eyebrow">Your account</div>
+            <h1 class="page-title">Account settings</h1>
+        </div>
+    </div>
+
+    @if (UserState.CurrentUser is null)
+    {
+        <div class="auth-card account-signin">
+            <AccountPanel Compact="false" />
+        </div>
+    }
+    else if (info is null)
+    {
+        @if (loadError is not null)
+        {
+            <div class="auth-message" role="alert"><Icon Name="info" Size="16" /> @loadError</div>
+        }
+        else
+        {
+            <p class="text-muted"><Icon Name="loader" Size="16" Class="spin" /> Loading…</p>
+        }
+    }
+    else
+    {
+        <div class="account-grid">
+            <section class="auth-card">
+                <h2 class="account-section-title">Profile</h2>
+                <dl class="account-facts">
+                    <dt>Username</dt>
+                    <dd>@info.Username</dd>
+                    <dt>Email</dt>
+                    <dd>
+                        @info.Email
+                        @if (info.EmailConfirmed)
+                        {
+                            <span class="chip account-chip account-chip--ok"><Icon Name="check" Size="13" /> Confirmed</span>
+                        }
+                        else
+                        {
+                            <span class="chip account-chip">Not confirmed</span>
+                        }
+                    </dd>
+                    <dt>Member since</dt>
+                    <dd>@info.CreatedUtc.ToLocalTime().ToString("MMMM d, yyyy")</dd>
+                </dl>
+
+                <h2 class="account-section-title">Ways to sign in</h2>
+                <ul class="account-methods">
+                    <li>
+                        <Icon Name="lock" Size="17" />
+                        <span>Email and password</span>
+                        <span class="account-method-state">@(info.HasPassword ? "On" : "Not set")</span>
+                    </li>
+                    <li>
+                        <Icon Name="globe" Size="17" />
+                        <span>Google</span>
+                        <span class="account-method-state">@(info.HasGoogle ? "Linked" : "Not linked")</span>
+                    </li>
+                </ul>
+                @if (!info.HasGoogle)
+                {
+                    <p class="form-hint">Signing in with a Google account that uses @info.Email links it automatically.</p>
+                }
+            </section>
+
+            <section class="auth-card">
+                <h2 class="account-section-title">@(info.HasPassword ? "Change password" : "Set a password")</h2>
+                <p class="auth-card-sub" style="margin:0">
+                    @(info.HasPassword
+                        ? "Other devices are signed out when you change it."
+                        : "Add a password to sign in with your email as well as Google.")
+                </p>
+                <EditForm Model="this" OnSubmit="ChangePasswordAsync">
+                    @if (info.HasPassword)
+                    {
+                        <div>
+                            <label class="form-label" for="acct-current">Current password</label>
+                            <InputText id="acct-current" class="form-control" type="password" autocomplete="current-password" @bind-Value="currentPassword" />
+                        </div>
+                    }
+                    <div>
+                        <label class="form-label" for="acct-new">New password</label>
+                        <InputText id="acct-new" class="form-control" type="password" autocomplete="new-password" @bind-Value="newPassword" />
+                        <div class="form-hint">At least @AuthRules.PasswordMinLength characters.</div>
+                    </div>
+                    <div>
+                        <label class="form-label" for="acct-confirm">Type it again</label>
+                        <InputText id="acct-confirm" class="form-control" type="password" autocomplete="new-password" @bind-Value="confirmPassword" />
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(passwordNotice))
+                    {
+                        <div class="auth-message auth-message--ok" role="status"><Icon Name="check" Size="16" /> @passwordNotice</div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(passwordError))
+                    {
+                        <div class="auth-message" role="alert"><Icon Name="info" Size="16" /> @passwordError</div>
+                    }
+                    <button class="btn btn-primary" type="submit" disabled="@busy">
+                        @if (busy) { <Icon Name="loader" Size="16" Class="spin" /> }
+                        @(info.HasPassword ? "Change password" : "Set password")
+                    </button>
+                </EditForm>
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    private AccountInfo? info;
+    private string? loadError;
+    private int? loadedFor;
+    private string currentPassword = string.Empty;
+    private string newPassword = string.Empty;
+    private string confirmPassword = string.Empty;
+    private string? passwordError;
+    private string? passwordNotice;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        UserState.Changed += OnUserChanged;
+        await UserState.InitializeAsync();
+        await LoadAsync();
+    }
+
+    private void OnUserChanged() => _ = InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private async Task LoadAsync()
+    {
+        var user = UserState.CurrentUser;
+        if (user is null)
+        {
+            info = null;
+            loadedFor = null;
+            return;
+        }
+
+        if (loadedFor == user.UserId && info is not null)
+        {
+            return;
+        }
+
+        loadError = null;
+        try
+        {
+            using var response = await Http.GetAsync("api/auth/account");
+            if (response.IsSuccessStatusCode)
+            {
+                info = await response.Content.ReadFromJsonAsync<AccountInfo>();
+                loadedFor = user.UserId;
+            }
+            else if (response.StatusCode != System.Net.HttpStatusCode.Unauthorized)
+            {
+                loadError = await ApiErrors.MessageAsync(response, "Couldn't load your account.");
+            }
+        }
+        catch (HttpRequestException)
+        {
+            loadError = ApiErrors.Unreachable;
+        }
+    }
+
+    private async Task ChangePasswordAsync()
+    {
+        passwordError = null;
+        passwordNotice = null;
+        if (newPassword != confirmPassword)
+        {
+            passwordError = "The two new passwords don't match.";
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync("api/auth/change-password",
+                new ChangePasswordRequest { CurrentPassword = currentPassword, NewPassword = newPassword });
+            if (response.IsSuccessStatusCode)
+            {
+                var reply = await response.Content.ReadFromJsonAsync<AuthMessage>();
+                passwordNotice = reply?.Message ?? "Password saved.";
+                currentPassword = newPassword = confirmPassword = string.Empty;
+                if (info is not null)
+                {
+                    info.HasPassword = true;
+                }
+                return;
+            }
+
+            passwordError = await ApiErrors.MessageAsync(response, "Couldn't change the password. Please try again.");
+        }
+        catch (HttpRequestException)
+        {
+            passwordError = ApiErrors.Unreachable;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    public void Dispose() => UserState.Changed -= OnUserChanged;
+}

@@ -49,16 +49,34 @@
     margin-top: -0.3rem;
 }
 
-.account-panel-message {
+/* Label on the left, "Forgot password?" on the right. */
+.account-panel-label-row {
     display: flex;
-    align-items: flex-start;
-    gap: 0.45rem;
-    padding: 0.55rem 0.7rem;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.account-panel-label-row .btn-link-inline {
+    font-size: 0.82rem;
+}
+
+.account-panel-note {
+    margin: 0;
     font-size: 0.88rem;
-    color: #f4b6a6;
-    background: var(--vermilion-tint);
-    border: 1px solid rgba(229, 118, 92, 0.35);
-    border-radius: var(--radius-sm);
+    color: var(--text-2);
+}
+
+.account-panel-email {
+    font-size: 0.82rem;
+    color: var(--text-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.account-panel-profile-text {
+    min-width: 0;
 }
 
 .account-panel-profile {

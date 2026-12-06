@@ -1708,6 +1708,99 @@ input[type="color"] {
     animation: heart-pop 420ms var(--ease-spring);
 }
 
+/* Accounts: sign-in panel, confirm/reset pages, account settings ─────────── */
+.auth-message {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.45rem;
+    padding: 0.55rem 0.7rem;
+    font-size: 0.88rem;
+    line-height: 1.4;
+    color: #f4b6a6;
+    background: var(--vermilion-tint);
+    border: 1px solid rgba(229, 118, 92, 0.35);
+    border-radius: var(--radius-sm);
+}
+
+.auth-message > .ir-icon {
+    flex: none;
+    margin-top: 0.1rem;
+}
+
+.auth-message--ok {
+    color: #bfe6dc;
+    background: var(--verdigris-tint);
+    border-color: rgba(116, 193, 174, 0.35);
+}
+
+/* A text button that sits inside a sentence. */
+.btn-link-inline {
+    display: inline;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--gold-400);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+
+.btn-link-inline:hover:not(:disabled) {
+    color: var(--gold-300);
+}
+
+.btn-link-inline:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.form-hint {
+    margin-top: 0.3rem;
+    font-size: 0.8rem;
+    color: var(--text-3);
+}
+
+.auth-page {
+    display: flex;
+    justify-content: center;
+    padding: 3rem 1.25rem 4rem;
+}
+
+.auth-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    width: 100%;
+    max-width: 440px;
+    padding: 1.6rem 1.6rem 1.7rem;
+    background: var(--ink-850);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-2), var(--highlight);
+}
+
+.auth-card-title {
+    font-family: var(--font-display);
+    font-size: 1.7rem;
+    font-weight: 600;
+    line-height: 1.1;
+    margin: 0;
+    color: var(--text-1);
+}
+
+.auth-card-sub {
+    margin: -0.4rem 0 0;
+    font-size: 0.92rem;
+    color: var(--text-3);
+}
+
+.auth-card form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+}
+
 /* 9 ── Dialogs ───────────────────────────────────────────────────────────── */
 .modal-backdrop-custom,
 .map-settings-modal-backdrop,

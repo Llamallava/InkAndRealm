@@ -107,6 +107,25 @@ public sealed class UserState
         Changed?.Invoke();
     }
 
+    // Which sign-in methods the server offers (Google is optional). Fetched once; null if the
+    // server can't be reached, in which case the next call tries again.
+    public Task<AuthProviders?> GetProvidersAsync() => _providers ??= LoadProvidersAsync();
+
+    private Task<AuthProviders?>? _providers;
+
+    private async Task<AuthProviders?> LoadProvidersAsync()
+    {
+        try
+        {
+            return await _http.GetFromJsonAsync<AuthProviders>("api/auth/providers", JsonOptions);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or NotSupportedException)
+        {
+            _providers = null;
+            return null;
+        }
+    }
+
     public async Task SignOutAsync()
     {
         if (CurrentUser is not null)

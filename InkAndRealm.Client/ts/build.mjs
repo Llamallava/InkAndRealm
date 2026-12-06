@@ -21,6 +21,8 @@ const options = {
     "geometry.worker": "src/workers/geometry.worker.ts",
     // App-wide UI behavior, loaded by wwwroot/index.html.
     "numberScrub": "src/ui/numberScrub.ts",
+    // Loaded on demand by Components/GoogleSignInButton.razor.
+    "googleSignIn": "src/ui/googleSignIn.ts",
   },
   outdir,
   bundle: true,

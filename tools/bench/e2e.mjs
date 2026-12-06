@@ -34,11 +34,9 @@ function check(condition, message) {
 
 // ── A fresh user ─────────────────────────────────────────────────────────────────
 const username = `e2e${Date.now().toString(36)}`;
-const register = await fetch(`${api}/api/auth/register`, {
-  method: "POST", headers: { "content-type": "application/json" },
-  body: JSON.stringify({ username, password: "e2e-password-123" }),
-});
-if (!register.ok) throw new Error(`register failed: ${register.status} ${await register.text()}`);
+// Real sign-up waits for an emailed confirmation link, so use the Development-only shortcut.
+const register = await fetch(`${api}/api/dev/test-user?username=${encodeURIComponent(username)}`, { method: "POST" });
+if (!register.ok) throw new Error(`test user failed: ${register.status} ${await register.text()}`);
 const auth = await register.json();
 const apiGet = async (path) => {
   const r = await fetch(`${api}${path}`, { headers: { authorization: `Bearer ${auth.sessionToken}` } });

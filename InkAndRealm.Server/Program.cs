@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using InkAndRealm.Server.Auth;
 using InkAndRealm.Server.Data;
+using InkAndRealm.Server.Email;
 using InkAndRealm.Server.Services;
 using InkAndRealm.Shared.Api;
 using Microsoft.AspNetCore.Authentication;
@@ -31,6 +32,22 @@ builder.Services
     .AddAuthentication(BearerSessionHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, BearerSessionHandler>(BearerSessionHandler.SchemeName, _ => { });
 builder.Services.AddAuthorization();
+builder.Services.AddAuthRateLimits();
+
+// Accounts: emailed links, Google sign-in. Secrets (SMTP password) belong in user secrets or
+// environment variables, never appsettings.json; see ACCOUNTS_SETUP.md.
+builder.Services.Configure<AuthOptions>(builder.Configuration.GetSection(AuthOptions.Section));
+builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection(EmailOptions.Section));
+builder.Services.AddSingleton<IGoogleTokenValidator, GoogleTokenValidator>();
+var emailOptions = builder.Configuration.GetSection(EmailOptions.Section).Get<EmailOptions>() ?? new EmailOptions();
+if (emailOptions.SmtpConfigured)
+{
+    builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+}
+else
+{
+    builder.Services.AddSingleton<IEmailSender, LoggingEmailSender>();
+}
 
 builder.Services.AddResponseCompression(options =>
 {
@@ -60,6 +77,13 @@ using (var scope = app.Services.CreateScope())
     context.Database.Migrate();
 }
 
+if (!emailOptions.SmtpConfigured)
+{
+    app.Logger.Log(
+        app.Environment.IsDevelopment() ? LogLevel.Information : LogLevel.Error,
+        "Email:Smtp:Host is not set: account emails (confirmation, password reset) are written to this log instead of sent.");
+}
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
@@ -69,6 +93,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseResponseCompression();
 app.UseCors("ClientCors");
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
