@@ -317,7 +317,10 @@ try {
   await key("l");
   let r0 = await regionState();
   check(r0.land === 0 && r0.chunks === 0, "a new water map has no land");
-  await clickText(".map-ribbon-action-btn", "Starter land mass");
+  // Land & water's options are in the Library panel, which opens with the tool.
+  check(!!(await page.$(".terrain-library")), "the Land & water tool opens its options in the Library");
+  await shot("land-library");
+  await clickText(".terrain-library button", "Starter land mass");
   const r1 = await regionAfter(r0);
   check(r1.land > 0 && r1.maskChunks > 1, `starter land mass (${Math.round(r1.land)} m² in ${r1.maskChunks} chunks)`);
   await shot("starter-land");
@@ -346,14 +349,14 @@ try {
   check(near(r5.land, r3.land, 1e-6), "Ctrl+Y put it back");
 
   // Fill: clicking the open sea is refused; clicking the lake fills it.
-  await clickText(".map-ribbon-segment", "Fill");
+  await clickText(".terrain-library .terrain-shape", "Fill");
   await sleep(300);
   await clickAt(await at(w * 0.03, h * 0.03));
   check(await waitStatus("isn't a lake"), `fill on the open sea explains itself (${await status()})`);
   await clickAt(await at(w * 0.5, h * 0.5));
   const r6 = await regionAfter(r5);
   check(near(r6.land, r5.land + (r1.land - r2.land), 0.01), `fill closed the lake (${Math.round(r6.land - r5.land)} m²)`);
-  await clickText(".map-ribbon-segment", "Brush");
+  await clickText(".terrain-library .terrain-shape", "Brush");
 
   // Locking the coastline stops edits.
   await page.hover(".layer-panel-item--fixed");
@@ -371,6 +374,9 @@ try {
   console.log("Biomes");
   await page.mouse.move(800, 500);
   await key("f");
+  check(!!(await page.$(".terrain-library [data-group=land] [data-style=forest]")), "the Biomes tool shows its biomes in the Library");
+  await page.click(".terrain-library [data-style=forest]");
+  await sleep(300);
   const forest = [];
   for (let i = 0; i <= 12; i++) forest.push(await at(w * (0.42 + i * 0.012), h * 0.47));
   await dragPath(forest);
@@ -395,7 +401,7 @@ try {
   check(b4.biomes === 1 && near(b4.biomeArea, b2.biomeArea, 1e-6), "redo brings it back");
 
   // A second biome overlapping the forest: a separate region, blended where they meet.
-  await page.select(".tool-options-bar select[aria-label=Biome]", "desert");
+  await page.click(".terrain-library [data-style=desert]");
   await sleep(300);
   const desert = [];
   for (let i = 0; i <= 12; i++) desert.push(await at(w * (0.47 + i * 0.008), h * (0.42 + i * 0.012)));
@@ -405,7 +411,7 @@ try {
   await shot("overlapping-biomes");
 
   // A water style (swamp) painted across the coast: its own region, flagged onWater, kept off the land.
-  const waterOptions = await page.$$eval(".tool-options-bar select[aria-label=Biome] optgroup[label='On water'] option", (os) => os.map((o) => o.value));
+  const waterOptions = await page.$$eval(".terrain-library [data-group=water] [data-style]", (os) => os.map((o) => o.dataset.style));
   check(waterOptions.includes("swamp"), `the biome list has water styles (${waterOptions.join(", ")})`);
   const swampAt = (s) => editor((s) => {
     const m = window.inkAndRealmEditor.scene.mirror;
@@ -413,7 +419,7 @@ try {
     return b ? { onWater: !!b.onWater, chunks: [...m.chunks.values()].filter((c) => c.ownerId === b.id).length } : null;
   }, s);
   // A water pixel near the coast: the land brush stroke was at y 0.85 from x 0.1, so its top edge is near 0.83.
-  await page.select(".tool-options-bar select[aria-label=Biome]", "swamp");
+  await page.click(".terrain-library [data-style=swamp]");
   await sleep(300);
   const swampStroke = [];
   for (let i = 0; i <= 16; i++) swampStroke.push(await at(w * (0.06 + i * 0.012), h * 0.9));
@@ -425,7 +431,7 @@ try {
   await shot("swamp");
 
   // Phase 4 exit: stroke-to-tile time, and the longest main-thread frame while it happens.
-  await page.select(".tool-options-bar select[aria-label=Biome]", "forest");
+  await page.click(".terrain-library [data-style=forest]");
   await key("l");
   // Baseline: the longest frame with nothing happening (headless Chrome's frame clock is noisy).
   const idleMaxFrame = await editor(() => new Promise((resolve) => {

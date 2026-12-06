@@ -1,0 +1,239 @@
+@using InkAndRealm.Client.Pages.Editor.State
+@using InkAndRealm.Client.Pages.Editor.Tools
+
+@* The Land & water and Biomes tools' options, in the Library panel where there is room for them:
+   these are the tools used most while shaping a map, so every choice is one click. *@
+@{
+    var session = Ctx.Session;
+    var shape = Kind == ToolKind.Land ? session.LandShape : session.BiomeShape;
+}
+<div class="terrain-library">
+    @if (Kind == ToolKind.Land)
+    {
+        <section class="terrain-section">
+            <div class="terrain-section-title">Paint</div>
+            <div class="terrain-choice-grid terrain-choice-grid--2" role="radiogroup" aria-label="Paint">
+                @TerrainChoice(!session.PaintWater, "Land", "Shift paints water", LandPreview, RegionPaintTool.LandColor, () => SetPaintWater(false))
+                @TerrainChoice(session.PaintWater, "Water", "Shift paints land", WaterPreview, RegionPaintTool.WaterColor, () => SetPaintWater(true))
+            </div>
+            @if (Ctx.Settings.CoastLocked)
+            {
+                <div class="terrain-warning"><Icon Name="lock" Size="14" /> The coastline is locked. Unlock it in Layers to paint land and water.</div>
+            }
+        </section>
+    }
+    else
+    {
+        var landStyles = BiomeStyles.ToList();
+        var waterStyles = RegionPaintTool.WaterStyles(Ctx).ToList();
+        <section class="terrain-section">
+            <div class="terrain-section-title">On land</div>
+            @BiomeGrid(landStyles, RegionPaintTool.BiomeType, "land")
+            @if (waterStyles.Count > 0)
+            {
+                <div class="terrain-section-title terrain-section-title--sub">On water</div>
+                @BiomeGrid(waterStyles, RegionPaintTool.WaterType, "water")
+            }
+        </section>
+    }
+
+    <section class="terrain-section">
+        <div class="terrain-section-title">Shape</div>
+        <div class="terrain-shape-grid" role="radiogroup" aria-label="Shape">
+            @foreach (var (value, label, icon, description) in Shapes)
+            {
+                var active = shape == value;
+                <button class="terrain-shape @(active ? "is-active" : "")" role="radio" aria-checked="@active"
+                        title="@description" @onclick="() => SetShape(value)">
+                    <Icon Name="@icon" Size="18" />
+                    <span>@label</span>
+                </button>
+            }
+        </div>
+        <div class="terrain-hint">@ShapeHint(shape)</div>
+    </section>
+
+    @if (shape == RegionShape.Brush)
+    {
+        var px = session.RegionBrushPx;
+        <section class="terrain-section">
+            <div class="terrain-section-title">
+                Brush size
+                <span class="terrain-brush-number">
+                    <input class="map-ribbon-number" type="number" min="@EditorSession.MinRegionBrushPx" max="@EditorSession.MaxRegionBrushPx" step="1"
+                           aria-label="Brush radius in screen pixels" value="@px" @onchange="e => SetBrush(ParseInt(e.Value, px), true)" />
+                    px
+                </span>
+            </div>
+            <input class="terrain-slider" type="range" min="0" max="1000" step="1" aria-label="Brush size"
+                   value="@SliderPosition(px)" @oninput="e => SetBrush(FromSlider(e.Value), false)" @onchange="e => SetBrush(FromSlider(e.Value), true)" />
+            <div class="terrain-size-chips">
+                @foreach (var size in SizeChips)
+                {
+                    <button class="terrain-size-chip @(px == size ? "is-active" : "")" title="@size px" @onclick="() => SetBrush(size, true)">
+                        <span class="terrain-size-dot" style="width:@(DotSize(size))px;height:@(DotSize(size))px"></span>
+                    </button>
+                }
+            </div>
+            <div class="terrain-hint"><kbd>[</kbd> <kbd>]</kbd> make it smaller or larger. Zoom in for even finer detail: the brush keeps its size on screen.</div>
+        </section>
+    }
+
+    @if (Kind == ToolKind.Land)
+    {
+        <section class="terrain-section">
+            <button class="btn btn-outline-secondary btn-sm terrain-wide-btn" @onclick="OnGenerateLand"
+                    title="Add a rounded land mass around the middle of the view">
+                <Icon Name="sparkles" Size="15" /> Starter land mass
+            </button>
+        </section>
+    }
+    else
+    {
+        var target = session.BiomeTargetId is { } id ? Ctx.Document.Get<InkAndRealm.Shared.Document.BiomeRegion>(id) : null;
+        <section class="terrain-section">
+            <div class="terrain-section-title">Region</div>
+            <div class="terrain-hint">
+                @(target is null
+                    ? "The next stroke starts a new region, with its own place in the layer order."
+                    : "Strokes add to the region you painted last. Start a new one to give it its own place in the layer order.")
+            </div>
+            <button class="btn btn-outline-secondary btn-sm terrain-wide-btn" disabled="@(target is null)" @onclick="NewBiomeRegion">
+                <Icon Name="plus" Size="15" /> New region
+            </button>
+        </section>
+    }
+
+    <section class="terrain-section terrain-tips">
+        @if (Kind == ToolKind.Land)
+        {
+            <div><kbd>Shift</kbd> or right-drag paints the opposite.</div>
+            <div>Fill turns a whole lake into land, or floods an island.</div>
+        }
+        else
+        {
+            <div><kbd>Shift</kbd> or right-drag erases this biome.</div>
+            <div>Land biomes stay on land and water ones on water, so you can paint over the coast freely.</div>
+        }
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public EditorContext Ctx { get; set; } = null!;
+    // ToolKind.Land or ToolKind.Biome.
+    [Parameter] public ToolKind Kind { get; set; }
+    // The tool's options changed: re-send them to the canvas.
+    [Parameter] public EventCallback OnToolChanged { get; set; }
+    [Parameter] public EventCallback OnGenerateLand { get; set; }
+
+    private static readonly (RegionShape Value, string Label, string Icon, string Description)[] Shapes =
+    {
+        (RegionShape.Brush, "Brush", "brush", "Paint with a round brush"),
+        (RegionShape.Lasso, "Lasso", "lasso", "Drag around an area, or click points and press Enter"),
+        (RegionShape.Fill, "Fill", "fill", "Fill a whole connected area with one click"),
+    };
+
+    private static readonly int[] SizeChips = { 3, 8, 20, 50, 120, 260 };
+
+    private string? LandPreview => Ctx.Assets.GetPreviewUrl(RegionPaintTool.BiomeType, "plains");
+    private string? WaterPreview => Ctx.Assets.GetPreviewUrl(RegionPaintTool.WaterType, RegionPaintTool.BaseWaterStyle);
+
+    private IEnumerable<string> BiomeStyles
+    {
+        get
+        {
+            var styles = Ctx.Assets.GetStyleIds(RegionPaintTool.BiomeType);
+            return styles.Count > 0 ? styles : new[] { "forest", "plains", "desert" };
+        }
+    }
+
+    private string ShapeHint(RegionShape shape) => (Kind, shape) switch
+    {
+        (ToolKind.Land, RegionShape.Fill) => Ctx.Session.PaintWater ? "Click land to flood it with water." : "Click a lake to fill it with land.",
+        (_, RegionShape.Fill) => "Click to fill the connected land (or water) under the pointer.",
+        (_, RegionShape.Lasso) => "Drag around an area, or click points and press Enter.",
+        _ => "Drag across the map to paint."
+    };
+
+    private RenderFragment TerrainChoice(bool active, string label, string note, string? preview, string color, Func<Task> choose) =>
+        @<button class="terrain-choice @(active ? "is-active" : "")" role="radio" aria-checked="@active" @onclick="choose">
+            <span class="terrain-swatch" style="background:@color">
+                @if (preview is not null)
+                {
+                    <img src="@preview" alt="" />
+                }
+            </span>
+            <span class="terrain-choice-name">@label</span>
+            <span class="terrain-choice-note">@note</span>
+        </button>;
+
+    private RenderFragment BiomeGrid(IReadOnlyList<string> styles, string typeId, string group) =>
+        @<div class="library-grid" role="listbox" aria-label="@(group == "water" ? "Biomes on water" : "Biomes on land")" data-group="@group">
+            @foreach (var style in styles)
+            {
+                var selected = string.Equals(style, Ctx.Session.BiomeStyle, StringComparison.OrdinalIgnoreCase);
+                var label = Ctx.Assets.GetStyleDisplayName(typeId, style) ?? style;
+                var url = Ctx.Assets.GetPreviewUrl(typeId, style);
+                <button class="library-tile @(selected ? "is-selected" : "")" role="option" aria-selected="@selected" title="@label" data-style="@style"
+                        @onclick="() => SetBiomeStyle(style)">
+                    <span class="library-tile-art library-tile-art--swatch" style="background:@RegionPaintTool.BiomeColor(style)">
+                        @if (url is not null)
+                        {
+                            <img src="@url" alt="" />
+                        }
+                    </span>
+                    <span class="library-tile-label">@label</span>
+                </button>
+            }
+        </div>;
+
+    // The slider is logarithmic: as much travel for 2-20 px as for 20-320 px.
+    private static double Range => Math.Log((double)EditorSession.MaxRegionBrushPx / EditorSession.MinRegionBrushPx);
+
+    private static int SliderPosition(int px) =>
+        (int)Math.Round(1000d * Math.Log(Math.Max(EditorSession.MinRegionBrushPx, px) / (double)EditorSession.MinRegionBrushPx) / Range);
+
+    private static int FromSlider(object? value) =>
+        (int)Math.Round(EditorSession.MinRegionBrushPx * Math.Exp(ParseInt(value, 0) / 1000d * Range));
+
+    private static int DotSize(int px) => Math.Clamp((int)Math.Round(4 + Math.Log(px) * 3.2), 5, 22);
+
+    private static int ParseInt(object? value, int fallback) =>
+        int.TryParse(value?.ToString(), out var v) ? v : fallback;
+
+    private async Task SetBrush(int px, bool apply)
+    {
+        Ctx.Session.RegionBrushPx = Math.Clamp(px, EditorSession.MinRegionBrushPx, EditorSession.MaxRegionBrushPx);
+        if (apply) await OnToolChanged.InvokeAsync();
+        else Ctx.RequestUi();
+    }
+
+    private async Task SetPaintWater(bool water)
+    {
+        Ctx.Session.PaintWater = water;
+        await OnToolChanged.InvokeAsync();
+    }
+
+    private async Task SetShape(RegionShape shape)
+    {
+        if (Kind == ToolKind.Land) Ctx.Session.LandShape = shape;
+        else Ctx.Session.BiomeShape = shape;
+        await OnToolChanged.InvokeAsync();
+    }
+
+    private async Task SetBiomeStyle(string style)
+    {
+        if (string.Equals(style, Ctx.Session.BiomeStyle, StringComparison.OrdinalIgnoreCase)) return;
+        Ctx.Session.BiomeStyle = style;
+        // A different biome is a different region.
+        Ctx.Session.BiomeTargetId = null;
+        await OnToolChanged.InvokeAsync();
+    }
+
+    private async Task NewBiomeRegion()
+    {
+        Ctx.Session.BiomeTargetId = null;
+        Ctx.Session.NextBiomeId = Guid.NewGuid();
+        await OnToolChanged.InvokeAsync();
+    }
+}

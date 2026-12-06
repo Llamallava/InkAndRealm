@@ -181,12 +181,63 @@ export function clearTerrainCaches(): void {
 
 // ── Ground ink: outlines and hachures, drawn on flat ground ─────────────────────
 
+// Number of trailing zero bits of a non-zero integer.
+const trailingZeros = (m: number): number => {
+  m = Math.abs(m);
+  let count = 0;
+  while (m > 0 && m % 2 === 0 && count < 60) { m /= 2; count++; }
+  return count;
+};
+
+// Hachure m sits at m * 2^exponent meters along the outline. It first appears at the zoom level
+// whose spacing is 2^(exponent + trailing zeros of m), and its length depends only on that, so
+// zooming in adds strokes between the existing ones without changing any stroke already drawn.
+const isShortHachure = (m: number, exponent: number): boolean =>
+  m !== 0 && (((exponent + trailingZeros(m)) % 2) + 2) % 2 === 1;
+
 const drawHachures = (gctx: Ctx2D, region: Region, k: number, dpr: number, rect: { minX: number; maxX: number; minY: number; maxY: number }) => {
   const spacing = worldStep(6 * dpr, k);
+  const exponent = Math.round(Math.log2(spacing));
   const minWidth = 1.5 / k;
   const raised = region.h > 0;
   const n = region.n;
+  // Rounded and even slopes draw one tapered wedge per hachure; other profiles draw it in pieces
+  // weighted by the local steepness, leaving out shelves and terraces.
+  const shaped = !region.shape.isRounded && !region.shape.isEven;
+  const absH = Math.abs(region.h);
   gctx.fillStyle = `rgba(${INK[0]}, ${INK[1]}, ${INK[2]}, 0.55)`;
+
+  const weight = (steepness: number) => ((0.55 + 0.75 * Math.min(1, steepness / CLIFF_SLOPE)) * dpr) / k;
+
+  const quad = (px: number, py: number, nx: number, ny: number, a: number, b: number, wa: number, wb: number) => {
+    const ox = -ny, oy = nx;
+    const sx = px + nx * a, sy = py + ny * a;
+    const fx = px + nx * b, fy = py + ny * b;
+    gctx.beginPath();
+    gctx.moveTo(sx + ox * wa * 0.5, sy + oy * wa * 0.5);
+    gctx.lineTo(fx + ox * wb * 0.5, fy + oy * wb * 0.5);
+    gctx.lineTo(fx - ox * wb * 0.5, fy - oy * wb * 0.5);
+    gctx.lineTo(sx - ox * wa * 0.5, sy - oy * wa * 0.5);
+    gctx.closePath();
+    gctx.fill();
+  };
+
+  const strokeShaped = (px: number, py: number, nx: number, ny: number, width: number, start: number, end: number) => {
+    const PIECES = 8;
+    const step = (end - start) / PIECES;
+    // Thin at the foot, full at the top (as the single wedge).
+    const taper = (d: number) => {
+      const t = d / width;
+      return 0.3 + 0.7 * (raised ? t : 1 - t);
+    };
+    for (let p = 0; p < PIECES; p++) {
+      const a = start + p * step, b = a + step;
+      const steepness = (absH * region.fractionSlope((a + b) / (2 * width))) / width;
+      if (steepness < 0.06) continue;
+      const w = weight(steepness);
+      quad(px, py, nx, ny, a, b, w * taper(a), w * taper(b));
+    }
+  };
 
   const stroke = (px: number, py: number, nx: number, ny: number, width: number, steepness: number, isShort: boolean) => {
     if (width < minWidth) return;
@@ -204,20 +255,13 @@ const drawHachures = (gctx: Ctx2D, region: Region, k: number, dpr: number, rect:
     }
     const start = t0 * width;
     if (end - start < minWidth) return;
-    const topWidth = ((0.55 + 0.75 * Math.min(1, steepness / CLIFF_SLOPE)) * dpr) / k;
+    if (shaped) {
+      strokeShaped(px, py, nx, ny, width, start, end);
+      return;
+    }
+    const topWidth = weight(steepness);
     const footWidth = topWidth * 0.3;
-    const wStart = raised ? footWidth : topWidth;
-    const wEnd = raised ? topWidth : footWidth;
-    const sx = px + nx * start, sy = py + ny * start;
-    const fx = px + nx * end, fy = py + ny * end;
-    const ox = -ny, oy = nx;
-    gctx.beginPath();
-    gctx.moveTo(sx + ox * wStart * 0.5, sy + oy * wStart * 0.5);
-    gctx.lineTo(fx + ox * wEnd * 0.5, fy + oy * wEnd * 0.5);
-    gctx.lineTo(fx - ox * wEnd * 0.5, fy - oy * wEnd * 0.5);
-    gctx.lineTo(sx - ox * wStart * 0.5, sy - oy * wStart * 0.5);
-    gctx.closePath();
-    gctx.fill();
+    quad(px, py, nx, ny, start, end, raised ? footWidth : topWidth, raised ? topWidth : footWidth);
   };
 
   for (let i = 0; i < n; i++) {
@@ -249,8 +293,8 @@ const drawHachures = (gctx: Ctx2D, region: Region, k: number, dpr: number, rect:
       const u = (m * spacing - region.cumulative[i]) / edgeLength;
       if (u < 0 || u > 1) continue;
       const angle = region.angles[i] + (region.angles[j] - region.angles[i]) * u;
-      const width = slopeWidth(region.h, angle);
-      stroke(ax + dx * u, ay + dy * u, normal.x, normal.y, width, Math.tan(angle * DEG), (m & 1) === 1);
+      const width = slopeWidth(region.h, angle, region.shape.maxSlope);
+      stroke(ax + dx * u, ay + dy * u, normal.x, normal.y, width, Math.tan(angle * DEG), isShortHachure(m, exponent));
     }
 
     // Concave corner: fan strokes around the vertex to fill the gap between the normals.
@@ -552,8 +596,8 @@ function computeOverlay(model: TerrainModel, displays: ResolvedDisplay[], view: 
       if (w <= 1e-6) return region.top;
       let t = d / w;
       if (t <= 0) t = 0; else if (t >= 1) t = 1;
-      sampleSlope = (Math.abs(region.h) * 6 * t * (1 - t)) / w;
-      return region.base + region.h * t * t * (3 - 2 * t);
+      sampleSlope = (Math.abs(region.h) * region.fractionSlope(t)) / w;
+      return region.base + region.h * region.fraction(t);
     };
 
     const write = (row: number, fraction: number, sy: number, sz: number, kind: number, reg: number) => {

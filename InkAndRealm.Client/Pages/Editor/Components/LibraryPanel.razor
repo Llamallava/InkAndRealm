@@ -1,12 +1,37 @@
 @using InkAndRealm.Client.Pages.Editor.State
 
+@{
+    var mode = Ctx.Session.Tool is ToolKind.Land or ToolKind.Biome ? Ctx.Session.Tool : ToolKind.Place;
+}
 <aside class="library-panel" aria-label="Library">
     <div class="library-head">
-        <div class="library-title">Library<small>Choose something to place</small></div>
+        <div class="library-title">@Title(mode).Name<small>@Title(mode).Caption</small></div>
         <button class="btn btn-ghost btn-icon btn-sm" @onclick="Collapse" title="Hide library" aria-label="Hide library">
             <Icon Name="chevron-left" Size="17" />
         </button>
     </div>
+    <div class="library-tabs" role="tablist" aria-label="Library">
+        <button class="library-tab @(mode == ToolKind.Place ? "is-active" : "")" role="tab" aria-selected="@(mode == ToolKind.Place)"
+                title="Trees, buildings and characters to place" @onclick="ShowObjects">
+            <Icon Name="tree" Size="16" /> Objects
+        </button>
+        <button class="library-tab @(mode == ToolKind.Land ? "is-active" : "")" role="tab" aria-selected="@(mode == ToolKind.Land)"
+                title="Paint land and water (L)" @onclick="() => OnTool.InvokeAsync(ToolKind.Land)">
+            <Icon Name="waves" Size="16" /> Land &amp; water
+        </button>
+        <button class="library-tab @(mode == ToolKind.Biome ? "is-active" : "")" role="tab" aria-selected="@(mode == ToolKind.Biome)"
+                title="Paint forests, plains, deserts and swamps (F)" @onclick="() => OnTool.InvokeAsync(ToolKind.Biome)">
+            <Icon Name="palette" Size="16" /> Biomes
+        </button>
+    </div>
+    @if (mode != ToolKind.Place)
+    {
+        <div class="library-body">
+            <TerrainLibrary Ctx="Ctx" Kind="mode" OnToolChanged="OnToolChanged" OnGenerateLand="OnGenerateLand" />
+        </div>
+    }
+    else
+    {
     <div class="library-search">
         <div class="search-field">
             <Icon Name="search" Size="15" />
@@ -68,11 +93,29 @@
             </div>
         }
     </div>
+    }
 </aside>
 
 @code {
     [Parameter, EditorRequired] public EditorContext Ctx { get; set; } = null!;
     [Parameter] public EventCallback OnChosen { get; set; }
+    // Switch tools (the Land & water and Biomes tabs), re-send the tool's options, starter land.
+    [Parameter] public EventCallback<ToolKind> OnTool { get; set; }
+    [Parameter] public EventCallback OnToolChanged { get; set; }
+    [Parameter] public EventCallback OnGenerateLand { get; set; }
+
+    private static (string Name, string Caption) Title(ToolKind mode) => mode switch
+    {
+        ToolKind.Land => ("Land & water", "Shape the coastline"),
+        ToolKind.Biome => ("Biomes", "Paint the ground"),
+        _ => ("Library", "Choose something to place")
+    };
+
+    // Back to placing: the tool that suits what the library has selected.
+    private async Task ShowObjects()
+    {
+        if (Ctx.Session.Tool is ToolKind.Land or ToolKind.Biome) await OnChosen.InvokeAsync();
+    }
 
     private string _search = string.Empty;
     private readonly HashSet<string> _collapsed = new(StringComparer.OrdinalIgnoreCase);

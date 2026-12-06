@@ -6,11 +6,13 @@ namespace InkAndRealm.Shared;
 // One region is a polygon (its footprint) with a height h relative to the ground it sits on.
 // For a point inside it:
 //   d = distance to the polygon's outline
-//   w = slope width: 1.5 * |h| / tan(angle), the angle blended smoothly between the vertices
+//   w = slope width: M * |h| / tan(angle), the angle blended smoothly between the vertices, where
+//       M is how much steeper the profile's steepest part is than its average (1.5 when rounded)
 //   t = clamp(d / w, 0, 1)
-//   local height = h * smoothstep(t)        smoothstep(t) = t * t * (3 - 2t)
-// so the slope runs inward from the outline, is steepest (at the set angle) halfway, and the
-// region is flat at full height further in. An angle of 90 gives w = 0: a sheer cliff.
+//   local height = h * e(t)            raised: e is the slope profile (Elevation/SlopeProfile.cs)
+//                = h * (1 - e(1 - t))  lowered: the profile runs from the floor up to the rim
+// so the slope runs inward from the outline, is steepest at the set angle, and the region is flat
+// at full height further in. An angle of 90 gives w = 0: a sheer cliff.
 // A region may sit fully inside another region's flat top; the ground height at a point is the
 // sum of the local heights of every region that contains it.
 public sealed class ElevationModel
@@ -311,7 +313,9 @@ public sealed class ElevationModel
         IReadOnlyList<Document.MapPoint> Points,
         float HeightMeters,
         float SlopeAngle,
-        IReadOnlyList<float?>? VertexSlopeAngles);
+        IReadOnlyList<float?>? VertexSlopeAngles,
+        // Points of the slope profile (Elevation/SlopeProfile.cs); null: the rounded curve.
+        IReadOnlyList<float>? Profile = null);
 
     public sealed class Region
     {
@@ -329,6 +333,7 @@ public sealed class ElevationModel
             _ys = new double[count];
             _angles = new double[count];
             Height = ElevationRules.ClampHeight(spec.HeightMeters);
+            Shape = Elevation.SlopeProfile.From(spec.Profile);
             DefaultAngle = ElevationRules.ClampAngle(spec.SlopeAngle);
             MinX = MinY = double.MaxValue;
             MaxX = MaxY = double.MinValue;
@@ -360,6 +365,7 @@ public sealed class ElevationModel
         public Guid Id { get; }
         public double Height { get; }
         public double DefaultAngle { get; }
+        public Elevation.SlopeProfile Shape { get; }
         public double Area { get; }
         public double MinX { get; }
         public double MaxX { get; }
@@ -395,7 +401,15 @@ public sealed class ElevationModel
         public double LocalHeight(double x, double y)
         {
             Field(x, y, out var distance, out var width);
-            return Height * Profile(distance, width);
+            if (width <= 1e-6d) return distance > 0d ? Height : 0d;
+            return Height * Fraction(Math.Clamp(distance / width, 0d, 1d));
+        }
+
+        // Share of the height reached at slope progress t (0 at the outline, 1 on the flat top).
+        public double Fraction(double t)
+        {
+            if (Shape.IsRounded || Height >= 0d) return Shape.Evaluate(t);
+            return 1d - Shape.Evaluate(1d - t);
         }
 
         // 0 at the outline, 1 on the flat top.
@@ -438,7 +452,7 @@ public sealed class ElevationModel
                 if (distanceSquared < best) best = distanceSquared;
 
                 var angle = _angles[i] + (_angles[j] - _angles[i]) * u;
-                var edgeWidth = ElevationRules.SlopeWidth(Height, angle);
+                var edgeWidth = ElevationRules.SlopeWidth(Height, angle, Shape.MaxSlope);
                 var falloff = distanceSquared + 1e-6d;
                 var weight = 1d / (falloff * falloff);
                 weightSum += weight;

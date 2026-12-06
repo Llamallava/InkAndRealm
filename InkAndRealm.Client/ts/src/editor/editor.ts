@@ -316,7 +316,7 @@ export class Editor {
   private viewChanged(): void {
     const s = this.scene.settings;
     if (s) this.camera.clamp(s.width, s.height);
-    this.renderer.invalidateAll();
+    this.renderer.viewChanged();
     // Tell C# when the view settles (for the zoom readout); never per frame.
     window.clearTimeout(this.viewTimer);
     this.viewTimer = window.setTimeout(() => {

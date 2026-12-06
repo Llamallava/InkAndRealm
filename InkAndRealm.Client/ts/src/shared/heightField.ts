@@ -1,12 +1,15 @@
 // The ground's height from elevation sources of kind "region". Same model and formulas as
 // InkAndRealm.Shared/ElevationModel.cs (keep the two in step; a shared fixture checks parity):
 // a region is a polygon raised by h relative to the ground it sits on; inside it, with
-// d = distance to the outline and w = slope width (1.5 * |h| / tan(angle), the angle blended along
-// edges), it adds h * smoothstep(clamp(d / w)). Regions may nest on another region's flat top.
+// d = distance to the outline and w = slope width (M * |h| / tan(angle), the angle blended along
+// edges, M the profile's steepest part over its average), it adds h * e(clamp(d / w)) where e is
+// the slope profile (slopeProfile.ts; mirrored for lowered regions). Regions may nest on another
+// region's flat top.
 //
 // The view is the 45-degree camera at 1:1 vertical scale: ground point (x, y, z) is drawn where
 // flat ground (x, y - z) would be.
 
+import { SlopeProfile } from "./slopeProfile";
 import type { ElevationDisplay, ElevationSource } from "./types";
 
 export const MIN_HEIGHT = 0.5;
@@ -32,8 +35,8 @@ export const clampHeight = (height: number | null | undefined): number => {
 export const clampInterval = (value: number | null | undefined): number =>
   Number.isFinite(value) ? Math.min(MAX_CONTOUR, Math.max(MIN_CONTOUR, value as number)) : 10;
 
-export const slopeWidth = (height: number, angle: number): number =>
-  angle >= MAX_ANGLE - 1e-4 ? 0 : (PROFILE_MAX_SLOPE * Math.abs(height)) / Math.tan(angle * DEG);
+export const slopeWidth = (height: number, angle: number, maxSlope = PROFILE_MAX_SLOPE): number =>
+  angle >= MAX_ANGLE - 1e-4 ? 0 : (maxSlope * Math.abs(height)) / Math.tan(angle * DEG);
 
 export const profile = (distance: number, width: number): number => {
   if (width <= 1e-6) return distance > 0 ? 1 : 0;
@@ -55,6 +58,7 @@ export interface RegionData {
   showContours?: boolean | null;
   showRimOutline?: boolean | null;
   contourInterval?: number | null;
+  profile?: number[] | null;
 }
 
 export function parseRegion(source: ElevationSource): RegionData | null {
@@ -81,6 +85,7 @@ export class Region {
   readonly n: number;
   readonly h: number;
   readonly defaultAngle: number;
+  readonly shape: SlopeProfile;
   readonly data: RegionData;
   readonly xs: Float64Array;
   readonly ys: Float64Array;
@@ -110,6 +115,7 @@ export class Region {
     this.data = data;
     this.h = clampHeight(data.height);
     this.defaultAngle = clampAngle(data.angle);
+    this.shape = SlopeProfile.from(data.profile);
     this.xs = new Float64Array(n);
     this.ys = new Float64Array(n);
     this.angles = new Float64Array(n);
@@ -123,7 +129,7 @@ export class Region {
       this.ys[i] = y;
       const angle = vertexAngles[i];
       this.angles[i] = Number.isFinite(angle) ? clampAngle(angle) : this.defaultAngle;
-      this.widths[i] = slopeWidth(this.h, this.angles[i]);
+      this.widths[i] = slopeWidth(this.h, this.angles[i], this.shape.maxSlope);
       maxWidth = Math.max(maxWidth, this.widths[i]);
       if (x < minX) minX = x;
       if (x > maxX) maxX = x;
@@ -141,7 +147,7 @@ export class Region {
     }
     this.signedArea = signed * 0.5;
     this.area = Math.abs(this.signedArea);
-    this.gridKey = id + "|" + this.h + "|" + Array.from(this.angles).join(",") + "|" + pts.join(",");
+    this.gridKey = id + "|" + this.h + "|" + this.shape.key + "|" + Array.from(this.angles).join(",") + "|" + pts.join(",");
     this.top = this.h;
   }
 
@@ -179,7 +185,7 @@ export class Region {
   // Distance to the outline and the slope width there (inverse-distance^4 blend of each edge's
   // width at its nearest point). Matches ElevationModel.Region.Field.
   field(x: number, y: number, out: Field): Field {
-    const xs = this.xs, ys = this.ys, angles = this.angles, widths = this.widths, n = this.n, h = this.h;
+    const xs = this.xs, ys = this.ys, angles = this.angles, widths = this.widths, n = this.n, h = this.h, maxSlope = this.shape.maxSlope;
     let best = Infinity, weightSum = 0, widthSum = 0;
     for (let i = 0; i < n; i++) {
       const j = i + 1 === n ? 0 : i + 1;
@@ -192,7 +198,7 @@ export class Region {
       const d2 = px * px + py * py;
       if (d2 < best) best = d2;
       const a0 = angles[i], a1 = angles[j];
-      const edgeWidth = a0 === a1 ? widths[i] : slopeWidth(h, a0 + (a1 - a0) * u);
+      const edgeWidth = a0 === a1 ? widths[i] : slopeWidth(h, a0 + (a1 - a0) * u, maxSlope);
       const falloff = d2 + 1e-6;
       const weight = 1 / (falloff * falloff);
       weightSum += weight;
@@ -205,7 +211,22 @@ export class Region {
 
   local(x: number, y: number): number {
     const f = this.field(x, y, scratchField);
-    return this.h * profile(f.d, f.w);
+    if (f.w <= 1e-6) return f.d > 0 ? this.h : 0;
+    const t = f.d / f.w;
+    return this.h * this.fraction(t < 0 ? 0 : t > 1 ? 1 : t);
+  }
+
+  // Share of the height reached at slope progress t (0 at the outline, 1 on the flat top), as
+  // ElevationModel.Region.Fraction.
+  fraction(t: number): number {
+    if (this.shape.isRounded || this.h >= 0) return this.shape.evaluate(t);
+    return 1 - this.shape.evaluate(1 - t);
+  }
+
+  // d(fraction)/dt at t (the steepness is |h| times this, over the slope width).
+  fractionSlope(t: number): number {
+    if (this.shape.isRounded || this.h >= 0) return this.shape.derivative(t);
+    return this.shape.derivative(1 - t);
   }
 
   // Where a vertical line at x crosses the outline, sorted north to south.

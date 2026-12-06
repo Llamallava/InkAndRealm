@@ -11,6 +11,8 @@ import { Scene } from "./scene";
 import { TileLayer } from "./tileLayer";
 
 const DESK_COLOR = "#0c0e13";
+// A view that hasn't moved for this long has settled.
+const VIEW_SETTLE_MS = 160;
 import { PARCHMENT_FILTER } from "./mapImage";
 
 export interface FrameStats {
@@ -36,6 +38,9 @@ export class Renderer {
   private disposed = false;
   private readonly resizeObserver: ResizeObserver;
   private titleFonts = new Map<number, string>();
+  // When the view last moved, and a timer that draws once it has settled (tile levels wait for it).
+  private lastViewChange = -Infinity;
+  private settleTimer = 0;
   private filter = "";
   readonly stats: FrameStats = { frames: 0, mapDraws: 0, overlayDraws: 0, lastMapMs: 0, maxMapMs: 0 };
   // Called on each frame before drawing (input coalescing), and to draw the overlay.
@@ -129,6 +134,15 @@ export class Renderer {
     this.requestFrame();
   }
 
+  // The camera moved (pan or zoom). Tile layers keep their level while it keeps moving and pick
+  // the right one once it has been still for VIEW_SETTLE_MS.
+  viewChanged(): void {
+    this.lastViewChange = performance.now();
+    window.clearTimeout(this.settleTimer);
+    this.settleTimer = window.setTimeout(() => this.invalidateMap(), VIEW_SETTLE_MS + 16);
+    this.invalidateAll();
+  }
+
   requestFrame(): void {
     if (this.frameRequested || this.disposed) return;
     this.frameRequested = true;
@@ -197,9 +211,12 @@ export class Renderer {
     this.sheet.style.transform = `translate(${left}px, ${top}px)`;
     this.sheet.style.background = settings.background || "#b8d4e8";
 
-    this.ground.draw(ctx, camera);
-    this.objects.draw(ctx, camera);
+    const moving = performance.now() - this.lastViewChange < VIEW_SETTLE_MS;
+    this.ground.draw(ctx, camera, moving);
+    this.objects.draw(ctx, camera, moving);
     this.drawTitles(ctx);
+    // Fades and level swaps finish over the next frames.
+    if (this.ground.animating || this.objects.animating) this.invalidateMap();
   }
 
   titleFont(size: number): string {
@@ -249,6 +266,7 @@ export class Renderer {
 
   dispose(): void {
     this.disposed = true;
+    window.clearTimeout(this.settleTimer);
     this.resizeObserver.disconnect();
     this.ground.dispose();
     this.objects.dispose();

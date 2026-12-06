@@ -19,6 +19,8 @@ const options = {
     "editor": "src/editor/index.ts",
     "tiles.worker": "src/workers/tiles.worker.ts",
     "geometry.worker": "src/workers/geometry.worker.ts",
+    // App-wide UI behavior, loaded by wwwroot/index.html.
+    "numberScrub": "src/ui/numberScrub.ts",
   },
   outdir,
   bundle: true,

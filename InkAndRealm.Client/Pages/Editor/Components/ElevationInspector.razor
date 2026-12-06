@@ -48,7 +48,35 @@
                 <input id="elev-angle" class="form-range" type="range" disabled="@(!editable)"
                        min="@ElevationRules.MinSlopeAngle" max="@ElevationRules.MaxSlopeAngle" step="1"
                        value="@region.SlopeAngle" @oninput='e => Edit("angle", r => r with { SlopeAngle = Number(e.Value, r.SlopeAngle) })' @onchange="Ctx.CommitLive" />
-                <div class="elevation-hint">@ElevationText.DescribeSlope(region.HeightMeters, region.SlopeAngle). 90° is a sheer cliff.</div>
+                <div class="elevation-hint">@ElevationText.DescribeSlope(region.HeightMeters, region.SlopeAngle, region.Shape.MaxSlope). The angle is the steepest part of the edge; 90° is a sheer cliff.</div>
+            </div>
+
+            <div class="elevation-field">
+                @{
+                    var profilePoints = region.Profile is { IsDefault: false } pp ? (IReadOnlyList<float>)pp : null;
+                    var activePreset = SlopeProfile.PresetFor(profilePoints);
+                }
+                <div class="elevation-label">Shape of the edge <span class="elevation-value">@(activePreset?.Label ?? "Custom")</span></div>
+                <div class="profile-presets" role="radiogroup" aria-label="Edge shape">
+                    @foreach (var preset in SlopeProfile.Presets)
+                    {
+                        var active = activePreset?.Id == preset.Id;
+                        <button class="profile-preset @(active ? "is-active" : "")" role="radio" aria-checked="@active" disabled="@(!editable)"
+                                title="@preset.Label: @preset.Description" @onclick="() => SetProfile(preset)">
+                            <svg viewBox="0 0 36 18" aria-hidden="true"><path d="@ElevationText.ProfilePath(preset.Points, isBasin)" /></svg>
+                            <span>@preset.Label</span>
+                        </button>
+                    }
+                </div>
+                <SlopeProfileEditor Points="region.Profile" Lowered="isBasin" HeightMeters="region.HeightMeters"
+                                    WidthMeters="ElevationRules.SlopeWidth(region.HeightMeters, region.SlopeAngle, region.Shape.MaxSlope)"
+                                    Editable="editable" OnEdit="OnProfileEdit" />
+                <div class="elevation-hint">
+                    The edge seen side-on, from the outline inward. Drag a point to reshape it; double-click to add one,
+                    double-click or right-click a point to remove it. Put a point right above another for a sheer step,
+                    or level with it for a flat shelf. Red parts are steep enough to be drawn as cliff faces.
+                    Reshaping keeps the edge's width; the angle follows its steepest part.
+                </div>
             </div>
 
             <div class="elevation-field">
@@ -66,7 +94,7 @@
                         <input id="elev-vertex-angle" class="form-range" type="range" disabled="@(!editable)"
                                min="@ElevationRules.MinSlopeAngle" max="@ElevationRules.MaxSlopeAngle" step="1"
                                value="@angle" @oninput="e => SetVertexAngle(index, Number(e.Value, angle), live: true)" @onchange="Ctx.CommitLive" />
-                        <div class="elevation-hint">@ElevationText.DescribeSlope(region.HeightMeters, angle) here, blending smoothly into its neighbours.</div>
+                        <div class="elevation-hint">@ElevationText.DescribeSlope(region.HeightMeters, angle, region.Shape.MaxSlope) here, blending smoothly into its neighbours.</div>
                     }
                 }
                 else
@@ -183,11 +211,41 @@
         return true;
     }
 
-    private async Task Edit(string key, Func<RegionSource, RegionSource> edit)
+    private async Task Edit(string key, Func<RegionSource, RegionSource> edit, string label = "Change slope")
     {
         if (!TryBuild(edit, out var change)) return;
-        Ctx.Live($"{RegionId}:{key}", "Change slope", change!);
+        Ctx.Live($"{RegionId}:{key}", label, change!);
         await OnChanged.InvokeAsync();
+    }
+
+    // The region as it was when a drag in the profile editor began (reshaping is measured from it,
+    // so the kept width never drifts while dragging).
+    private RegionSource? _profileBase;
+
+    private Task SetProfile(SlopeProfile.Preset preset)
+    {
+        _profileBase = null;
+        var current = Current()?.Region.Profile;
+        if (SlopeProfile.PresetFor(current is { IsDefault: false } p ? p : null)?.Id == preset.Id) return Task.CompletedTask;
+        return Commit($"Make the edge {preset.Label.ToLowerInvariant()}", r => r.WithProfile(preset.Points));
+    }
+
+    private async Task OnProfileEdit((float[] Points, bool Done) edit)
+    {
+        if (!edit.Done)
+        {
+            _profileBase ??= Current()?.Region;
+            if (_profileBase is { } start) await Edit("profile", _ => start.WithProfile(edit.Points), "Reshape the edge");
+            return;
+        }
+        if (_profileBase is { } dragStart)
+        {
+            await Edit("profile", _ => dragStart.WithProfile(edit.Points), "Reshape the edge");
+            _profileBase = null;
+            Ctx.CommitLive();
+            return;
+        }
+        await Commit("Reshape the edge", r => r.WithProfile(edit.Points));
     }
 
     private async Task Commit(string label, Func<RegionSource, RegionSource> edit)

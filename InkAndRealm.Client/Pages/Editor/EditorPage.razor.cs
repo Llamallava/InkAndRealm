@@ -180,6 +180,8 @@ public partial class EditorPage : IAsyncDisposable
         if (_ctx is null) return;
         if (_ctx.ReadOnly) kind = ToolKind.Select;
         _ctx.CommitLive();
+        // Land & water and Biomes keep their options in the Library panel: show it when switching to them.
+        if (kind is ToolKind.Land or ToolKind.Biome && _ctx.Session.Tool != kind) _ctx.Session.LibraryCollapsed = false;
         if (_tool is not null && _tool.Kind != kind) _tool.Deactivate();
         _ctx.Session.Tool = kind;
         _ctx.Session.PickingRelationshipFor = null;
@@ -344,6 +346,10 @@ public partial class EditorPage : IAsyncDisposable
             case "_":
                 _bridge?.ZoomBy(1f / 1.25f);
                 return;
+            case "[":
+            case "]":
+                ResizeBrush(k == "]");
+                return;
         }
 
         if (_ctx.ReadOnly) return;
@@ -362,6 +368,33 @@ public partial class EditorPage : IAsyncDisposable
             _ => (ToolKind?)null
         };
         if (tool is { } kind) SetTool(kind);
+    }
+
+    // [ and ]: the active brush a step smaller or larger (about 20%, at least one pixel).
+    private void ResizeBrush(bool larger)
+    {
+        if (_ctx is null || _ctx.ReadOnly) return;
+        var session = _ctx.Session;
+        static int Step(int px, bool up, int min, int max)
+        {
+            var next = (int)Math.Round(up ? px * 1.25 : px / 1.25);
+            if (next == px) next += up ? 1 : -1;
+            return Math.Clamp(next, min, max);
+        }
+        switch (session.Tool)
+        {
+            case ToolKind.Land when session.LandShape == RegionShape.Brush:
+            case ToolKind.Biome when session.BiomeShape == RegionShape.Brush:
+                session.RegionBrushPx = Step(session.RegionBrushPx, larger, EditorSession.MinRegionBrushPx, EditorSession.MaxRegionBrushPx);
+                break;
+            case ToolKind.Scatter:
+            case ToolKind.Erase:
+                session.BrushSizePx = Step(session.BrushSizePx, larger, 16, 320);
+                break;
+            default:
+                return;
+        }
+        SetTool(session.Tool);
     }
 
     private void SelectAllVisible()

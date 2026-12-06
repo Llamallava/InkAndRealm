@@ -103,7 +103,7 @@ else
                 <ToolRail Ctx="ctx" OnTool="SetTool" />
                 @if (!session.LibraryCollapsed)
                 {
-                    <LibraryPanel Ctx="ctx" OnChosen="OnPlacementChanged" />
+                    <LibraryPanel Ctx="ctx" OnChosen="OnPlacementChanged" OnTool="SetTool" OnToolChanged="() => SetTool(session.Tool)" OnGenerateLand="GenerateLandAsync" />
                 }
             }
 

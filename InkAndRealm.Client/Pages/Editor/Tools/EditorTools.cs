@@ -554,7 +554,12 @@ public sealed class ElevationTool : EditorToolBase
 
         var points = ElevationEditTool.ToPoints(flat, Ctx.Settings);
         if (points.Length > ElevationRules.MaxPoints) points = Simplify(points, ElevationRules.MaxPoints);
-        var source = RegionSource.Create(points, Session.NewElevationHeight, Session.NewElevationAngle) with { WallStyle = Session.NewElevationWallStyle };
+        var profile = SlopeProfile.Presets.FirstOrDefault(p => p.Id == Session.NewElevationProfile) ?? SlopeProfile.Presets[0];
+        var source = RegionSource.Create(points, Session.NewElevationHeight, Session.NewElevationAngle) with
+        {
+            WallStyle = Session.NewElevationWallStyle,
+            Profile = profile.Points is null ? null : profile.Points.ToImmutableArray()
+        };
         source = source.Normalize();
         var id = Guid.NewGuid();
         var error = ElevationEditTool.ValidateWith(Ctx, id, source);
@@ -890,7 +895,7 @@ public sealed class LandTool : RegionPaintTool
     {
         shape = ShapeName(Session.LandShape),
         op = Session.PaintWater ? "water" : "land",
-        radiusPx = Session.BrushSizePx,
+        radiusPx = Session.RegionBrushPx,
         color = Session.PaintWater ? WaterColor : LandColor,
         eraseColor = Session.PaintWater ? LandColor : WaterColor
     });
@@ -932,7 +937,7 @@ public sealed class BiomeTool : RegionPaintTool
             op = "biome",
             biomeId = target,
             onWater = existing?.OnWater ?? IsWaterStyle(Ctx, style),
-            radiusPx = Session.BrushSizePx,
+            radiusPx = Session.RegionBrushPx,
             color = BiomeColor(style),
             eraseColor = "#b04a3a"
         });

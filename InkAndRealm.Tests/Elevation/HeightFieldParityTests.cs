@@ -44,7 +44,14 @@ public sealed class HeightFieldParityTests
         var basin = Region(-15, 45, 700, 600, 900, 620, 880, 780, 720, 760);
         var mesa = Region(30, 90, 700, 100, 850, 100, 850, 250, 700, 250);
         var star = Region(12, 25, 300, 600, 340, 680, 420, 690, 360, 740, 380, 820, 300, 770, 220, 820, 240, 740, 180, 690, 260, 680);
-        return new[] { plateau, hill, basin, mesa, star }
+        // Slope profiles: an even slope, and a lowered region with a sheer step and a shelf.
+        var even = Region(20, 50, 470, 580, 670, 600, 660, 850, 480, 830) with { Profile = ImmutableArray<float>.Empty };
+        var stepped = Region(-18, 70, 890, 290, 990, 300, 985, 560, 895, 550) with
+        {
+            Profile = ImmutableArray.Create(0.3f, 0.2f, 0.3f, 0.6f, 0.7f, 0.7f),
+            VertexSlopeAngles = ImmutableArray.Create<float?>(null, 30f, null, null)
+        };
+        return new[] { plateau, hill, basin, mesa, star, even, stepped }
             .Select((r, i) => r.Normalize().ToEntity(new Guid($"0e000000-0000-0000-0000-00000000000{i + 1}"), layer))
             .ToList();
     }

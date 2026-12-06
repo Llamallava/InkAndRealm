@@ -110,6 +110,26 @@
             </div>
             break;
 
+        case ToolKind.Land or ToolKind.Biome when !ShowFormerTerrainControls:
+            @* The options of these two live in the Library panel (TerrainLibrary.razor); the bar
+               only says what a drag does. The former controls are kept below, unrendered. *@
+            @if (Ctx.Settings.CoastLocked && session.Tool == ToolKind.Land)
+            {
+                <span class="tool-options-warning"><Icon Name="lock" Size="15" /> The coastline is locked</span>
+            }
+            <span class="tool-options-hint">
+                @(session.Tool == ToolKind.Land
+                    ? LandHint(session)
+                    : $"Painting {RegionPaintTool.StyleName(Ctx, session.BiomeStyle, RegionPaintTool.IsWaterStyle(Ctx, session.BiomeStyle))} · Shift or right-drag erases")
+            </span>
+            @if (session.LibraryCollapsed)
+            {
+                <button class="map-ribbon-action-btn map-ribbon-action-btn--text" @onclick="ShowLibrary" title="Show the brush, shape and other options">
+                    <Icon Name="panel-left" Size="15" /> Options
+                </button>
+            }
+            break;
+
         case ToolKind.Land:
             <div class="map-ribbon-divider"></div>
             <div class="map-ribbon-segmented" role="radiogroup" aria-label="Paint">
@@ -203,7 +223,20 @@
                 <input class="map-ribbon-slider" type="range" min="@ElevationRules.MinSlopeAngle" max="@ElevationRules.MaxSlopeAngle" step="1"
                        aria-label="Slope angle" value="@session.NewElevationAngle"
                        @oninput="e => { session.NewElevationAngle = ElevationRules.ClampAngle(ParseFloat(e.Value, session.NewElevationAngle)); }" />
-                <span class="map-ribbon-control-label map-ribbon-control-label--muted">@ElevationText.DescribeSlope(session.NewElevationHeight, session.NewElevationAngle)</span>
+                <span class="map-ribbon-control-label map-ribbon-control-label--muted">@ElevationText.DescribeSlope(session.NewElevationHeight, session.NewElevationAngle, NewProfile.MaxSlope)</span>
+            </div>
+            <div class="map-ribbon-control" title="The shape of the edge seen side-on. Fine-tune it afterwards with Edit elevation (G).">
+                <span class="map-ribbon-control-label">Shape</span>
+                <svg class="map-ribbon-profile" viewBox="0 0 36 18" aria-hidden="true">
+                    <path d="@ElevationText.ProfilePath(NewPreset.Points, session.NewElevationHeight < 0f)" />
+                </svg>
+                <select class="map-ribbon-select" aria-label="Edge shape" value="@NewPreset.Id"
+                        @onchange="e => { session.NewElevationProfile = e.Value?.ToString() ?? NewPreset.Id; Ctx.RequestUi(); }">
+                    @foreach (var preset in InkAndRealm.Shared.Elevation.SlopeProfile.Presets)
+                    {
+                        <option value="@preset.Id" title="@preset.Description">@preset.Label</option>
+                    }
+                </select>
             </div>
             <div class="map-ribbon-control">
                 <span class="map-ribbon-control-label">Walls</span>
@@ -248,6 +281,22 @@
     // The tool's options changed: re-send them to the canvas.
     [Parameter] public EventCallback OnToolChanged { get; set; }
     [Parameter] public EventCallback OnGenerateLand { get; set; }
+
+    // The Land & water and Biomes controls moved to the Library panel; set true to show the
+    // former ones in this bar as well.
+    private static bool ShowFormerTerrainControls => false;
+
+    private void ShowLibrary()
+    {
+        Ctx.Session.LibraryCollapsed = false;
+        Ctx.RequestUi();
+    }
+
+    private InkAndRealm.Shared.Elevation.SlopeProfile.Preset NewPreset =>
+        InkAndRealm.Shared.Elevation.SlopeProfile.Presets.FirstOrDefault(p => p.Id == Ctx.Session.NewElevationProfile)
+        ?? InkAndRealm.Shared.Elevation.SlopeProfile.Presets[0];
+
+    private InkAndRealm.Shared.Elevation.SlopeProfile NewProfile => InkAndRealm.Shared.Elevation.SlopeProfile.From(NewPreset.Points);
 
     private IEnumerable<string> BiomeStyles
     {

@@ -3129,6 +3129,285 @@ input[type="color"] {
     color: var(--text-3);
 }
 
+/* Number boxes: drag sideways to change them (ts/src/ui/numberScrub.ts); click to type. */
+input[type="number"]:not(:focus):not(:disabled):not([readonly]):not([data-no-scrub]) {
+    cursor: ew-resize;
+}
+
+html.is-number-scrubbing,
+html.is-number-scrubbing * {
+    cursor: ew-resize !important;
+    user-select: none !important;
+}
+
+/* Library tabs: placing objects, or the land & water and biome painting tools */
+.library-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.25rem;
+    padding: 0.1rem 0.6rem 0.55rem;
+    border-bottom: 1px solid var(--line);
+}
+
+.library-tabs + .library-search {
+    padding-top: 0.55rem;
+}
+
+.library-tab {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2rem;
+    min-width: 0;
+    padding: 0.4rem 0.2rem 0.35rem;
+    font-family: var(--font-ui);
+    font-size: 0.76rem;
+    font-weight: 600;
+    line-height: 1.1;
+    white-space: nowrap;
+    color: var(--text-2);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    cursor: pointer;
+    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.library-tab:hover {
+    color: var(--text-1);
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.library-tab.is-active {
+    color: var(--gold-200);
+    background: var(--gold-tint);
+    border-color: rgba(216, 173, 92, 0.35);
+}
+
+/* Land & water and Biomes options (TerrainLibrary.razor) */
+.terrain-library {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding: 0.2rem 0.15rem 0;
+}
+
+.terrain-section {
+    display: grid;
+    gap: 0.45rem;
+    padding: 0.55rem 0.2rem 0.75rem;
+}
+
+.terrain-section + .terrain-section {
+    border-top: 1px solid var(--line);
+}
+
+.terrain-section-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--gold-500);
+}
+
+.terrain-section-title--sub {
+    margin-top: 0.35rem;
+}
+
+.terrain-choice-grid {
+    display: grid;
+    gap: 0.45rem;
+}
+
+.terrain-choice-grid--2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.terrain-choice {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.3rem;
+    min-width: 0;
+    padding: 0.6rem 0.4rem 0.5rem;
+    font-family: var(--font-ui);
+    color: var(--text-2);
+    background: var(--ink-800);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    cursor: pointer;
+    transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.terrain-choice:hover {
+    color: var(--text-1);
+    border-color: rgba(216, 173, 92, 0.35);
+}
+
+.terrain-choice.is-active {
+    color: var(--gold-200);
+    border-color: var(--gold-500);
+    background: linear-gradient(180deg, rgba(216, 173, 92, 0.2), rgba(216, 173, 92, 0.07));
+    box-shadow: 0 0 0 1px rgba(216, 173, 92, 0.35);
+}
+
+.terrain-swatch {
+    width: 100%;
+    height: 46px;
+    overflow: hidden;
+    border-radius: 8px;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.3);
+}
+
+.terrain-swatch > img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.terrain-choice-name {
+    font-size: 0.95rem;
+    font-weight: 700;
+}
+
+.terrain-choice-note {
+    font-size: 0.72rem;
+    color: var(--text-3);
+}
+
+.terrain-shape-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.35rem;
+}
+
+.terrain-shape {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.55rem 0.2rem 0.45rem;
+    font-family: var(--font-ui);
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-2);
+    background: var(--ink-800);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    cursor: pointer;
+    transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.terrain-shape:hover {
+    color: var(--text-1);
+    border-color: rgba(216, 173, 92, 0.35);
+}
+
+.terrain-shape.is-active {
+    color: var(--gold-200);
+    border-color: var(--gold-500);
+    background: var(--gold-tint);
+}
+
+.terrain-hint,
+.terrain-tips {
+    font-size: 0.8rem;
+    line-height: 1.35;
+    color: var(--text-3);
+}
+
+.terrain-tips {
+    gap: 0.3rem;
+}
+
+.terrain-hint kbd,
+.terrain-tips kbd {
+    padding: 0.05rem 0.3rem;
+    font-size: 0.72rem;
+    color: var(--text-2);
+    background: var(--ink-750);
+    border: 1px solid var(--line-strong);
+    border-radius: 4px;
+    box-shadow: none;
+}
+
+.terrain-warning {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.35rem;
+    font-size: 0.8rem;
+    color: var(--gold-400);
+}
+
+.terrain-brush-number {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.78rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--text-3);
+}
+
+.terrain-brush-number .map-ribbon-number {
+    width: 4.2rem;
+}
+
+.terrain-slider {
+    width: 100%;
+    accent-color: var(--gold-500);
+}
+
+.terrain-size-chips {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0.25rem;
+}
+
+.terrain-size-chip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 34px;
+    background: var(--ink-800);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: border-color 120ms ease, background 120ms ease;
+}
+
+.terrain-size-chip:hover {
+    border-color: rgba(216, 173, 92, 0.35);
+}
+
+.terrain-size-chip.is-active {
+    border-color: var(--gold-500);
+    background: var(--gold-tint);
+}
+
+.terrain-size-dot {
+    display: block;
+    border-radius: 50%;
+    background: var(--text-2);
+}
+
+.terrain-size-chip.is-active .terrain-size-dot {
+    background: var(--gold-300);
+}
+
+.terrain-wide-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    width: 100%;
+}
+
 /* Character sprite sheets (192×160, 32×32 frames). The figure in the first frame sits in a
    ~20×20 window at (4,12); crop to that window and scale it up crisply so characters read at
    the same visual size as trees and buildings. */
@@ -3707,6 +3986,151 @@ input[type="color"] {
 
 .elevation-inspector-actions .btn {
     margin-top: 0.6rem;
+}
+
+/* Edge shape: preset buttons and the side-on cross-section editor (ts/src/editor/profileEditor.ts) */
+.profile-presets {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.3rem;
+}
+
+.profile-preset {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.15rem;
+    min-width: 0;
+    padding: 0.35rem 0.2rem 0.3rem;
+    font-family: var(--font-ui);
+    font-size: 0.72rem;
+    line-height: 1.1;
+    color: var(--text-2);
+    background: var(--ink-800);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+.profile-preset span {
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.profile-preset svg,
+.map-ribbon-profile {
+    width: 36px;
+    height: 18px;
+    overflow: visible;
+}
+
+.profile-preset path,
+.map-ribbon-profile path {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.map-ribbon-profile {
+    color: var(--gold-400);
+    flex-shrink: 0;
+}
+
+.profile-preset:hover:not(:disabled) {
+    color: var(--text-1);
+    border-color: rgba(216, 173, 92, 0.35);
+}
+
+.profile-preset.is-active {
+    color: var(--gold-200);
+    border-color: var(--gold-500);
+    background: var(--gold-tint);
+}
+
+.profile-preset:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.profile-editor {
+    display: grid;
+    gap: 0.2rem;
+}
+
+.profile-editor-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    background: var(--ink-950);
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    touch-action: none;
+    user-select: none;
+}
+
+.profile-editor-svg.is-editable {
+    cursor: crosshair;
+}
+
+.profile-grid line {
+    stroke: rgba(226, 204, 158, 0.07);
+    stroke-width: 1;
+}
+
+.profile-ground {
+    fill: rgba(176, 150, 104, 0.22);
+}
+
+.profile-curve {
+    fill: none;
+    stroke: var(--parchment-200);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.profile-curve--cliff {
+    stroke: var(--vermilion);
+    stroke-width: 2.6;
+}
+
+.profile-handle {
+    fill: var(--gold-400);
+    stroke: var(--ink-950);
+    stroke-width: 1.5;
+    cursor: grab;
+}
+
+.profile-handle--seed {
+    fill: var(--ink-950);
+    stroke: var(--gold-400);
+}
+
+.profile-handle.is-active {
+    fill: var(--gold-200);
+}
+
+.profile-label {
+    font-family: var(--font-ui);
+    font-size: 9.5px;
+    fill: var(--text-3);
+}
+
+.profile-label--muted {
+    font-style: italic;
+    fill: rgba(126, 120, 108, 0.75);
+}
+
+.profile-editor-status {
+    min-height: 1.1em;
+    font-size: 0.78rem;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
 }
 
 /* Elevation regions on a layer (Layers panel) */

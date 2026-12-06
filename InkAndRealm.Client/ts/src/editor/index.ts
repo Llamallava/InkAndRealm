@@ -13,6 +13,7 @@ import { renderMapImage } from "./mapImage";
 export { Editor } from "./editor";
 export { installSaveHooks } from "./saveHooks";
 export { splitSnapshot } from "../shared/objectPack";
+export { createProfileEditor } from "./profileEditor";
 
 let registryPromise: Promise<RegistryJson | null> | null = null;
 

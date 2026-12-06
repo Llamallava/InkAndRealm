@@ -32,8 +32,9 @@ public static class ElevationRules
     public const float DefaultSlopeAngle = 45f;
     public const float DefaultContourIntervalMeters = 10f;
 
-    // The slope follows smoothstep (an eased curve, like a natural hill). Its steepest point is
-    // 1.5 times its average, so a slope of width w and height h is steepest at 1.5 * h / w.
+    // The rounded profile follows smoothstep (an eased curve, like a natural hill). Its steepest
+    // point is 1.5 times its average, so a slope of width w and height h is steepest at 1.5 * h / w.
+    // Other profiles have their own ratio (Elevation.SlopeProfile.MaxSlope).
     public const float ProfileMaxSlope = 1.5f;
 
     public static float ClampHeight(float meters)
@@ -54,10 +55,13 @@ public static class ElevationRules
         float.IsFinite(meters) ? Math.Clamp(meters, MinContourIntervalMeters, MaxContourIntervalMeters) : DefaultContourIntervalMeters;
 
     // Horizontal width of a slope that rises |height| meters with the given steepest angle.
-    public static double SlopeWidth(double height, double angleDegrees)
+    public static double SlopeWidth(double height, double angleDegrees) => SlopeWidth(height, angleDegrees, ProfileMaxSlope);
+
+    // The same for a profile whose steepest part is maxSlope times its average steepness.
+    public static double SlopeWidth(double height, double angleDegrees, double maxSlope)
     {
         if (angleDegrees >= MaxSlopeAngle - 1e-4) return 0d;
-        return ProfileMaxSlope * Math.Abs(height) / Math.Tan(angleDegrees * Math.PI / 180d);
+        return maxSlope * Math.Abs(height) / Math.Tan(angleDegrees * Math.PI / 180d);
     }
 
     public static string FormatHeight(float meters)

@@ -58,11 +58,17 @@ public sealed class EditorSession
     public float NewElevationHeight { get; set; } = 20f;
     public float NewElevationAngle { get; set; } = 45f;
     public string? NewElevationWallStyle { get; set; }
+    // Preset id (Shared/Elevation/SlopeProfile.Presets) for the edge shape of new regions.
+    public string NewElevationProfile { get; set; } = "even";
     public bool ElevationLasso { get; set; }
 
     public float TitleSize { get; set; } = 1f;
 
-    // Land & water and biome painting.
+    // Land & water and biome painting. Their brush is its own size (screen px radius), so a fine
+    // coastline brush doesn't shrink the scatter brush; it goes much smaller.
+    public const int MinRegionBrushPx = 2;
+    public const int MaxRegionBrushPx = 320;
+    public int RegionBrushPx { get; set; } = 40;
     public RegionShape LandShape { get; set; } = RegionShape.Brush;
     public bool PaintWater { get; set; }
     public RegionShape BiomeShape { get; set; } = RegionShape.Brush;
