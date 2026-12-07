@@ -24,15 +24,39 @@
     }
     else
     {
-        var landStyles = BiomeStyles.ToList();
-        var waterStyles = RegionPaintTool.WaterStyles(Ctx).ToList();
+        @* Only the biomes the user keeps in their Library (the Asset library chooses them), plus
+           the one being painted if it isn't among them. The full lists were BiomeStyles and
+           RegionPaintTool.WaterStyles. *@
+        var biomes = AssetGroups.Biomes(Ctx);
+        var picks = AssetGroups.Picks(Ctx, biomes).ToList();
+        if (!picks.Any(p => p.Style == session.BiomeStyle) && biomes.Items.FirstOrDefault(i => i.Style == session.BiomeStyle) is { } painting)
+        {
+            picks.Add(painting);
+        }
+        var landStyles = picks.Where(p => p.Type == RegionPaintTool.BiomeType).Select(p => p.Style).ToList();
+        var waterStyles = picks.Where(p => p.Type == RegionPaintTool.WaterType).Select(p => p.Style).ToList();
         <section class="terrain-section">
-            <div class="terrain-section-title">On land</div>
-            @BiomeGrid(landStyles, RegionPaintTool.BiomeType, "land")
+            <div class="terrain-section-title">
+                @(landStyles.Count > 0 ? "On land" : "Biomes")
+                <button class="library-category-more" @onclick="() => AssetGroups.OpenBrowser(Ctx, AssetGroups.BiomeGroup)"
+                        title="See all @biomes.Items.Count biomes and choose which appear here">
+                    <Icon Name="grid" Size="13" /> All @biomes.Items.Count
+                </button>
+            </div>
+            @if (landStyles.Count > 0)
+            {
+                @BiomeGrid(landStyles, RegionPaintTool.BiomeType, "land")
+            }
             @if (waterStyles.Count > 0)
             {
                 <div class="terrain-section-title terrain-section-title--sub">On water</div>
                 @BiomeGrid(waterStyles, RegionPaintTool.WaterType, "water")
+            }
+            @if (picks.Count == 0)
+            {
+                <button class="btn btn-outline-secondary btn-sm terrain-wide-btn" @onclick="() => AssetGroups.OpenBrowser(Ctx, AssetGroups.BiomeGroup)">
+                    <Icon Name="plus" Size="15" /> Choose biomes
+                </button>
             }
         </section>
     }

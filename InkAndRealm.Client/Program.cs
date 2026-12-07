@@ -19,5 +19,6 @@ builder.Services.AddScoped(sp => new HttpClient(new AuthHeaderHandler(sp.GetRequ
 builder.Services.AddScoped<UserState>();
 builder.Services.AddScoped<MapsApi>();
 builder.Services.AddScoped<AssetCatalog>();
+builder.Services.AddScoped<AssetShelf>();
 
 await builder.Build().RunAsync();

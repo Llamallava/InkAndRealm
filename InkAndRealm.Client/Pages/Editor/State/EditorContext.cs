@@ -13,12 +13,13 @@ public sealed class EditorContext : IDisposable
     private readonly HeightFieldBuilder _heights = new();
     private bool _uiPending;
 
-    public EditorContext(MapDocument document, long revision, bool readOnly, AssetCatalog assets, SceneBridge bridge)
+    public EditorContext(MapDocument document, long revision, bool readOnly, AssetCatalog assets, AssetShelf shelf, SceneBridge bridge)
     {
         Document = document;
         Revision = revision;
         ReadOnly = readOnly;
         Assets = assets;
+        Shelf = shelf;
         Bridge = bridge;
         History = new History(document);
         Tracker = new ChangeTracker(document);
@@ -28,12 +29,15 @@ public sealed class EditorContext : IDisposable
         Session.ActiveLayerId = document.DefaultLayer()?.Id;
         document.Changed += OnDocumentChanged;
         History.Changed += RequestUi;
+        Shelf.Changed += RequestUi;
     }
 
     public MapDocument Document { get; }
     public long Revision { get; }
     public bool ReadOnly { get; }
     public AssetCatalog Assets { get; }
+    // The user's chosen and favorite assets (the Asset library).
+    public AssetShelf Shelf { get; }
     public SceneBridge Bridge { get; }
     public History History { get; }
     public ChangeTracker Tracker { get; }
@@ -208,6 +212,7 @@ public sealed class EditorContext : IDisposable
     {
         Document.Changed -= OnDocumentChanged;
         History.Changed -= RequestUi;
+        Shelf.Changed -= RequestUi;
         Tracker.Dispose();
         Positions.Dispose();
     }

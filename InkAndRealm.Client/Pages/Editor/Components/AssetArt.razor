@@ -1,0 +1,51 @@
+@using InkAndRealm.Client.Assets
+@using InkAndRealm.Client.Pages.Editor.State
+@using InkAndRealm.Client.Pages.Editor.Tools
+
+@* The picture on an asset tile: sprite frames for characters, a swatch for biomes and other
+   ground textures, the drawing for everything else. *@
+@{
+    var url = Ctx.Assets.GetPreviewUrl(Asset.Type, Asset.Style);
+    var texture = Asset.Type is RegionPaintTool.BiomeType or RegionPaintTool.WaterType or "cliff";
+}
+@if (Placement.IsCharacter(Asset.Type))
+{
+    <span class="library-tile-art"><AssetThumb Type="@Asset.Type" Style="@Asset.Style" /></span>
+}
+else if (texture)
+{
+    <span class="library-tile-art library-tile-art--swatch" style="background:@RegionPaintTool.BiomeColor(Asset.Style)">
+        @if (url is not null)
+        {
+            <img src="@url" alt="" loading="lazy" />
+        }
+    </span>
+}
+else
+{
+    <span class="library-tile-art">
+        @if (url is not null)
+        {
+            <img src="@url" alt="" loading="lazy" />
+        }
+    </span>
+}
+
+@code {
+    [Parameter, EditorRequired] public EditorContext Ctx { get; set; } = null!;
+    [Parameter, EditorRequired] public AssetRef Asset { get; set; } = null!;
+
+    // A picture only changes with its asset: grids of hundreds re-render without redrawing them.
+    private AssetRef? _lastAsset;
+    private EditorContext? _lastCtx;
+    private bool _changed = true;
+
+    protected override void OnParametersSet()
+    {
+        _changed = !Equals(_lastAsset, Asset) || !ReferenceEquals(_lastCtx, Ctx);
+        _lastAsset = Asset;
+        _lastCtx = Ctx;
+    }
+
+    protected override bool ShouldRender() => _changed;
+}

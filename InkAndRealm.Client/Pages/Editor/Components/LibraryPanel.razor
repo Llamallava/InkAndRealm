@@ -32,12 +32,16 @@
     }
     else
     {
+    @* The sidebar shows the few assets of each kind the user keeps here; the search opens the
+       Asset library, where every asset is listed and those few are chosen. The former in-panel
+       search (_search, Styles) is kept: it still filters if set. *@
     <div class="library-search">
-        <div class="search-field">
+        <button class="library-browse" @onclick="() => AssetGroups.OpenBrowser(Ctx, Ctx.Session.PlaceType)"
+                title="Search every asset, mark favorites and choose which appear here">
             <Icon Name="search" Size="15" />
-            <input class="form-control" type="search" placeholder="Search assets" aria-label="Search assets"
-                   @bind="_search" @bind:event="oninput" />
-        </div>
+            <span class="library-browse-text">Search all assets</span>
+            <Icon Name="grid" Size="15" />
+        </button>
     </div>
     <div class="library-body">
         @{ var any = false; }
@@ -50,18 +54,34 @@
             var collapsed = string.IsNullOrWhiteSpace(_search) && _collapsed.Contains(typeId);
             var current = activeType ? Ctx.Session.PlaceStyle : Ctx.Session.RememberedStyles.GetValueOrDefault(typeId, styles[0]);
             var isCharacter = typeId == "character";
+            var shown = string.IsNullOrWhiteSpace(_search)
+                ? AssetGroups.PicksFor(Ctx, typeId).Select(p => p.Style).ToList()
+                : styles;
+            var total = Ctx.Assets.GetStyleIds(typeId).Count;
             <section class="library-category @(activeType ? "is-active" : "") @(collapsed ? "is-collapsed" : "")">
-                <button class="library-category-head" aria-expanded="@(!collapsed)" @onclick="() => Toggle(typeId)">
-                    <span class="library-category-glyph"><Icon Name="@Glyph(typeId)" Size="15" /></span>
-                    <span class="library-category-name">@type.DisplayName</span>
-                    <span class="library-category-count">@styles.Count</span>
-                    <Icon Name="chevron-down" Size="15" Class="library-category-chevron" />
-                </button>
+                <div class="library-category-bar">
+                    <button class="library-category-head" aria-expanded="@(!collapsed)" @onclick="() => Toggle(typeId)">
+                        <span class="library-category-glyph"><Icon Name="@Glyph(typeId)" Size="15" /></span>
+                        <span class="library-category-name">@type.DisplayName</span>
+                        <Icon Name="chevron-down" Size="15" Class="library-category-chevron" />
+                    </button>
+                    <button class="library-category-more" @onclick="() => AssetGroups.OpenBrowser(Ctx, typeId)"
+                            title="See all @total @type.DisplayName.ToLowerInvariant() and choose which appear here">
+                        <Icon Name="grid" Size="13" /> All @total
+                    </button>
+                </div>
                 @if (!collapsed)
                 {
                     <div class="library-category-hint"><Icon Name="info" Size="13" /> @Hint(type)</div>
                     <div class="library-grid" role="listbox" aria-label="@type.DisplayName">
-                        @foreach (var style in styles)
+                        @if (shown.Count == 0)
+                        {
+                            <button class="library-tile library-tile--choose" @onclick="() => AssetGroups.OpenBrowser(Ctx, typeId)">
+                                <span class="library-tile-art"><Icon Name="plus" Size="20" /></span>
+                                <span class="library-tile-label">Choose</span>
+                            </button>
+                        }
+                        @foreach (var style in shown)
                         {
                             var isCurrent = string.Equals(style, current, StringComparison.OrdinalIgnoreCase);
                             var label = Ctx.Assets.GetStyleDisplayName(typeId, style) ?? style;

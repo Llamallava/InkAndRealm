@@ -4,6 +4,7 @@
 @using InkAndRealm.Client.Assets
 @inject MapsApi Api
 @inject AssetCatalog Catalog
+@inject AssetShelf Shelf
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
 @implements IAsyncDisposable
@@ -234,7 +235,7 @@
 
         _owner = snapshot.OwnerName;
         _bridge = new SceneBridge(JS);
-        _ctx = new EditorContext(snapshot.ToDocument(), snapshot.Revision, readOnly: true, Catalog, _bridge);
+        _ctx = new EditorContext(snapshot.ToDocument(), snapshot.Revision, readOnly: true, Catalog, Shelf, _bridge);
         _pending = bytes;
 
         if (MapId is { } published)

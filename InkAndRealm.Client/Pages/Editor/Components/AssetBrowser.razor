@@ -1,0 +1,313 @@
+@using InkAndRealm.Client.Assets
+@using InkAndRealm.Client.Pages.Editor.State
+
+@* The Asset library: every asset of every kind, by tab. The user picks up to six of each kind;
+   those are what the editor's menus show (the Library panel, Biomes, the inspector's styles,
+   wall styles). Stars mark favorites, which are listed first. *@
+@{
+    var groups = AssetGroups.All(Ctx);
+    var group = groups.FirstOrDefault(g => SameId(g.Id, Ctx.Session.AssetBrowserGroup)) ?? groups.FirstOrDefault();
+    var query = _query.Trim();
+}
+<div class="map-settings-modal-backdrop" @onclick="Close"></div>
+<div class="asset-browser" role="dialog" aria-modal="true" aria-labelledby="asset-browser-title" @onkeydown="OnKey">
+    <div class="map-settings-modal-header asset-browser-header">
+        <div>
+            <span id="asset-browser-title" class="map-settings-modal-title">Asset library</span>
+            <div class="asset-browser-subtitle">Choose up to @AssetShelf.SlotCount of each kind to keep in your Library.</div>
+        </div>
+        <button class="dialog-close" @onclick="Close" aria-label="Close"><Icon Name="x" Size="18" /></button>
+    </div>
+
+    <nav class="asset-browser-tabs" role="tablist" aria-label="Kind of asset">
+        @foreach (var g in groups)
+        {
+            var active = g == group;
+            var matches = query.Length == 0 ? -1 : Matching(g.Items, query).Count();
+            var picked = AssetGroups.Picks(Ctx, g).Count;
+            <button class="asset-browser-tab @(active ? "is-active" : "") @(matches == 0 ? "is-empty" : "")" role="tab" aria-selected="@active"
+                    @onclick="() => ShowGroup(g.Id)">
+                <Icon Name="@g.Icon" Size="16" />
+                <span class="asset-browser-tab-name">@g.Name</span>
+                <span class="asset-browser-tab-count" title="@(matches >= 0 ? $"{matches} matching" : $"{picked} of {AssetShelf.SlotCount} in your Library")">
+                    @(matches >= 0 ? matches.ToString() : $"{picked}/{AssetShelf.SlotCount}")
+                </span>
+            </button>
+        }
+    </nav>
+
+    <div class="asset-browser-toolbar">
+        <div class="search-field asset-browser-search">
+            <Icon Name="search" Size="16" />
+            <input @ref="_searchInput" class="form-control" type="search" placeholder="Search by name" aria-label="Search assets by name"
+                   @bind="_query" @bind:event="oninput" />
+            @if (query.Length > 0)
+            {
+                <button class="search-field-clear" @onclick="() => _query = string.Empty" aria-label="Clear search"><Icon Name="x" Size="14" /></button>
+            }
+        </div>
+    </div>
+
+    @if (group is null)
+    {
+        <div class="asset-browser-scroll"><div class="library-empty">The asset library couldn't be loaded.</div></div>
+    }
+    else
+    {
+        var picks = AssetGroups.Picks(Ctx, group);
+        var lower = group.Name.ToLowerInvariant();
+        <section class="asset-browser-tray" aria-label="In your Library">
+            <div class="asset-browser-section-head">
+                <span class="asset-browser-section-title">In your Library</span>
+                <span class="asset-browser-section-count">@picks.Count of @AssetShelf.SlotCount</span>
+                @if (Ctx.Shelf.IsCustomized(group.Id))
+                {
+                    <button class="asset-browser-link" @onclick="() => Reset(group)" title="Show the first @AssetShelf.SlotCount @lower again">Reset</button>
+                }
+            </div>
+            <div class="asset-browser-slots">
+                @for (var i = 0; i < AssetShelf.SlotCount; i++)
+                {
+                    var index = i;
+                    if (index < picks.Count)
+                    {
+                        var asset = picks[index];
+                        var swapping = _swapSlot == index;
+                        <div class="asset-slot @(swapping ? "is-swapping" : "")">
+                            <button class="asset-slot-main" aria-pressed="@swapping" @onclick="() => ToggleSwap(index)"
+                                    title="@(swapping ? "Now click an asset below to put it here" : $"{AssetGroups.Label(Ctx, asset)}: click, then click an asset below to swap it")">
+                                <span class="asset-slot-number">@(index + 1)</span>
+                                <AssetArt Ctx="Ctx" Asset="asset" />
+                                <span class="library-tile-label">@AssetGroups.Label(Ctx, asset)</span>
+                            </button>
+                            <div class="asset-slot-actions">
+                                <button class="asset-slot-action" disabled="@(index == 0)" aria-label="Move earlier" title="Move earlier" @onclick="() => Move(group, index, -1)"><Icon Name="chevron-left" Size="12" /></button>
+                                <button class="asset-slot-action" aria-label="Take out of your Library" title="Take out" @onclick="() => Remove(group, index)"><Icon Name="x" Size="12" /></button>
+                                <button class="asset-slot-action" disabled="@(index == picks.Count - 1)" aria-label="Move later" title="Move later" @onclick="() => Move(group, index, 1)"><Icon Name="chevron-right" Size="12" /></button>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="asset-slot is-empty"><span class="asset-slot-number">@(index + 1)</span></div>
+                    }
+                }
+            </div>
+            <div class="asset-browser-notice @(_notice is null ? "" : "is-warning")" role="status" aria-live="polite">
+                @if (_notice is not null)
+                {
+                    <Icon Name="info" Size="14" /> @_notice
+                }
+                else if (_swapSlot is { } slot && slot < picks.Count)
+                {
+                    <Icon Name="info" Size="14" /> @($"Click an asset below to put it in place of {AssetGroups.Label(Ctx, picks[slot])}.")
+                }
+                else
+                {
+                    <span>Click an asset to add it or take it out. Click one above, then one below, to swap them.</span>
+                }
+            </div>
+        </section>
+
+        <div class="asset-browser-scroll">
+            @{
+                var shown = Matching(group.Items, query).ToList();
+                var favorites = shown.Where(Ctx.Shelf.IsFavorite).ToList();
+                var others = shown.Where(a => !Ctx.Shelf.IsFavorite(a)).ToList();
+            }
+            @if (favorites.Count > 0)
+            {
+                <section class="asset-browser-section">
+                    <div class="asset-browser-section-head">
+                        <span class="asset-browser-section-title"><Icon Name="star" Size="14" Class="asset-browser-star-glyph" /> Favorites</span>
+                        <span class="asset-browser-section-count">@favorites.Count</span>
+                    </div>
+                    @Grid(group, favorites, picks)
+                </section>
+            }
+            @if (others.Count > 0)
+            {
+                <section class="asset-browser-section">
+                    <div class="asset-browser-section-head">
+                        <span class="asset-browser-section-title">@(favorites.Count > 0 ? $"Other {lower}" : $"All {lower}")</span>
+                        <span class="asset-browser-section-count">@others.Count</span>
+                    </div>
+                    @Grid(group, others, picks)
+                </section>
+            }
+            @if (shown.Count == 0)
+            {
+                var elsewhere = groups.Where(g => g != group).Select(g => (Group: g, Count: Matching(g.Items, query).Count())).Where(x => x.Count > 0).ToList();
+                <div class="library-empty">
+                    No @lower match “@query”.
+                    @if (elsewhere.Count > 0)
+                    {
+                        <div class="asset-browser-elsewhere">
+                            Found in
+                            @foreach (var (other, count) in elsewhere)
+                            {
+                                <button class="btn btn-outline-secondary btn-sm" @onclick="() => ShowGroup(other.Id)">@other.Name (@count)</button>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+
+    <div class="dialog-footer asset-browser-footer">
+        <span class="asset-browser-footer-hint"><Icon Name="star" Size="14" /> Star an asset to list it first.</span>
+        <button class="btn btn-primary" @onclick="Close">Done</button>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public EditorContext Ctx { get; set; } = null!;
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private ElementReference _searchInput;
+    private string _query = string.Empty;
+    // The slot the next clicked asset replaces.
+    private int? _swapSlot;
+    private string? _notice;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            await _searchInput.FocusAsync();
+        }
+        catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or InvalidOperationException)
+        {
+        }
+    }
+
+    private RenderFragment Grid(AssetGroup group, IReadOnlyList<AssetRef> assets, IReadOnlyList<AssetRef> picks) =>
+        @<div class="asset-browser-grid" role="listbox" aria-multiselectable="true" aria-label="@group.Name">
+            @foreach (var asset in assets)
+            {
+                var slot = IndexOf(picks, asset);
+                var picked = slot >= 0;
+                var favorite = Ctx.Shelf.IsFavorite(asset);
+                var label = AssetGroups.Label(Ctx, asset);
+                <div class="asset-card @(picked ? "is-picked" : "") @(favorite ? "is-favorite" : "")" data-style="@asset.Style">
+                    <button class="asset-card-main" role="option" aria-selected="@picked"
+                            title="@(picked ? $"{label}: in your Library. Click to take it out." : $"{label}: click to add it to your Library.")"
+                            @onclick="() => TogglePick(group, asset)">
+                        @if (picked)
+                        {
+                            <span class="asset-card-slot" title="Slot @(slot + 1) in your Library">@(slot + 1)</span>
+                        }
+                        <AssetArt Ctx="Ctx" Asset="asset" />
+                        <span class="library-tile-label">@label</span>
+                    </button>
+                    <button class="asset-card-star" aria-pressed="@favorite" aria-label="@(favorite ? $"Unfavorite {label}" : $"Favorite {label}")"
+                            title="@(favorite ? "Unfavorite" : "Favorite")" @onclick="() => Ctx.Shelf.ToggleFavorite(asset)">
+                        <Icon Name="star" Size="13" />
+                    </button>
+                </div>
+            }
+        </div>;
+
+    private IEnumerable<AssetRef> Matching(IEnumerable<AssetRef> items, string query) =>
+        query.Length == 0
+            ? items
+            : items.Where(a => AssetGroups.Label(Ctx, a).Contains(query, StringComparison.OrdinalIgnoreCase));
+
+    private static int IndexOf(IReadOnlyList<AssetRef> picks, AssetRef asset)
+    {
+        for (var i = 0; i < picks.Count; i++)
+        {
+            if (picks[i].Key == asset.Key) return i;
+        }
+        return -1;
+    }
+
+    private static bool SameId(string a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private void ShowGroup(string id)
+    {
+        Ctx.Session.AssetBrowserGroup = id;
+        _swapSlot = null;
+        _notice = null;
+    }
+
+    private void TogglePick(AssetGroup group, AssetRef asset)
+    {
+        _notice = null;
+        var picks = AssetGroups.Picks(Ctx, group).ToList();
+        var index = IndexOf(picks, asset);
+        if (index >= 0)
+        {
+            picks.RemoveAt(index);
+            _swapSlot = null;
+        }
+        else if (_swapSlot is { } slot && slot < picks.Count)
+        {
+            picks[slot] = asset;
+            _swapSlot = null;
+        }
+        else if (picks.Count < AssetShelf.SlotCount)
+        {
+            picks.Add(asset);
+        }
+        else
+        {
+            _notice = $"Your Library holds {AssetShelf.SlotCount} {group.Name.ToLowerInvariant()}. Take one out first, or click one above to swap it.";
+            return;
+        }
+        Ctx.Shelf.SetPicks(group.Id, picks);
+    }
+
+    private void ToggleSwap(int index)
+    {
+        _notice = null;
+        _swapSlot = _swapSlot == index ? null : index;
+    }
+
+    private void Remove(AssetGroup group, int index)
+    {
+        var picks = AssetGroups.Picks(Ctx, group).ToList();
+        if (index < 0 || index >= picks.Count) return;
+        picks.RemoveAt(index);
+        _swapSlot = null;
+        _notice = null;
+        Ctx.Shelf.SetPicks(group.Id, picks);
+    }
+
+    private void Move(AssetGroup group, int index, int delta)
+    {
+        var picks = AssetGroups.Picks(Ctx, group).ToList();
+        var target = index + delta;
+        if (index < 0 || index >= picks.Count || target < 0 || target >= picks.Count) return;
+        (picks[index], picks[target]) = (picks[target], picks[index]);
+        if (_swapSlot == index) _swapSlot = target;
+        else if (_swapSlot == target) _swapSlot = index;
+        Ctx.Shelf.SetPicks(group.Id, picks);
+    }
+
+    private void Reset(AssetGroup group)
+    {
+        _swapSlot = null;
+        _notice = null;
+        Ctx.Shelf.ResetPicks(group.Id);
+    }
+
+    // Escape in the search box clears it first. Elsewhere in the dialog the editor's own Escape
+    // handling closes it too (EditorPage.HandleKeyAsync), including when nothing has focus.
+    private async Task OnKey(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
+    {
+        if (e.Key != "Escape") return;
+        if (_query.Length > 0)
+        {
+            _query = string.Empty;
+        }
+        else
+        {
+            await Close();
+        }
+    }
+
+    private Task Close() => OnClose.InvokeAsync();
+}

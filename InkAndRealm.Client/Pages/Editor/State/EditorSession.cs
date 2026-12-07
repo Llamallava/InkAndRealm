@@ -97,6 +97,8 @@ public sealed class EditorSession
     public Guid? PickingRelationshipFor { get; set; }
 
     public bool LibraryCollapsed { get; set; }
+    // The Asset library dialog, open on this group (AssetGroups); null when closed.
+    public string? AssetBrowserGroup { get; set; }
     public bool LayersCollapsed { get; set; }
     public HashSet<Guid> ExpandedLayers { get; } = new();
 

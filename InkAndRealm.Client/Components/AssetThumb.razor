@@ -14,11 +14,11 @@
 }
 else if (entry?.Image?.Crop is { Length: 4 })
 {
-    <span class="sprite-frame @(sizeClass is null ? "" : $"sprite-frame--{sizeClass}") @Class"><img src="@url" alt="" /></span>
+    <span class="sprite-frame @(sizeClass is null ? "" : $"sprite-frame--{sizeClass}") @Class"><img src="@url" alt="" loading="lazy" /></span>
 }
 else
 {
-    <span class="asset-thumb @(sizeClass is null ? "" : $"asset-thumb--{sizeClass}") @Class"><img src="@url" alt="" /></span>
+    <span class="asset-thumb @(sizeClass is null ? "" : $"asset-thumb--{sizeClass}") @Class"><img src="@url" alt="" loading="lazy" /></span>
 }
 
 @code {

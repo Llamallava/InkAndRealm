@@ -105,11 +105,17 @@
 
             <div class="elevation-field">
                 <label class="elevation-label" for="elev-walls-style">Wall style</label>
-                <select id="elev-walls-style" class="map-ribbon-select" disabled="@(!editable)" value="@(region.WallStyle ?? string.Empty)"
-                        @onchange='e => Commit("Change wall style", r => r with { WallStyle = string.IsNullOrEmpty(e.Value?.ToString()) ? null : e.Value!.ToString() })'>
-                    @foreach (var option in ElevationText.WallStyles(Ctx.Assets))
+                @* The styles kept in the user's Library, plus this region's; the last entry opens
+                   the Asset library (the full list was ElevationText.WallStyles). *@
+                <select @key="_wallMenuKey" id="elev-walls-style" class="map-ribbon-select" disabled="@(!editable)" value="@(region.WallStyle ?? string.Empty)"
+                        @onchange="e => SetWallStyle(e.Value)">
+                    @foreach (var option in ElevationText.WallChoices(Ctx, region.WallStyle))
                     {
                         <option value="@option.Id">@option.Label</option>
+                    }
+                    @if (ElevationText.HasWallAssets(Ctx))
+                    {
+                        <option value="@ElevationText.BrowseWalls">All wall styles…</option>
                     }
                 </select>
             </div>
@@ -183,6 +189,20 @@
     [Parameter] public EventCallback OnDelete { get; set; }
 
     private static string DefaultLabel(bool on) => on ? "Map default (on)" : "Map default (off)";
+
+    private int _wallMenuKey;
+
+    private Task SetWallStyle(object? value)
+    {
+        var v = value?.ToString();
+        if (v == ElevationText.BrowseWalls)
+        {
+            _wallMenuKey++;
+            AssetGroups.OpenBrowser(Ctx, AssetGroups.WallGroup);
+            return Task.CompletedTask;
+        }
+        return Commit("Change wall style", r => r with { WallStyle = string.IsNullOrEmpty(v) ? null : v });
+    }
 
     private static float Number(object? value, float fallback) =>
         float.TryParse(value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && float.IsFinite(v) ? v : fallback;

@@ -154,10 +154,27 @@
                         </div>
                     </div>
                 }
+                @* The styles the user keeps in their Library (chosen in the Asset library), plus this
+                   object's own if it isn't among them; "All" opens the Asset library. *@
+                var styleChoices = AssetGroups.PicksFor(Ctx, typeId).Select(p => p.Style).ToList();
+                if (!styleChoices.Contains(currentStyle, StringComparer.OrdinalIgnoreCase) && Ctx.Assets.GetStyleIds(typeId).FirstOrDefault(s => string.Equals(s, currentStyle, StringComparison.OrdinalIgnoreCase)) is { } own)
+                {
+                    styleChoices.Insert(0, own);
+                }
+                var styleTotal = Ctx.Assets.GetStyleIds(typeId).Count;
                 <div class="point-feature-editor-section">
-                    <label class="form-label">@(character is not null ? "Appearance" : "Style")</label>
+                    <div class="inspector-style-head">
+                        <label class="form-label">@(character is not null ? "Appearance" : "Style")</label>
+                        @if (editable && styleTotal > 0)
+                        {
+                            <button class="library-category-more" @onclick="() => AssetGroups.OpenBrowser(Ctx, typeId)"
+                                    title="See all @styleTotal and choose which appear here">
+                                <Icon Name="grid" Size="13" /> All @styleTotal
+                            </button>
+                        }
+                    </div>
                     <div class="point-feature-editor-styles">
-                        @foreach (var style in Ctx.Assets.GetStyleIds(typeId))
+                        @foreach (var style in styleChoices)
                         {
                             var selected = string.Equals(style, currentStyle, StringComparison.OrdinalIgnoreCase);
                             var url = Ctx.Assets.GetPreviewUrl(typeId, style);

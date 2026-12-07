@@ -22,6 +22,7 @@ public partial class EditorPage : IAsyncDisposable
 
     [Inject] private MapsApi Api { get; set; } = null!;
     [Inject] private AssetCatalog Catalog { get; set; } = null!;
+    [Inject] private AssetShelf Shelf { get; set; } = null!;
     [Inject] private UserState User { get; set; } = null!;
     [Inject] private AuthTokenStore Tokens { get; set; } = null!;
     [Inject] private IJSRuntime JS { get; set; } = null!;
@@ -81,9 +82,11 @@ public partial class EditorPage : IAsyncDisposable
         try
         {
             var registry = Catalog.EnsureLoadedAsync();
+            var shelf = Shelf.LoadAsync(User.CurrentUser.UserId);
             bytes = await Api.GetSnapshotBytesAsync(MapId);
             snapshot = await SnapshotReader.ReadAsync(JS, bytes);
             await registry;
+            await shelf;
         }
         catch (ApiException ex)
         {
@@ -110,7 +113,7 @@ public partial class EditorPage : IAsyncDisposable
 
         _bridge = new SceneBridge(JS);
         var document = snapshot.ToDocument();
-        _ctx = new EditorContext(document, snapshot.Revision, snapshot.Access != MapAccess.Owner, Catalog, _bridge);
+        _ctx = new EditorContext(document, snapshot.Revision, snapshot.Access != MapAccess.Owner, Catalog, Shelf, _bridge);
         _ctx.UiChanged += OnUiChanged;
         _mapNameInput = document.Settings.Name;
         PickDefaultPlacement();
@@ -286,6 +289,16 @@ public partial class EditorPage : IAsyncDisposable
         if (_ctx is null) return;
         var session = _ctx.Session;
         var k = key.Key ?? string.Empty;
+        // The Asset library is modal: Escape closes it, and no shortcut reaches the map behind it.
+        if (session.AssetBrowserGroup is not null)
+        {
+            if (k == "Escape")
+            {
+                session.AssetBrowserGroup = null;
+                StateHasChanged();
+            }
+            return;
+        }
         if (key.Ctrl)
         {
             switch (k.ToLowerInvariant())

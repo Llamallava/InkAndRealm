@@ -240,11 +240,18 @@
             </div>
             <div class="map-ribbon-control">
                 <span class="map-ribbon-control-label">Walls</span>
-                <select class="map-ribbon-select" aria-label="Cliff wall style" value="@(session.NewElevationWallStyle ?? string.Empty)"
-                        @onchange="e => { var v = e.Value?.ToString(); session.NewElevationWallStyle = string.IsNullOrEmpty(v) ? null : v; }">
-                    @foreach (var option in ElevationText.WallStyles(Ctx.Assets))
+                @* The styles kept in the user's Library; the last entry opens the Asset library
+                   (the full list was ElevationText.WallStyles). @key rebuilds the menu so it
+                   shows the real choice again after that entry was picked. *@
+                <select @key="_wallMenuKey" class="map-ribbon-select" aria-label="Cliff wall style" value="@(session.NewElevationWallStyle ?? string.Empty)"
+                        @onchange="e => SetNewWallStyle(e.Value)">
+                    @foreach (var option in ElevationText.WallChoices(Ctx, session.NewElevationWallStyle))
                     {
                         <option value="@option.Id">@option.Label</option>
+                    }
+                    @if (ElevationText.HasWallAssets(Ctx))
+                    {
+                        <option value="@ElevationText.BrowseWalls">All wall styles…</option>
                     }
                 </select>
             </div>
@@ -387,6 +394,20 @@
     {
         Ctx.Session.BrushSizePx = Math.Clamp(ParseInt(value, Ctx.Session.BrushSizePx), 16, 320);
         await OnToolChanged.InvokeAsync();
+    }
+
+    private int _wallMenuKey;
+
+    private void SetNewWallStyle(object? value)
+    {
+        var v = value?.ToString();
+        if (v == ElevationText.BrowseWalls)
+        {
+            _wallMenuKey++;
+            AssetGroups.OpenBrowser(Ctx, AssetGroups.WallGroup);
+            return;
+        }
+        Ctx.Session.NewElevationWallStyle = string.IsNullOrEmpty(v) ? null : v;
     }
 
     private void SetElevationHeight(object? value)

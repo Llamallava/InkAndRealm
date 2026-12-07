@@ -1,4 +1,5 @@
 using InkAndRealm.Client.Assets;
+using InkAndRealm.Client.Pages.Editor.State;
 using InkAndRealm.Shared;
 using InkAndRealm.Shared.Elevation;
 
@@ -43,6 +44,27 @@ public static class ElevationText
         }
         return options;
     }
+
+    // The wall styles the menus offer: the inked cliff, the ones the user keeps in their Library
+    // (chosen in the Asset library), and "current" if it isn't among them.
+    public static IReadOnlyList<(string Id, string Label)> WallChoices(EditorContext ctx, string? current)
+    {
+        var options = new List<(string Id, string Label)> { (string.Empty, "Inked cliff") };
+        foreach (var asset in AssetGroups.Picks(ctx, AssetGroups.Walls(ctx)))
+        {
+            options.Add((asset.Style, AssetGroups.Label(ctx, asset)));
+        }
+        if (!string.IsNullOrEmpty(current) && !options.Any(o => string.Equals(o.Id, current, StringComparison.OrdinalIgnoreCase)))
+        {
+            options.Add((current, ctx.Assets.GetStyleDisplayName("cliff", current) ?? current));
+        }
+        return options;
+    }
+
+    // The menu entry that opens the Asset library on wall styles instead of choosing one.
+    public const string BrowseWalls = "__browse";
+
+    public static bool HasWallAssets(EditorContext ctx) => AssetGroups.Walls(ctx).Items.Count > 0;
 
     public static string TriState(bool? value) => value switch { true => "on", false => "off", _ => "default" };
 

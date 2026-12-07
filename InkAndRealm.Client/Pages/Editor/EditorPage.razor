@@ -200,6 +200,10 @@ else
         {
             <ShareDialog MapId="MapId" OnClose="() => _shareOpen = false" />
         }
+        @if (session.AssetBrowserGroup is not null && !ctx.ReadOnly)
+        {
+            <AssetBrowser Ctx="ctx" OnClose="() => session.AssetBrowserGroup = null" />
+        }
     </div>
 
     @if (_relationshipDraft is { } draft)
