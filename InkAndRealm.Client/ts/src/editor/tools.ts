@@ -83,8 +83,9 @@ export function drawGhost(ctx: CanvasRenderingContext2D, host: ToolHost, p: Plac
   const resolved = resolvePlaceable(host.scene.registry, p);
   const lod = resolved ? lodIndexFor(resolved, p.size, host.camera.zoom) : 0;
   const image = (url: string) => host.images.get(url);
+  const peek = (url: string) => host.images.peek(url);
   drawPlaceable(ctx, resolved, p, drawnY, "shadow", lod, image, alpha);
-  if (!drawPlaceable(ctx, resolved, p, drawnY, "body", lod, image, alpha)) drawPlaceholder(ctx, p.x, drawnY, host.camera.zoom);
+  if (!drawPlaceable(ctx, resolved, p, drawnY, "body", lod, image, alpha, peek)) drawPlaceholder(ctx, p.x, drawnY, host.camera.zoom);
 }
 
 // ── Select ───────────────────────────────────────────────────────────────────────

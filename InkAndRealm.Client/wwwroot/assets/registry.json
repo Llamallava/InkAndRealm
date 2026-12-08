@@ -1,5 +1,5 @@
 {
-  "includesDrafts": true,
+  "includesDrafts": false,
   "schema": 1,
   "types": {
     "character": {
@@ -380,7 +380,7 @@
           "displayName": "Cottage",
           "variants": {
             "default": {
-              "latest": 1,
+              "latest": 3,
               "versions": {
                 "0": {
                   "displayName": "Cottage",
@@ -445,6 +445,46 @@
                   },
                   "status": "approved",
                   "version": 1
+                },
+                "3": {
+                  "displayName": "Cottage",
+                  "generator": null,
+                  "id": "house/cottage/default/v3",
+                  "image": {
+                    "anchor": [
+                      304,
+                      632
+                    ],
+                    "height": 736,
+                    "unitsPerMeter": 64,
+                    "width": 736
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/house/cottage/default/v3/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/house/cottage/default/v3/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/house/cottage/default/v3/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/house/cottage/default/v3/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/house/cottage/default/v3/shadow.svg",
+                  "size": {
+                    "depth": 6,
+                    "height": 7.8,
+                    "width": 8
+                  },
+                  "status": "approved",
+                  "version": 3
                 }
               }
             }
@@ -550,7 +590,7 @@
           "displayName": "Plains",
           "variants": {
             "default": {
-              "latest": 1,
+              "latest": 2,
               "versions": {
                 "0": {
                   "displayName": "Plains",
@@ -571,6 +611,16 @@
                     "url": "/assets/map/land/plains/default/v1/texture.svg"
                   },
                   "version": 1
+                },
+                "2": {
+                  "displayName": "Plains",
+                  "id": "land/plains/default/v2",
+                  "status": "approved",
+                  "texture": {
+                    "tileMeters": 24,
+                    "url": "/assets/map/land/plains/default/v2/texture.svg"
+                  },
+                  "version": 2
                 }
               }
             }
@@ -633,7 +683,7 @@
           "displayName": "Oak",
           "variants": {
             "default": {
-              "latest": 1,
+              "latest": 3,
               "versions": {
                 "0": {
                   "displayName": "Oak",
@@ -698,6 +748,46 @@
                   },
                   "status": "approved",
                   "version": 1
+                },
+                "3": {
+                  "displayName": "Oak",
+                  "generator": null,
+                  "id": "tree/oak/default/v3",
+                  "image": {
+                    "anchor": [
+                      336,
+                      758
+                    ],
+                    "height": 1104,
+                    "unitsPerMeter": 48,
+                    "width": 936
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/tree/oak/default/v3/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/tree/oak/default/v3/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/tree/oak/default/v3/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/tree/oak/default/v3/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/tree/oak/default/v3/shadow.svg",
+                  "size": {
+                    "depth": 12,
+                    "height": 15,
+                    "width": 12
+                  },
+                  "status": "approved",
+                  "version": 3
                 }
               }
             }
@@ -791,73 +881,8 @@
       "fixedSize": false,
       "kind": "texture",
       "legacyFeature": "Water",
-      "styleOrder": [
-        "lake",
-        "deep-ocean",
-        "swamp"
-      ],
-      "styles": {
-        "deep-ocean": {
-          "displayName": "Deep ocean",
-          "variants": {
-            "default": {
-              "latest": 1,
-              "versions": {
-                "1": {
-                  "displayName": "Deep ocean",
-                  "id": "water/deep-ocean/default/v1",
-                  "status": "draft",
-                  "texture": {
-                    "tileMeters": 24,
-                    "url": "/assets/map/water/deep-ocean/default/v1/texture.svg"
-                  },
-                  "version": 1
-                }
-              }
-            }
-          }
-        },
-        "lake": {
-          "displayName": "Lake",
-          "variants": {
-            "default": {
-              "latest": 1,
-              "versions": {
-                "1": {
-                  "displayName": "Lake",
-                  "id": "water/lake/default/v1",
-                  "status": "draft",
-                  "texture": {
-                    "tileMeters": 24,
-                    "url": "/assets/map/water/lake/default/v1/texture.svg"
-                  },
-                  "version": 1
-                }
-              }
-            }
-          }
-        },
-        "swamp": {
-          "displayName": "Swamp",
-          "variants": {
-            "default": {
-              "latest": 1,
-              "versions": {
-                "1": {
-                  "displayName": "Swamp",
-                  "id": "water/swamp/default/v1",
-                  "status": "draft",
-                  "texture": {
-                    "tileMeters": 24,
-                    "url": "/assets/map/water/swamp/default/v1/texture.svg"
-                  },
-                  "version": 1
-                }
-              }
-            }
-          }
-        }
-      },
+      "styleOrder": [],
+      "styles": {},
       "tools": []
     }
   },

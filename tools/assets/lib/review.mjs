@@ -37,16 +37,36 @@ function dataUri(url) {
     return value;
 }
 
+// The file as the app sees it: an SVG rasterized once at its own canvas size (a PNG for the sheet), so
+// enlarging it shows the same softness the app shows. resvg would otherwise redraw nested SVG as vectors.
+const rasterCache = new Map();
+function rasterUri(url) {
+    if (rasterCache.has(url)) return rasterCache.get(url);
+    const filePath = path.join(WWWROOT, ...url.split("/").filter(Boolean));
+    let uri;
+    if (path.extname(filePath).toLowerCase() === ".svg") {
+        const png = new Resvg(fs.readFileSync(filePath, "utf8"), { fitTo: { mode: "original" } }).render().asPng();
+        uri = `data:image/png;base64,${png.toString("base64")}`;
+    } else {
+        uri = dataUri(url).uri;
+    }
+    rasterCache.set(url, uri);
+    return uri;
+}
+
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-// One image of an asset, anchored at (0,0), drawn at pxPerMeter.
-function imageAt(entry, url, pxPerMeter, extraAttrs = "") {
+// One image of an asset, anchored at (0,0), drawn at pxPerMeter. raster: draw the app's bitmap of it.
+function imageAt(entry, url, pxPerMeter, extraAttrs = "", raster = false) {
     const img = entry.image;
     const s = pxPerMeter / img.unitsPerMeter;
     const w = img.width * s;
     const h = img.height * s;
     const x = -img.anchor[0] * s;
     const y = -img.anchor[1] * s;
+    if (raster && !img.crop) {
+        return `<image href="${rasterUri(url)}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="none" ${extraAttrs}/>`;
+    }
     const file = dataUri(url);
     const rendering = img.pixelArt ? ` image-rendering="optimizeSpeed"` : "";
     if (img.crop) {
@@ -58,10 +78,10 @@ function imageAt(entry, url, pxPerMeter, extraAttrs = "") {
 }
 
 // The asset as the app would draw it: shadow layer, then the chosen LOD, rotated/mirrored about the anchor.
-function placed(entry, x, y, pxPerMeter, { lod = 0, shadow = true, rotate = 0, mirror = false } = {}) {
+function placed(entry, x, y, pxPerMeter, { lod = 0, shadow = true, rotate = 0, mirror = false, raster = false } = {}) {
     const lodUrl = entry.lods[Math.min(lod, entry.lods.length - 1)].url;
-    const shadowSvg = shadow && entry.shadowUrl ? imageAt(entry, entry.shadowUrl, pxPerMeter, `opacity="${APP.shadowAlpha}"`) : "";
-    return `<g transform="translate(${x} ${y}) rotate(${rotate}) scale(${mirror ? -1 : 1} 1)">${shadowSvg}${imageAt(entry, lodUrl, pxPerMeter)}</g>`;
+    const shadowSvg = shadow && entry.shadowUrl ? imageAt(entry, entry.shadowUrl, pxPerMeter, `opacity="${APP.shadowAlpha}"`, raster) : "";
+    return `<g transform="translate(${x} ${y}) rotate(${rotate}) scale(${mirror ? -1 : 1} 1)">${shadowSvg}${imageAt(entry, lodUrl, pxPerMeter, "", raster)}</g>`;
 }
 
 // LOD thresholds and sheet scaling use the object's size, not its canvas: the on-screen length of its
@@ -195,19 +215,42 @@ export async function renderReviewSheet(key, { compare = [] } = {}) {
     // 1. LOD tiers at the on-screen size where each is used, and side by side at one size.
     {
         const top = section("1 · LOD tiers: at the screen size each is used (left) and at the same size (right)", 420);
-        let x = 60;
+        const n = entry.lods.length;
+        // With four levels the first is the close-up level; it is named "close" and the rest LOD0..LOD2.
+        const lodName = (i) => (n === 4 ? (i === 0 ? "Close" : `LOD${i - 1}`) : `LOD${i}`);
+        const cellL = Math.min(260, 840 / n), cellR = Math.min(280, 880 / n);
+        let x = 40;
         entry.lods.forEach((lod, i) => {
             const upper = i === 0 ? Infinity : entry.lods[i - 1].minScreenPx;
-            const shown = i === 0 ? Math.max(lod.minScreenPx * 2, 200) : Math.max(8, Math.round((lod.minScreenPx + upper) / 2));
-            body.push(clipped(x, top, 250, 330, placed(entry, x + 125, top + 300, pxPerMeterForObject(entry, shown), { lod: i })));
-            body.push(label(x, top + 352, `LOD${i}: object at ${shown}px (used at ≥ ${lod.minScreenPx}px)`, 13));
-            x += 260;
+            let shown = i === 0 ? Math.max(lod.minScreenPx * 2, 200) : Math.max(8, Math.round((lod.minScreenPx + upper) / 2));
+            shown = Math.min(shown, 300); // the close-up level has its own panel below
+            body.push(clipped(x, top, cellL - 10, 330, placed(entry, x + (cellL - 10) / 2, top + 300, pxPerMeterForObject(entry, shown), { lod: i })));
+            body.push(label(x, top + 352, `${lodName(i)}: ${shown}px (used ≥ ${lod.minScreenPx}px)`, 13));
+            x += cellL;
         });
         x = 900;
         entry.lods.forEach((lod, i) => {
-            body.push(clipped(x, top, 270, 330, placed(entry, x + 135, top + 300, pxPerMeterForObject(entry, 200), { lod: i, shadow: false })));
-            body.push(label(x + 80, top + 352, `LOD${i}, object at 200px`, 13));
-            x += 280;
+            body.push(clipped(x, top, cellR - 10, 330, placed(entry, x + (cellR - 10) / 2, top + 300, pxPerMeterForObject(entry, 200), { lod: i, shadow: false })));
+            body.push(label(x + 40, top + 352, `${lodName(i)}, object at 200px`, 13));
+            x += cellR;
+        });
+    }
+
+    // 1b. Close-up: what the user sees at the closest zoom (64 px per meter) on a 2x screen, from the app's
+    // bitmaps (each level rasterized at its own canvas size, then enlarged), so softness shows as it will.
+    {
+        const pxPerMeter = 128;
+        const top = section("1b · Close-up: the closest zoom (64 px/m) on a 2× screen, from the app's bitmaps: most detailed level (left), next level (right)", 760);
+        const levels = entry.lods.length > 1 ? [0, 1] : [0];
+        const cw = (SHEET_WIDTH - 48 - 12 * (levels.length - 1)) / levels.length, ch = 680;
+        const focusY = -0.6 * entry.size.height; // look at the upper part, where the detail is
+        levels.forEach((lod, i) => {
+            const x = 24 + i * (cw + 12);
+            const ground = groundTile(`g-close${i}`, x, top, cw, ch, { color: "#e9e2cf" }, pxPerMeter);
+            body.push(clipped(x, top, cw, ch, ground.body
+                + placed(entry, x + cw / 2, top + ch / 2 - focusY * pxPerMeter, pxPerMeter, { lod, raster: true })));
+            const lod0 = entry.lods[lod];
+            body.push(label(x, top + ch + 22, `${entry.lods.length === 4 ? (lod === 0 ? "Close" : "LOD0") : `LOD${lod}`} (used ≥ ${lod0.minScreenPx}px)`, 13));
         });
     }
 

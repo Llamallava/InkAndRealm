@@ -1,0 +1,42 @@
+{
+  "description": "Small thatched cottage in ink and wash: hipped roof, plastered walls on a stone plinth, a stone chimney and window boxes.",
+  "displayName": "Cottage",
+  "generator": null,
+  "image": {
+    "anchor": [
+      304,
+      632
+    ],
+    "height": 736,
+    "unitsPerMeter": 64,
+    "width": 736
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 2
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 6,
+    "height": 7.8,
+    "width": 8
+  },
+  "status": "approved"
+}

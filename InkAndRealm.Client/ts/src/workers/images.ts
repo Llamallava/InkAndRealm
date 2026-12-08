@@ -30,6 +30,11 @@ export class WorkerImages {
     return this.bitmaps.get(url) != null;
   }
 
+  // The bitmap if it has already arrived; never asks for it.
+  peek(url: string): ImageBitmap | null {
+    return this.bitmaps.get(url) ?? null;
+  }
+
   // The image's pixels (for per-pixel sampling, such as wall textures).
   pixelsOf(url: string): { width: number; height: number; pixels: Uint8ClampedArray } | null {
     const cached = this.pixels.get(url);

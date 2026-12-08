@@ -5,7 +5,7 @@
    characters) show their first frame; drawn assets show the whole image. *@
 @{
     var entry = Catalog.Resolve(Type, Style);
-    var url = entry?.Lods.FirstOrDefault()?.Url ?? entry?.Texture?.Url;
+    var url = entry?.PreviewLodUrl ?? entry?.Texture?.Url;
     var sizeClass = Size is "sm" or "lg" ? Size : null;
 }
 @if (url is null)

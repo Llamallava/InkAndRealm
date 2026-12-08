@@ -96,11 +96,11 @@ public sealed class AssetCatalog
     public int GetLatestVersion(string typeId, string? styleId, string? variantId = null)
         => Resolve(typeId, styleId, variantId)?.Version ?? 0;
 
-    // An image for menus and inspector portraits: the most detailed LOD, or the texture tile.
+    // An image for menus and inspector portraits: the LOD meant for preview sizes, or the texture tile.
     public string? GetPreviewUrl(string typeId, string? styleId)
     {
         var entry = Resolve(typeId, styleId);
-        return entry?.Lods.FirstOrDefault()?.Url ?? entry?.Texture?.Url;
+        return entry?.PreviewLodUrl ?? entry?.Texture?.Url;
     }
 
     // Asset types that have no built-in feature of their own; they are placed as generic assets.
@@ -161,6 +161,12 @@ public sealed class AssetVersionInfo
     // Largest natural dimension in meters: what LOD choice, hit testing and spacing scale from.
     [JsonIgnore]
     public float ObjectMeters => Size is null ? 1f : MathF.Max(Size.Width, Size.Height);
+
+    // The most detailed LOD meant for objects of preview size (menus, portraits, thumbnails), so a large
+    // close-up LOD (used only when zoomed right in) is never loaded just to draw a small picture.
+    public const float PreviewPx = 128f;
+    [JsonIgnore]
+    public string? PreviewLodUrl => (Lods.FirstOrDefault(l => l.MinScreenPx <= PreviewPx) ?? Lods.LastOrDefault())?.Url;
 }
 
 public sealed class AssetSize

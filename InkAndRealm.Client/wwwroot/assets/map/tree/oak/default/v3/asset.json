@@ -1,0 +1,42 @@
+{
+  "description": "Broad, spreading deciduous oak in ink and wash: 15 m tall with a 12 m crown on a short, thick trunk.",
+  "displayName": "Oak",
+  "generator": null,
+  "image": {
+    "anchor": [
+      336,
+      758
+    ],
+    "height": 1104,
+    "unitsPerMeter": 48,
+    "width": 936
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 2.5
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 12,
+    "height": 15,
+    "width": 12
+  },
+  "status": "approved"
+}

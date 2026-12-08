@@ -2,7 +2,7 @@
 
 This file defines how art assets for Ink & Realm are designed, built, reviewed and registered. Read all of it before you create or change any asset. The owner has already made the decisions here. Follow them, and don't ask the owner to re-explain anything this file covers. If something is not covered, ask. Don't guess.
 
-Sections 3–8 and 11 say how the art must look. Sections 1, 2, 9, 10 and 12 say how assets are stored, loaded and frozen, and they match the code as of 2026-12-01. If the code and this guide ever disagree, the code wins: tell the owner and propose a fix to this guide.
+Sections 3–8 and 11 say how the art must look. Sections 1, 2, 9, 10 and 12 say how assets are stored, loaded and frozen, and they match the code as of 2026-12-07. If the code and this guide ever disagree, the code wins: tell the owner and propose a fix to this guide.
 
 Adding an asset **may change code** when it has to (for example a new kind of asset the engine can't draw yet). Owner rules for code changes still apply: never delete existing feature code, and don't start performance work unless the owner asks (section 8).
 
@@ -14,9 +14,10 @@ The owner asks for 1–3 assets per session and approves each one before it ente
 
 1. **Read first.** Read this guide and the **Decisions Log** (section 13). Run `node cli.mjs list` to see every asset version and its status. If any approved assets exist in the same or a nearby type, review 2–3 of them so the new one matches. The v0 placeholders are **not** style references (section 9.4).
 2. **Start the asset:** `npm run new -- <type> <style> [variant]`, for example `npm run new -- mountain tall-peak`. This creates the next version folder as a `draft`. If the type is new, it also creates `type.json`; edit it (section 9.2). If an earlier real version exists, the new version starts as a copy of it.
-3. **Build** the SVGs and fill in `asset.json` (sections 9.3 and 9.5). Draw them from code in `tools/assets/art/generate.mjs`, not by hand: every approved asset lives there as a drawing function, and `npm run art -- <asset>` writes its files into the asset's newest version folder. The script only writes to a draft and refuses an approved version. For a new asset, add a drawing function and register it in the script's `ASSETS` table. To revise an approved one, run `npm run new` first, then change its function. `--out <dir>` writes a throwaway copy for experiments, such as comparing options side by side.
+3. **Build** the SVGs and fill in `asset.json` (sections 9.3 and 9.5). Draw them from code in `tools/assets/art/generate.mjs`, not by hand: every approved asset lives there as a drawing function, and `npm run art -- <asset>` writes its files into the asset's newest version folder. The script only writes to a draft and refuses an approved version. For a new asset, add a drawing function and register it in the script's `ASSETS` table. To revise an approved one, run `npm run new` first, then change its function. `--out <dir>` writes a throwaway copy for experiments, such as comparing options side by side. **Draw in the house style, ink and wash, by following the recipe in section 5a** and using the brush kit in `tools/assets/art/ink.mjs`. Start from the reference function closest to the new asset (`oakInk`, `cottageInk` or `plainsInk` in `generate.mjs`) rather than from a blank page.
 4. **Render and look at it yourself before showing it:** `npm run review -- <type>/<style>/<variant>/v<N>`. Add `--compare <key>` (repeatable) to put other assets beside it. The sheet is written to `tools/assets/out/<key>_review.png`. Open it (the Read tool shows images), then fix anything that's off: perspective, light direction, scale, blurry or muddy detail, values in the grayscale panel. The sheet contains everything the owner needs:
    - each LOD at the on-screen size where the app uses it, and all LODs side by side at one size
+   - (panel 1b) the closest zoom on a 2× screen, from the app's own bitmaps: the most detailed level beside the next one, so you can see that the close-up level is sharp and adds real detail
    - natural size next to a 1.8 m person, a meter ruler and the comparison assets
    - the app's real land textures, snow, and the plain map background
    - shadow layer on and off
@@ -82,13 +83,94 @@ Every asset uses **one shared camera**. Assets that break it ruin the map when z
 
 ## 5. Rendering style
 
-- **Full color is the default.** Use color shading (lit, mid and shade tones). No ink hatching in the default style.
-- **The look to aim for:** a fantasy map that feels grounded and believable without trying to be photographic. Colors are natural and slightly muted: deep greens, slate-grey stone, warm earth browns, clay or slate roofs, blue-grey water. It should look illustrated and clean, never blurry or smudged.
-- **Outlines:** thin outlines in a darkened version of the fill color (not pure black). Confirmed by the first approved assets; see the Decisions Log for widths and colors.
+- **The house style is ink and wash** (owner's decision, 2026-12-07): a hand-inked illustration in one sepia ink, coloured with flat watercolour washes in three tones, with hatching in the shade. It is a style code draws well, because it is made of many deliberate, repeatable marks rather than painterly blending. Every new asset uses it. **Section 5a is the exact recipe**; follow it.
+- **The look to aim for:** a fantasy map that feels grounded and believable without trying to be photographic. Colors are natural and slightly muted: deep greens, slate-grey stone, warm earth browns, straw and clay, blue-grey water. It should look illustrated and clean, never blurry or smudged.
+- **Outlines:** sepia ink `#34281c` (the same ink the terrain is drawn in, so objects and ground match), heavier on the lower-right than on the upper-left. This replaces the 2026-12-01 rule of "a darkened version of the fill color"; the approved v1s keep their old outlines.
 - **Parchment check.** The app's Parchment map mode applies `sepia(50%) saturate(70%) brightness(110%) contrast(108%)` to the whole canvas and swaps the map background to `#d4bc8c` (`mapDemo.js`). Panel 6 of the review sheet reproduces this exactly and adds a pure grayscale panel. The owner's rule: assets must still read with no color at all, so lit, mid and shade areas need real lightness differences, not just different hues. The owner may later ask for dedicated parchment-style variants; until then, don't make them.
-- **No textures in the assets.** Assets are clean and flat. The app currently applies **no** paper grain or texture over the map; the map is drawn on flat color, with land filled by the land textures (section 9.6). Don't add grain to compensate.
-- **Level of detail:** detailed enough that it doesn't look crude when zoomed all the way in (64 px per meter, section 6). Detail drops at lower LOD tiers (section 8).
+- **No paper grain.** The app applies **no** paper grain or texture over the map; the map is drawn on flat color, with land filled by the land textures (section 9.6). Don't add an overall grain to compensate. Drawn surface detail that belongs to the object (straw, bark, stone, watercolour stains on plaster) is part of the drawing and is fine.
+- **Level of detail:** detailed enough that it doesn't look crude when zoomed all the way in (64 px per meter, section 6), which is what the close-up level is for (section 8). Detail drops at lower LOD tiers.
 - **Avoid:** the smeary, warped details typical of AI-generated images; inconsistent perspective; detail so dense it turns to noise at normal viewing size.
+
+---
+
+## 5a. The ink-and-wash recipe
+
+How the reference assets are built, so a later session gets the same look. The reference drawings are `oakInk` (tree), `cottageInk` (building) and `plainsInk` (ground texture) in `tools/assets/art/generate.mjs`; read the one closest to the new asset before starting. The shared brushes are in `tools/assets/art/ink.mjs`. Upright objects are drawn in meters, in the projection of section 3 (`W3(X, Y, Z) = [X, -Z - 0.5·Y]`), inside the `doc()` wrapper, which scales meters to SVG units.
+
+### The brush kit (`art/ink.mjs`)
+| Export | Use |
+|---|---|
+| `INK` = `#34281c` | The only line color. Never pure black. |
+| `LIGHT` = `norm([-0.6, -0.8])` | Screen direction toward the light (upper-left). Everything that depends on light uses it. |
+| `f`, `P`, `polyD`, `mix` | Number formatting (2 decimals in meters), points, polygons, color mixing. Keep numbers short: file size matters. |
+| `scallopRing(r, {cx, cy, R, sy, size, height, irregular, soft})`, `ringD`, `ringPoly`, `inPoly` | A closed outline of outward bulges meeting in small cusps: leaf masses, leaf clusters, moss, flower clumps, plaster holes, ground washes. `size` = bulge chord in meters, `height` = bulge depth / chord, `irregular` = how lumpy the radius is. |
+| `hatch(r, {inside, outside, angle, spacing, drop, minLen})`, `segsD` | Hand-drawn parallel hatching clipped analytically to polygons (no clip paths needed), with jittered ends and dropped strokes. |
+| `bezier`, `normals`, `band`, `alongLine` | Ribbons along a curve (trunks, limbs, roots): bands across the width for shade and lit strips, lines along it for furrows. `normals` keeps a consistent side, so ribbons never twist. |
+| `taperStroke(pts, width, weight)` | A filled brush stroke, thick in the middle (or where `weight(t)` says) and pointed at the ends. Every mark that should look inked by hand uses it: leaf-cluster marks, bark furrows, cracks, straw, grass blades. |
+| `shadedArc(ring)` | The part of a ring facing away from the light: where the ink mark under a leaf cluster goes. |
+| `leafD`, `useAt` | A lobed leaf shape defined once in `<defs>` and placed many times with `<use>`. |
+| `ellipseD`, `clockwise` | Shadow shapes that union cleanly in one path. |
+
+### Light-dependent line weight (the most important trick)
+Every major form is inked **twice, under its fill**: once stroked at the lit-side width all round, and once as a filled copy shifted toward the lower-right. When the wash goes on top, the line is thin on the upper-left and heavy on the lower-right, which reads as light without any shading.
+- Ink the outline of a group of shapes (all leaf masses, the whole roof) as **one stroke pass under all their fills**, so only the outer edge of the union shows and inner edges don't get double lines.
+- Widths in meters, per level (`lw` = lit-side stroke width, `sh` = shift of the heavy copy):
+
+| | LOD0 and close-up | LOD1 | LOD2 |
+|---|---|---|---|
+| Tree `lw` / `sh` | 0.055 / (0.07, 0.09) | 0.13 / (0.15, 0.18) | 0.3 / (0.26, 0.32) |
+| Building `lw` / `sh` | 0.035 / (0.05, 0.06) | 0.09 / (0.1, 0.12) | 0.2 / (0.18, 0.2) |
+
+  The roof outline uses `lw × 2.4`. Lines get **thicker at lower levels on purpose**, so the silhouette stays crisp when the object is small (this settles the old outline-thickness question: option B).
+
+### Washes: three flat tones per material
+Fill each form with flat colour, no gradients: a **lit**, a **mid** and a **shade** tone, chosen by which way the surface faces `LIGHT`. Faces toward the upper-left are lit, the front is mid, faces toward the lower-right are shade. A few broad, low-opacity patches of the lit or shade tone (opacity 0.45–0.7) break up large flat areas like a second watercolour layer. Keep real lightness steps between the three tones, so the grayscale panel still reads.
+
+### Hatching and marks
+- Hatching only in shade, only at LOD0 and the close-up. Angle **−0.95 rad** (strokes running up to the right) everywhere, so all hatching on the map agrees. Cross-hatch at **0.42 rad** only for the deepest shade.
+- Spacing in meters: foliage 0.16, bark 0.12, thatch hip 0.15, the strip under the eaves 0.09; the close-up level halves it (foliage 0.085). Stroke width 0.02–0.032 m, opacity 0.55–0.7.
+- **Hand marks**, `taperStroke` in `INK` at opacity about 0.85: one under each leaf cluster on its shaded arc, bark furrows along the wood (more on the shaded side), cracks.
+- **Glints**: a few short, pale upturned strokes on the lit leaf clusters (LOD0 only).
+
+### Cast shading inside the object
+A form throws a soft, darker wash onto what is behind or below it, to the lower-right: leaf masses onto the masses behind (`castWash`, shifted (0.26, 0.36) m, opacity 0.45), the eave roll onto the wall (a scalloped strip plus hatching), each thatch course onto the one below, the chimney onto the thatch. This is form shading and stays in the LOD files; the ground shadow stays in `shadow.svg` (section 4).
+
+### Painting order and structure
+- Paint back to front so overlaps read right. Leaf masses are sorted from the rim of the dome inward; clusters inside a mass are sorted so the ones nearest its lit face are painted last.
+- Trunks, limbs and roots: each ribbon gets its fill, shade band, lit band and furrows **one ribbon at a time**, twigs and limbs first and **the trunk last**, so each piece covers the base of the ones growing from it. Start a branch on its parent's centerline, and end the trunk exactly where the middle limb starts, at the same width, so joins are seamless.
+- A clip path on an element with a `transform` moves with the transform: put the clip on a wrapping `<g>`.
+- **Seeded randomness, one stream per purpose.** LOD0's layout comes from one `rng(seed)`. LOD2's simplified shapes and the close-up detail each use **their own** `rng`, so adding close-up detail never moves anything in LOD0.
+
+### Per material
+- **Trees:** 10–15 hand-placed leaf masses (`scallopRing`, `sy` 0.92), each filled with sub-clusters on a jittered grid (step 0.95 m) toned lit/mid/shade from position in the mass and in the crown. A dark crown interior shows through the gap where the limbs are. LOD1 keeps the clusters without marks or hatching; LOD2 is one mid and one lit shape per mass.
+- **Thatch:** horizontal courses at constant height that wrap from hip to hip (bowing outward on the rounded hips), each with a scalloped lower edge that hangs **down the slope**, and a shadow strip just below it. The straw is **combed reed**: thin tapered strands, one after another along every course, each running up the slope from just above the course edge (spacing 0.13 m at LOD0, 0.045 m close-up), mostly dark with about 20% pale strands catching the light. A thick eave roll with cut straw ends along its bottom, and a ridge cap with crossed spars.
+- **Plaster and stone:** cream plaster with faint watercolour stains, a damp darker band near the ground, a patch of fallen plaster showing stone (its broken edge throws a shadow into the hole at the upper-left and catches light at the lower-right). Stones are rounded rectangles in courses, toned randomly between lit and shade, on a darker mortar. Quoins alternate long and short.
+- **Small things that sell it up close:** iron hinges and a ring pull, plank and wood grain lines, leaded window panes, window boxes with two rows of leafy clumps, trailing stems and five-petal flowers, a chimney pot, moss on the shaded thatch and trunk foot. Keep moss muted (`#5a6233`, `#727a42`); saturated green reads as a sticker.
+- **Ground textures** (`plainsInk`): seamless; every element is repeated at the neighbouring tile offsets (`tileKit`). Layers:
+  1. Base color.
+  2. Watercolour washes: loose, elongated, rotated `scallopRing` shapes (lumpy, `irregular` 0.5) at opacity 0.15–0.2, each with a **slightly darker pooled edge** stroked in a deeper tone of the same hue. Avoid round blobs: they read as bubbles.
+  3. Inked grass tufts: 3–6 tapered blades fanning from one root, the left blades pale and the rest in `INK` at about 0.45, with a small shadow to the lower-right. Define about 16 shapes in `<defs>` and place them with `<use>` (small files), **gathered in drifts** around cluster centers, never evenly spread.
+  4. Small two- and three-blade flicks between the drifts, `INK` at about 0.32.
+  5. Ink stipple and a few pale seed heads.
+  A slow, seamless field (whole-number sine waves across the tile) decides where the meadow is lusher (darker washes, more tufts) or drier, so marks gather naturally. Keep it calm: check the 3 × 3 panel for a repeating blotch and lower the big washes' opacity if one shows.
+
+### Palettes of the references
+- **Ink:** `#34281c`.
+- **Oak foliage:** deep `#1f2b18`, shade `#3b552f`, mid `#64843c`, lit `#94ae57`, glint `#d3dc9c`, cast wash `#16200f`. Close-up leaves per cluster tone [facing the light, side, away, inside]: lit `#b6c970 #9ab35c #7f9c48 #86a24c`, mid `#8aa84e #6a8a3f #52703a #55733b`, shade `#5d7d43 #45633a #33502c #2d4426`.
+- **Bark:** lit `#a3825c`, mid `#78593c`, shade `#4b3826`.
+- **Thatch:** lit `#d6b471`, mid `#b8914f`, shade `#86663a`, deep `#5a4423`, pale straw `#ecd394`.
+- **Plaster:** lit `#ebe2ca`, mid `#d9ccac`, shade `#b1a283`, deep `#8f8165`. **Stone:** lit `#bdb7a8`, mid `#9b9586`, shade `#757062`, mortar `#5f5a50`.
+- **Wood:** lit `#93693f`, mid `#6f4e30`, shade `#4a3320`; iron `#2d2925`. **Shutters:** `#83a07b` / `#5f7b59` / `#435a40`. **Glass:** `#2c3742`, reflection `#7d93a6`. **Chimney pot:** `#a8573a` / `#7a3d28`.
+- **Plains:** base `#8c9b5f`, light `#9cab68`, dark `#7c8d52`, dry `#a7a66b`, pooled edges `#728449` and `#958f5c`, pale blades `#b4c07c`, seed heads `#d6d3a0`.
+
+### Checking it
+Look at the review sheet yourself before showing it, at every panel, and fix these, which all came up while building the references:
+- leaf clusters that read as a "pile of balls" (use masses plus sub-clusters, with marks and hatching only in shade)
+- a close-up that looks like confetti (leaves must sit all round each cluster edge, not scattered)
+- straw or grass drawn as scattered short ticks, which reads as rain or weeds (use combed strands along courses, and tufts in drifts)
+- round washes that read as bubbles, saturated moss that reads as stickers, plaster holes that look pasted on
+- seams or twists where ribbons join, nubs where a twig starts, a light wedge at a fork
+- anything breaking the light direction, and values that collapse in the grayscale panel
 
 ---
 
@@ -141,13 +223,15 @@ The ground itself can now be raised and lowered. An **elevation region** is a po
 
 **Performance is the app's biggest bottleneck, and the owner has said not to start optimizing until they ask.** Today the renderer redraws every object every frame, with no culling or batching, so the target is not met yet. Don't fix that as part of asset work. Do make assets cheap to draw:
 
-- **LOD tiers.** LOD switching exists (`mapDemo.js`). Each asset lists 1–3 LOD files with `minScreenPx` thresholds. The renderer measures the object's **on-screen size as its largest natural dimension, `max(size.width, size.height)` × size multiplier, in pixels** and uses the first LOD whose `minScreenPx` that size reaches. The last LOD must have `minScreenPx: 0`. Defaults (from `npm run new`):
+- **LOD tiers.** LOD switching exists (`mapDemo.js`). Each asset lists 1–4 LOD files with `minScreenPx` thresholds. The renderer measures the object's **on-screen size as its largest natural dimension, `max(size.width, size.height)` × size multiplier, in pixels** and uses the first LOD whose `minScreenPx` that size reaches. The last LOD must have `minScreenPx: 0`. Every ink-and-wash object has all four:
+  - **Close-up, ≥ 360 px** (`close.svg`, owner's decision 2026-12-07): everything LOD0 has plus the detail that only shows up close (single leaves, combed straw, wood grain, leaded panes, flowers, moss, finer hatching), drawn on the **same frame at a higher resolution** (`scale`, below). When the user sees an object this large they are zoomed right in, so it must not look bad.
   - **LOD0, ≥ 96 px:** full detail, for close zoom
-  - **LOD1, ≥ 24 px:** reduced detail (fewer small shapes, simplified shading)
+  - **LOD1, ≥ 24 px:** reduced detail (fewer small shapes, simplified shading, no hatching)
   - **LOD2, below 24 px:** silhouette plus 2–3 tones, for far zoom
-- Lower tiers must keep **the same silhouette, colors, light direction, canvas size and anchor**, so switching tiers doesn't visibly pop. Review panel 1 shows them side by side.
+- **The close-up level's `scale`.** Its SVG canvas is `image.width × scale` by `image.height × scale` with the anchor scaled too, so it covers exactly the same frame as LOD0. Aim for about **120–128 px per meter** (`unitsPerMeter × scale`): the closest zoom is 64 px per meter, and screens are often 2×. The references use `scale: 2` at 64 units per meter (cottage) and `2.5` at 48 (oak). `image.width × scale` and `image.height × scale` must be whole numbers. A separate level is used instead of a bigger LOD0 because every loaded level is held as a bitmap (one copy per map worker): a 2.5× LOD0 would cost every placed oak about 26 MB at every zoom, while the close-up level loads only when an object is that large on screen. While it loads, the renderer shows a level that is already loaded and never fetches a large level just to stand in for another; Library thumbnails never load it.
+- Lower tiers must keep **the same silhouette, colors, light direction, canvas frame and anchor**, so switching tiers doesn't visibly pop. Review panels 1 and 1b show them side by side.
 - **Forest batches:** besides individual trees, make tree-cluster assets (small, medium and large clumps) with uneven edges, so they blend together and with single trees. One clump replaces many tree objects. A clump is either a tree style or its own type; ask the owner the first time and log it.
-- Keep SVGs lean: no needless nodes, no filters or blur effects (Canvas rasterizing is expensive), and no embedded images. The validator rejects filters, `<image>`, `<text>`, `<style>`, scripts and external references, and warns above 256 KB.
+- Keep SVGs lean: no needless nodes, no filters or blur effects (Canvas rasterizing is expensive), and no embedded images. The validator rejects filters, `<image>`, `<text>`, `<style>`, scripts and external references, and warns above 256 KB. Ways to stay under it: merge everything with the same fill into one `<path>`, round coordinates to 0.01 m (`ink.f`), and define repeated shapes (leaves, grass tufts) once in `<defs>` and place them with `<use>`. The oak's close-up level is 462 KB, over the warning; aim lower for new assets.
 
 ---
 
@@ -160,6 +244,7 @@ InkAndRealm.Client/wwwroot/assets/
   map/<type>/type.json               one per asset type
   map/<type>/<style>/<variant>/v<N>/ one folder per version
       asset.json                     metadata (below)
+      close.svg                      close-up level, drawn at `scale` × the canvas (section 8)
       lod0.svg  lod1.svg  lod2.svg   LOD files (SVG only for real art)
       shadow.svg                     cast shadow layer
   vendor/                            third-party packs (placeholders, UI decoration). Never add art here.
@@ -167,6 +252,7 @@ InkAndRealm.Client/wwwroot/assets/
 tools/assets/
   cli.mjs, lib/registry.mjs, lib/review.mjs   the tool
   art/generate.mjs                   drawing code for every asset (`npm run art`). Committed.
+  art/ink.mjs                        the ink-and-wash brush kit (section 5a). Committed.
   approved.lock.json                 hashes of every approved file. Committed.
   out/                               review sheets (git-ignored; never shipped)
 ```
@@ -194,6 +280,7 @@ tools/assets/
   "size": { "width": 900, "depth": 600, "height": 1400 },
   "image": { "width": 1024, "height": 1024, "unitsPerMeter": 0.6, "anchor": [512, 980] },
   "lods": [
+    { "file": "close.svg", "minScreenPx": 360, "scale": 2 },
     { "file": "lod0.svg", "minScreenPx": 96 },
     { "file": "lod1.svg", "minScreenPx": 24 },
     { "file": "lod2.svg", "minScreenPx": 0 }
@@ -205,6 +292,7 @@ tools/assets/
 - `status`: `draft` while you work. Only `npm run approve` sets `approved`. `placeholder` is reserved for v0.
 - `size`: natural footprint width × depth and height, **in meters**.
 - `image.width`/`height`: the SVG canvas size in SVG units. `image.unitsPerMeter`: SVG units per real meter; this sets the drawn size. `image.anchor`: `[x, y]` in SVG units, the bottom-center of the footprint.
+- `lods`: 1–4 entries, most detailed first: an optional close-up level, then LOD0, LOD1, LOD2. An entry has only `file`, `minScreenPx` and, for the close-up level, `scale` (greater than 0, at most 4; section 8). For a brand-new asset `npm run new` writes the three-level default; add the close-up entry yourself (a new version of an existing asset copies its levels).
 - `generator`: `null`, or `{ "id": "…", "version": 1 }` for procedural detail (section 10).
 - Unknown keys are rejected so mistakes show up early.
 
@@ -213,7 +301,7 @@ Every existing tree, house, character and land texture is registered as a **v0 p
 
 ### 9.5 SVG rules (the validator enforces these)
 - The root `<svg>` has unitless `width` and `height` equal to `image.width`/`height`, and `viewBox="0 0 <width> <height>"`. The canvas rasterizes SVGs at these sizes, so don't leave them out.
-- All LODs and the shadow share LOD0's canvas size and anchor.
+- All LODs and the shadow share LOD0's canvas size and anchor. The close-up level is the one exception: its canvas is that size × its `scale`, showing the same frame (section 8).
 - **Canvas size and units:** pick `unitsPerMeter` so LOD0 stays sharp at the closest zoom (64 px per meter), roughly 32–64 units per meter for small objects. Larger objects can use fewer units per meter: a 900 m mountain can't be drawn at 64 units per meter. Keep the canvas tight around the object plus room for its shadow. The app rotates the whole image, so no rotation padding is needed.
 - Use presentation attributes (`fill=`, `stroke=`) only. Not allowed: `<style>`, `<text>`, `<image>`, `<filter>` or `filter=`, scripts, event handlers, or references to anything outside the file (`href`/`url()` may only point to `#ids` in the same file).
 
@@ -226,7 +314,8 @@ Land polygons are filled with a repeating texture from the `land` type: currentl
 ### 9.7 What happens at runtime (for reference)
 - `wwwroot/js/assetRegistry.js` loads `registry.json`, resolves (type, style, variant, version) and loads images lazily. A canvas redraws by itself when an image arrives.
 - `wwwroot/js/mapDemo.js` draws placed objects and land from the registry. Its old hard-coded images and shapes are **fallbacks**, drawn only until the registry loads; keep them.
-- `InkAndRealm.Client/Assets/AssetCatalog.cs` gives the editor its menus, labels, previews, tools, natural sizes and latest versions. `Assets/MapRenderFeatures.cs` builds the viewer's and thumbnails' object lists.
+- The map workers (`ts/src/workers/objectPainter.ts`) and the editor's placement ghost (`ts/src/editor/tools.ts`) draw objects through `drawPlaceable` in `ts/src/shared/placement.ts`. It draws an image at its natural size whatever the bitmap's pixel size, which is what lets the close-up level use a larger canvas. While the wanted level loads, it falls back to a level that is already loaded (`peek`) without requesting the others.
+- `InkAndRealm.Client/Assets/AssetCatalog.cs` gives the editor its menus, labels, previews, tools, natural sizes and latest versions. Previews and Library thumbnails use `PreviewLodUrl`, the first level meant for 128 px or less, so they never load a close-up level. `Assets/MapRenderFeatures.cs` builds the viewer's and thumbnails' object lists.
 - Placed objects are saved by the API (`MapController`). Style ids are stored as open strings, so new styles need no server change.
 
 ### 9.8 Cliff wall styles (type `cliff`, kind `texture`)
@@ -289,19 +378,25 @@ Not covered by this guide: map text labels already exist ("Titles", drawn in the
 Add an entry whenever the owner approves something that sets a rule (a palette value, outline thickness, a reference asset, a sizing convention). Newest first. Treat entries here as just as binding as the rest of this guide.
 
 **Still undecided (settle during early approvals):**
-- Outline thickness when zoomed out. Truly constant on-screen outlines are impossible, because each SVG is rasterized once at its canvas size. The choice is **A**, where outlines scale with the asset (the approved v1s), or **B**, which thickens outlines in LOD1 (about 3×) and LOD2 (about 5×) so silhouettes stay crisp at mid zoom. Both were shown on 2026-12-01; the owner approved the v1s as drawn (A) without choosing.
 - Number of styles per asset type (decide per type).
 - Elevation as one type with many styles or several types (section 7a); tree clumps as styles or a type (section 8).
 
 **Entries:**
+- *2026-12-07: Ink and wash is the house style.* The owner asked for "a style that code excels at", reviewed an ink-and-wash oak, cottage and plains texture, and approved the style. It applies to every new asset; section 5a is the recipe.
+  - **Style references:** `tree/oak/default/v3` (`oakInk`), `house/cottage/default/v3` (`cottageInk`) and `land/plains/default/v2` (`plainsInk`) in `tools/assets/art/generate.mjs`. Match them.
+  - **Ink:** one sepia ink, `#34281c`, the terrain's ink, for every line. It replaces the 2026-12-01 outline rule (darkened fill color) for new assets. Approved v1s keep their outlines (they are frozen).
+  - **Line weight follows the light:** thin on the upper-left, heavy on the lower-right, and thicker at lower LODs so silhouettes stay crisp (settles the old outline-thickness question as option B). Widths are in section 5a.
+  - **Three flat wash tones** per material, hatching only in shade at angle −0.95 rad, no gradients in the object art.
+  - **Close-up level:** the owner said the most detailed version "needs more detail and pixels, since when the user is seeing that version, they are likely right up close". Every ink-and-wash object has a `close.svg` level at about 120–128 px per meter (`scale` in `asset.json`), used from 360 px on screen (section 8). The owner was happy with the lower levels as they were.
+  - **Art scale and canvases of the references:** cottage 64 units per meter, canvas 736 × 736 with the anchor at (304, 632) (v1's canvas with 0.6 m added on top for the chimney pot, so `size.height` is 7.8 m), close-up `scale` 2. Oak 48 units per meter, 936 × 1104, anchor (336, 758), close-up `scale` 2.5. Plains: 24 m tile at 64 units per meter, base `#8c9b5f`, as before.
 - *2026-12-01: `character/villager/default/v1` and `land/plains/default/v1` approved.* Every built-in feature type that has art now has a v1. Water is a flat color and Title is text, so neither has art.
   - **Characters:** drawn at real scale, 1.8 m tall and fixed size, at 64 units per meter with 0.022 m outlines.
   - **No faces:** characters on the map have no facial features, because at map scale eyes are only 1–2 px. Detail for a character belongs in the character menu art (owner's direction).
   - **Hair:** characters get real hair shapes, with a domed top seen from above and a fringe of locks.
   - **Ground textures:** a 24 m tile at 64 units per meter (a 1536 × 1536 canvas), so the texture stays sharp at the closest zoom and doesn't read as a grid. Seamless by drawing every element at its neighbouring tile offsets. Calm: soft mottling, small tufts, no single features. The plains base `#8c9b5f` is lighter and yellower than tree foliage, so trees stand out.
   - **Art source:** `tools/assets/art/generate.mjs` reproduces every approved v1 byte for byte (section 1, step 3).
-- *2026-12-01: First approved assets: `tree/oak/default/v1` and `house/cottage/default/v1`.* These are the style references for everything that follows. Match them.
-  - **Outlines:** a darkened version of the fill color, never black (oak `#182616`, thatch `#4c3920`, plaster `#6e6351`, stone `#625e55`). About 0.045–0.05 m wide in LOD0, drawn per major form rather than around every small shape. This replaces the provisional rule in section 5.
+- *2026-12-01: First approved assets: `tree/oak/default/v1` and `house/cottage/default/v1`.* They were the first style references; since 2026-12-07 the ink-and-wash references above replace them for style. Their sizes, anchors, projection and shared sun below still apply.
+  - **Outlines:** a darkened version of the fill color, never black (oak `#182616`, thatch `#4c3920`, plaster `#6e6351`, stone `#625e55`). About 0.045–0.05 m wide in LOD0, drawn per major form rather than around every small shape. (Applies to the v1s only; new assets use the ink of the 2026-12-07 entry.)
   - **Base palette (lit / mid / shade):** foliage `#86a44f` / `#59793a` / `#2c4426`, darkest canopy interior `#1a2818`; bark `#8d6f4f` / `#695036` / `#3c2d1f`; thatch `#c4a064` / `#a5824b` / `#735730`; plaster `#d3c6a8`, shaded `#a3957a`; stone `#a9a496` / `#8c877b`; wood `#6c4b2f`; shutters `#5c7355`; window glass `#2f3841`.
   - **Shared sun for cast shadows:** a point at height *h* meters casts its shadow 0.5·*h* m right and 0.25·*h* m down on screen. Shadows stay off the lit (upper-left) side of an object. Soft edges are built from many faint layers (about 0.06 alpha each) so they don't band on light ground.
   - **Upright projection:** heights are drawn at full scale and depth (northward) at half scale, straight up the screen: screen = (X, −Z − 0.5·Y).

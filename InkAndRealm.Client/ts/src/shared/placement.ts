@@ -71,6 +71,10 @@ export function drawPlaceable(
   lodIndex: number,
   image: (url: string) => CanvasImageSource | null,
   alpha = 1,
+  // An image only if it is already loaded (never starts a load). When given, a finer LOD than the wanted
+  // one is used as a stand-in only if it is already there, so a large close-up LOD is never fetched just
+  // because the object was seen from far away.
+  peek?: (url: string) => CanvasImageSource | null,
 ): boolean {
   const entry = resolved?.entry;
   if (!resolved || !entry || !entry.image || !entry.lods || entry.lods.length === 0) return pass === "shadow";
@@ -89,7 +93,7 @@ export function drawPlaceable(
     for (let i = 1; !img && i < lods.length; i++) {
       const a = wanted + i, b = wanted - i;
       if (a < lods.length) img = image(lods[a].url);
-      if (!img && b >= 0) img = image(lods[b].url);
+      if (!img && b >= 0) img = (peek ?? image)(lods[b].url);
     }
   }
   const generator = entry.generator ? getGenerator(entry.generator.id, entry.generator.version) : null;

@@ -183,7 +183,7 @@ function checkImageFile(resolved, expect, isPlaceholder, where, errors, warnings
         const info = inspectSvg(resolved.filePath);
         info.problems.forEach(p => errors.push(`${where}: ${p}`));
         if (expect && info.width && (info.width !== expect.width || info.height !== expect.height)) {
-            errors.push(`${where}: SVG is ${info.width}x${info.height} but must be ${expect.width}x${expect.height} (every LOD and the shadow share the LOD0 canvas)`);
+            errors.push(`${where}: SVG is ${info.width}x${info.height} but must be ${expect.width}x${expect.height} (every LOD and the shadow share the image canvas, times the LOD's scale)`);
         }
         if (info.bytes > MAX_SVG_BYTES) {
             warnings.push(`${where}: ${Math.round(info.bytes / 1024)} KB — keep SVGs lean (target well under ${MAX_SVG_BYTES / 1024} KB)`);
@@ -227,18 +227,33 @@ function validateObjectAsset(json, dir, where, errors, warnings, files) {
         });
     }
 
-    if (!Array.isArray(json.lods) || json.lods.length === 0 || json.lods.length > 3) {
-        errors.push(`${where}: lods must list 1 to 3 levels, most detailed first`);
+    if (!Array.isArray(json.lods) || json.lods.length === 0 || json.lods.length > 4) {
+        errors.push(`${where}: lods must list 1 to 4 levels, most detailed first (an optional close-up level, then LOD0, LOD1, LOD2)`);
     } else {
-        const expect = img && isPositive(img.width) ? { width: img.width, height: img.height } : null;
         let previous = Infinity;
         json.lods.forEach((lod, i) => {
             const lw = `${where} lods[${i}]`;
             if (!lod || typeof lod !== "object") { errors.push(`${lw}: must be an object`); return; }
+            Object.keys(lod).forEach(k => {
+                if (!["file", "minScreenPx", "scale"].includes(k)) errors.push(`${lw}: unknown key "${k}"`);
+            });
             if (!isNonNegative(lod.minScreenPx) || lod.minScreenPx >= previous) {
                 errors.push(`${lw}: minScreenPx must be >= 0 and smaller than the previous level's`);
             }
             previous = lod.minScreenPx;
+            // scale: this level's SVG is rasterized at scale x the image canvas (same frame, more pixels), so a
+            // close-up level stays sharp at the closest zoom without making the far levels any bigger.
+            const scale = lod.scale === undefined ? 1 : lod.scale;
+            let expect = img && isPositive(img.width) ? { width: img.width, height: img.height } : null;
+            if (!(typeof scale === "number" && scale > 0 && scale <= 4)) {
+                errors.push(`${lw}: scale must be a number above 0 and at most 4`);
+            } else if (expect && scale !== 1) {
+                const sw = img.width * scale, sh = img.height * scale;
+                if (!Number.isInteger(sw) || !Number.isInteger(sh)) {
+                    errors.push(`${lw}: scale ${scale} must make a whole-pixel canvas (image ${img.width}x${img.height} gives ${sw}x${sh})`);
+                }
+                expect = { width: Math.round(sw), height: Math.round(sh) };
+            }
             const resolved = resolveFile(lod.file, dir, isPlaceholder, lw, errors);
             const info = checkImageFile(resolved, img && img.crop ? null : expect, isPlaceholder, lw, errors, warnings);
             if (resolved) files.push({ role: `lod${i}`, ...resolved, minScreenPx: lod.minScreenPx });

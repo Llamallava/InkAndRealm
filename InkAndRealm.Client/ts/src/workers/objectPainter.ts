@@ -70,6 +70,7 @@ export class ObjectPainter {
 
     ctx.setTransform(k, 0, 0, k, -viewX * k, -viewY * k);
     const image = (url: string) => this.images.get(url);
+    const peek = (url: string) => this.images.peek(url);
     for (const item of visible) {
       drawPlaceable(ctx, resolvePlaceable(this.registry, item.p), item.p, item.p.y - item.z, "shadow", 0, image);
     }
@@ -79,7 +80,7 @@ export class ObjectPainter {
       if (halo > 0 && p.isCharacter) drawCharacterHalo(ctx, p.x, drawnY, cssK);
       const resolved = resolvePlaceable(this.registry, p);
       const lod = resolved ? lodIndexFor(resolved, p.size, cssK) : 0;
-      if (!drawPlaceable(ctx, resolved, p, drawnY, "body", lod, image)) drawPlaceholder(ctx, p.x, drawnY, k);
+      if (!drawPlaceable(ctx, resolved, p, drawnY, "body", lod, image, 1, peek)) drawPlaceholder(ctx, p.x, drawnY, k);
     }
   }
 

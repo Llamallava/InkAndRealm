@@ -1,0 +1,11 @@
+{
+  "description": "Open grassland seen from directly above, in ink and wash: soft watercolour washes with sparse inked grass tufts.",
+  "displayName": "Plains",
+  "kind": "texture",
+  "schema": 1,
+  "status": "approved",
+  "texture": {
+    "file": "texture.svg",
+    "tileMeters": 24
+  }
+}

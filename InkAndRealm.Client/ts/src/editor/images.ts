@@ -57,6 +57,12 @@ export class AssetImages {
     return record.ready ? record.bitmap : null;
   }
 
+  // The bitmap if it is already loaded; never starts a load.
+  peek(url: string): ImageBitmap | null {
+    const record = this.records.get(url);
+    return record && record.ready ? record.bitmap : null;
+  }
+
   load(url: string): Promise<ImageBitmap | null> {
     return this.track(url).promise;
   }

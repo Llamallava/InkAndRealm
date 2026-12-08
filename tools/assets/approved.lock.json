@@ -13,9 +13,21 @@
     "lod2.svg": "acd112be4f58292becbde2e67e55115137f1d5877738dce77dda35d35feed288",
     "shadow.svg": "ce5972da976c38e2a3de8aad482f68de77f10b110fe2e15b4eb9a2a009427573"
   },
+  "house/cottage/default/v3": {
+    "asset.json": "e542c79d0a16815a05946a49cebed0be5b0262e489ee81f4c320a68ddcb9c17a",
+    "close.svg": "1dca8216359b3330101e7d3f9cab2b9b3d4a6b09627b2b4462e44ffa66daba44",
+    "lod0.svg": "b34e3f079c8860bff96a87c1c1914bb35eaa34988a0a71a416a746d3bc13c002",
+    "lod1.svg": "483179ea4af8fd8884c21cfd54a65b729b398b3183bdedbcc7b540a79e97988a",
+    "lod2.svg": "e1525b6c64827b4d4e85f2f554f39e76706927cea71bdfc4ad469df3cf6a2f2c",
+    "shadow.svg": "dfc4eefc6f9ccfccf11d0a83d1d4b73cede4b1bc58d327172cd28047bcb5e5ef"
+  },
   "land/plains/default/v1": {
     "asset.json": "dcc80dc3ca4d0d490944a040b916d436b283a7d961daa2e2ea224561887a88c1",
     "texture.svg": "463472c10381a418c732246fbbe61749dceb98fc41309e6717842ccfead3365e"
+  },
+  "land/plains/default/v2": {
+    "asset.json": "b93672f10100f0460eb27a7fa49776a336e18908c35dd6279a3043ab3c0796ac",
+    "texture.svg": "cbb5485018033aec53f9df15d680d29a1d39ce8fca5dfb4dd17817e8ed1a554e"
   },
   "tree/oak/default/v1": {
     "asset.json": "14df6e320616f015df670b363a5061339a407fac6de30149fdf5266ae7e4da44",
@@ -23,5 +35,13 @@
     "lod1.svg": "f0a04c16fdb9faf44bdfd484989ae518bbeb5ba189f9705ebd730ba7b97fd85c",
     "lod2.svg": "627514a2baf747409999ae4fb2aa26681e661a9513f77d3024972c2ab0feabb2",
     "shadow.svg": "b5bbfd6f5e9a01199b574fd106ff8e0272d304008de24ffa4c860e7cac5de315"
+  },
+  "tree/oak/default/v3": {
+    "asset.json": "6fbfc8631003500966dad2dd1d8baded40603bcc7ca8d1531eeb66ac68371b9d",
+    "close.svg": "569995a0d97ceee63c15d29eb3a2ad76fb5a2826d3003278c77f72de306250a7",
+    "lod0.svg": "d14958749f437c72e849a0b4b30e4ffa6d3c521b2bf59455b5909e6c1800893e",
+    "lod1.svg": "53cdf65bd57acf667ecc62df9a33b9f7b95159973540237c868affcd4006144a",
+    "lod2.svg": "aeb759f60c661b31fdd2f131d1a22a44143d507267658dcfc87ff96e9ce173da",
+    "shadow.svg": "71d273e1a9922bdb40fdadef900527f86cb34856b66ecb28c19d3c8e862fc72f"
   }
 }
