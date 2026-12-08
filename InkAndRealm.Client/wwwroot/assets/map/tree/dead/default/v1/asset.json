@@ -1,0 +1,42 @@
+{
+  "description": "Dead tree in ink and wash: an 11 m snag of bare silver wood with a snapped top, crooked limbs (some broken short, the rest ending in fine twigs), clinging bark, a knot hole and a fallen limb.",
+  "displayName": "Dead Tree",
+  "generator": null,
+  "image": {
+    "anchor": [
+      252,
+      500
+    ],
+    "height": 660,
+    "unitsPerMeter": 40,
+    "width": 660
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 3
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 7,
+    "height": 11,
+    "width": 7
+  },
+  "status": "approved"
+}

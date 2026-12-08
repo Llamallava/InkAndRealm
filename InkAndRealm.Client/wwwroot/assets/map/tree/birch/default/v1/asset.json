@@ -1,0 +1,42 @@
+{
+  "description": "Silver birch in ink and wash: 15 m, two slender white stems with black lenticels and a dark fissured foot, an airy crown of small leaf clumps with short hanging pendants.",
+  "displayName": "Birch",
+  "generator": null,
+  "image": {
+    "anchor": [
+      232,
+      760
+    ],
+    "height": 1008,
+    "unitsPerMeter": 48,
+    "width": 792
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 2.5
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 7,
+    "height": 15,
+    "width": 7
+  },
+  "status": "approved"
+}

@@ -1,0 +1,42 @@
+{
+  "description": "Tree stump in ink and wash: a short flared drum of furrowed bark with an axe notch, growth rings and cracks on its cut top, a torn splinter, buttress roots, mushrooms, a sprout and moss.",
+  "displayName": "Stump",
+  "generator": null,
+  "image": {
+    "anchor": [
+      112,
+      104
+    ],
+    "height": 176,
+    "unitsPerMeter": 64,
+    "width": 248
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 100,
+      "scale": 2
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 48
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 16
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 1.9,
+    "height": 0.75,
+    "width": 1.9
+  },
+  "status": "approved"
+}

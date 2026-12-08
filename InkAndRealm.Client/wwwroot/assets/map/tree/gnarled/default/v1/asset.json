@@ -1,0 +1,42 @@
+{
+  "description": "Gnarled old tree in ink and wash, withered and half decayed: a thick twisting trunk with burls, a hollow and shelf fungus, roots clawing the ground, contorted limbs with sparse dry tufts and hanging moss.",
+  "displayName": "Gnarled Tree",
+  "generator": null,
+  "image": {
+    "anchor": [
+      344,
+      504
+    ],
+    "height": 672,
+    "unitsPerMeter": 48,
+    "width": 880
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 2.5
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 8,
+    "height": 9,
+    "width": 11
+  },
+  "status": "approved"
+}

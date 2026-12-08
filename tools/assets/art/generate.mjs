@@ -3125,6 +3125,2369 @@ function jungleInk(dir) {
     });
 }
 
+// ---------------------------------------------------------------- TREE KIT (2026-12-08)
+// Shared by the trees drawn on 2026-12-08: pine, birch, willow, cherry blossom, dead, gnarled and stump.
+// Same recipe as the oak (ASSET_GUIDE.md section 5a); these only save repeating the plumbing.
+const SHADE_SIDE = [0.6, 0.8]; // a ribbon's + side faces away from the light, so shade bands go there
+const closeOf = (c, k) => ({ upm: c.upm * k, w: c.w * k, h: c.h * k, ax: c.ax * k, ay: c.ay * k });
+function boundsOf() {
+    const b = [Infinity, Infinity, -Infinity, -Infinity];
+    const t = (p) => { b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0]); b[3] = Math.max(b[3], p[1]); return p; };
+    t.b = b;
+    return t;
+}
+// Warn when the drawing (or its shadow) runs off the canvas.
+function canvasCheck(name, c, b) {
+    const ext = [-c.ax / c.upm, -c.ay / c.upm, (c.w - c.ax) / c.upm, (c.h - c.ay) / c.upm];
+    const msg = `drawing ${b.map(v => v.toFixed(2)).join(",")} canvas ${ext.map(v => v.toFixed(2)).join(",")}`;
+    if (b[0] < ext[0] || b[1] < ext[1] || b[2] > ext[2] || b[3] > ext[3]) console.warn(`${name}: ${msg} EXCEEDS`);
+    else if (argv.includes("--bounds")) console.log(`${name}: ${msg}`);
+}
+// Writes the five files and asset.json of a four-level tree. px = the minScreenPx of close, LOD0 and LOD1.
+function writeTree(dir, c, closeScale, files, fields, px = [360, 96, 24]) {
+    write(dir, files);
+    writeJson(dir, {
+        ...fields,
+        image: { width: c.w, height: c.h, unitsPerMeter: c.upm, anchor: [c.ax, c.ay] },
+        lods: [{ file: "close.svg", minScreenPx: px[0], scale: closeScale },
+            { file: "lod0.svg", minScreenPx: px[1] }, { file: "lod1.svg", minScreenPx: px[2] }, { file: "lod2.svg", minScreenPx: 0 }],
+        shadow: "shadow.svg",
+        generator: null
+    });
+}
+// A soft cast shadow from one path of shapes (all wound clockwise, so overlaps don't double): a solid core
+// plus faint strokes of decreasing width round it.
+// The path is defined once and reused, so the file stays small.
+function softShadow(d, core = 0.42, widths = [0.9, 0.75, 0.6, 0.47, 0.36, 0.26, 0.17, 0.09], step = 0.06) {
+    return `<defs><path id="sd" d="${d}"/></defs><g fill="#000" stroke="#000">`
+        + widths.map(w => `<use href="#sd" opacity="${step}" stroke-width="${ink.f(w)}"/>`).join("")
+        + `<use href="#sd" opacity="${core}" stroke="none"/></g>\n`;
+}
+const contactShadow = (rx, ry, cx = 0.15, cy = 0.08) =>
+    `<ellipse cx="${ink.f(cx)}" cy="${ink.f(cy)}" rx="${ink.f(rx)}" ry="${ink.f(ry)}" fill="url(#ag)"/>\n`;
+const AG_DEFS = `<radialGradient id="ag"><stop offset="0" stop-color="#000" stop-opacity="0.85"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>`;
+
+// Wood as ribbons (trunks, limbs, roots). Each limb: { pts, w: (t) => width, ... }. Adds ws, outline, shade and
+// lit band, with the shade on the side away from the light whichever way the limb runs.
+function woodRibbons(limbs) {
+    for (const L of limbs) {
+        L.ws = L.pts.map((_, i) => L.w(i / (L.pts.length - 1)));
+        L.side = L.side || SHADE_SIDE;
+        L.outline = ink.polyD(ink.band(L.pts, L.ws, -0.5, 0.5, L.side));
+        L.shadeBand = ink.polyD(ink.band(L.pts, L.ws, L.shadeFrom ?? 0.1, 0.5, L.side));
+        L.litBand = ink.polyD(ink.band(L.pts, L.ws, -0.44, L.litTo ?? -0.14, L.side));
+    }
+    return limbs;
+}
+// Broken, tapered strokes along a ribbon at the given width fractions (bark furrows, grain).
+function woodFurrows(r, L, fracs, { len = [2, 4], gap = [1, 2], wob = 0.03, width = (fr) => fr > 0 ? 0.06 : 0.042, freq = 1.3 } = {}) {
+    const out = [];
+    for (const fr of fracs) {
+        let i = Math.floor(r() * 3);
+        while (i < L.pts.length - 2) {
+            const i1 = Math.min(L.pts.length - 1, i + len[0] + Math.floor(r() * (len[1] - len[0] + 1)));
+            const ph = r() * 6;
+            out.push(ink.taperStroke(ink.alongLine(L.pts, L.ws, fr, i, i1, L.side, (j) => Math.sin(j * freq + ph) * wob), width(fr)));
+            i = i1 + gap[0] + Math.floor(r() * (gap[1] - gap[0] + 1));
+        }
+    }
+    return out;
+}
+// Point on a ribbon at centerline index i (fractional allowed) and width fraction fr.
+function woodAt(L, i, fr) {
+    const k = Math.max(0, Math.min(L.pts.length - 1, Math.round(i)));
+    const ns = L._ns || (L._ns = ink.normals(L.pts, L.side));
+    return [L.pts[k][0] + ns[k][0] * L.ws[k] * fr, L.pts[k][1] + ns[k][1] * L.ws[k] * fr];
+}
+
+// ---------------------------------------------------------------- FOLIAGE KIT (2026-12-08)
+// The oak's crown recipe (leaf masses filled with toned sub-clusters, an ink mark under each cluster, hatching
+// in the shade, glints; close-up leaves round every cluster edge and the crown's rim) with its numbers as
+// options, so each tree can shape its own crown. spec = [[x, y, R, extra?], ...]; o = options:
+//   prefix (ids), crownC/crownR (for light), SY, step (sub-cluster grid), subR [min, max], subSize, subSY,
+//   massSize(m), massHeight, massIrregular, hatchSpacing, crossBelow, glintP, markP, order(a, b)
+function foliageKit(r, spec, o) {
+    const { LIGHT, P, dot, clamp: cl, scallopRing, ringPoly, shadedArc, taperStroke, hatch } = ink;
+    const SY = o.SY ?? 0.92;
+    const masses = spec.map(([x, y, R, extra = {}]) => {
+        R *= 0.96 + r() * 0.08;
+        const p = [(x - o.crownC[0]) / o.crownR[0], (y - o.crownC[1]) / o.crownR[1]];
+        return { x, y, R, ...extra, light: cl(0.5 + 0.6 * dot(p, LIGHT) + (extra.light ?? 0), 0, 1), depth: Math.hypot(p[0], p[1]) };
+    }).sort(o.order || ((a, b) => b.depth - a.depth));
+    masses.forEach((m, i) => {
+        m.id = `${o.prefix}${i}`;
+        m.sy = m.sy ?? SY;
+        m.ring = (o.ring || scallopRing)(r, { cx: m.x, cy: m.y, R: m.R, sy: m.sy, size: o.massSize ? o.massSize(m) : 0.5 + m.R * 0.06, height: o.massHeight ?? 0.27, irregular: o.massIrregular ?? 0.09 });
+        m.poly = ringPoly(m.ring);
+        const shift = [LIGHT[0] * m.R * 0.14, LIGHT[1] * m.R * 0.14];
+        const step = o.step ?? 0.95;
+        m.subs = [];
+        for (let gy = -m.R; gy <= m.R; gy += step * 0.87) {
+            for (let gx = -m.R + (Math.round(gy / step) % 2 ? step / 2 : 0); gx <= m.R; gx += step) {
+                const x = gx + (r() - 0.5) * step * 0.47, y = gy + (r() - 0.5) * step * 0.42;
+                if (Math.hypot(x, y / m.sy) > m.R * 0.8) continue;
+                const rel = [x / m.R, y / m.R];
+                const v = 0.5 + 0.55 * dot(rel, LIGHT) + 0.95 * (m.light - 0.5) + (r() - 0.5) * 0.16;
+                const tone = v > 0.64 ? "lit" : v > 0.3 ? "mid" : "shade";
+                const R = o.subR[0] + r() * (o.subR[1] - o.subR[0]);
+                const ring = (o.subRing || scallopRing)(r, { cx: m.x + shift[0] + x, cy: m.y + shift[1] + y * m.sy, R, sy: o.subSY ?? m.sy, size: o.subSize ?? 0.34, height: 0.3, irregular: 0.15 });
+                m.subs.push({ ring, tone, x, y, R, poly: ringPoly(ring, 4) });
+            }
+        }
+        const face = [LIGHT[0] * m.R * 0.25, LIGHT[1] * m.R * 0.25];
+        m.subs.sort((a, b) => Math.hypot(b.x - face[0], b.y - face[1]) - Math.hypot(a.x - face[0], a.y - face[1]));
+        for (const s of m.subs) {
+            const arc = shadedArc(s.ring, -0.15, o.markPer ?? 5);
+            s.mark = arc && r() < (o.markP ?? 0.85) ? taperStroke(arc, (s.tone === "lit" ? 0.045 : 0.055) * (o.markScale ?? 1)) : "";
+        }
+        const q = [m.x + LIGHT[0] * m.R * 0.24, m.y + LIGHT[1] * m.R * 0.24];
+        const core = ringPoly(scallopRing(r, { cx: q[0], cy: q[1], R: m.R * 0.78, sy: m.sy, size: 0.5 }));
+        const bright = m.subs.filter(s => s.tone !== "shade").map(s => s.poly);
+        m.hatch = m.light < 0.62 ? hatch(r, { inside: [m.poly], outside: [core, ...bright], angle: -0.95, spacing: o.hatchSpacing ?? 0.16, drop: 0.1 + m.light * 0.55 }) : [];
+        const edge = ringPoly(scallopRing(r, { cx: m.x + LIGHT[0] * m.R * 0.1, cy: m.y + LIGHT[1] * m.R * 0.1, R: m.R * 0.92, sy: m.sy, size: 0.5 }));
+        m.cross = m.light < (o.crossBelow ?? 0.32) ? hatch(r, { inside: [m.poly], outside: [edge, ...bright], angle: 0.42, spacing: (o.hatchSpacing ?? 0.16) + 0.02, drop: 0.25 }) : [];
+        m.glints = [];
+        for (const s of m.subs.filter(s => s.tone === "lit")) {
+            if (r() > (o.glintP ?? 0.55)) continue;
+            const p = [s.ring.cx + (r() - 0.6) * s.R * 0.8, s.ring.cy - r() * s.R * 0.4], k = (0.09 + r() * 0.05) * (o.glintScale ?? 1);
+            m.glints.push(`M${P([p[0] - k, p[1] + k * 0.2])}Q${P([p[0], p[1] - k * 0.6])} ${P([p[0] + k, p[1] + k * 0.2])}`);
+        }
+    });
+    // Far-zoom (LOD2) tones: one mid and one lit patch per mass, from their own stream.
+    const r2 = rng(o.farSeed ?? 991);
+    for (const m of masses) {
+        const at = (amt) => [m.x + LIGHT[0] * m.R * amt, m.y + LIGHT[1] * m.R * amt];
+        m.farMid = ink.ringD(scallopRing(r2, { cx: at(0.2)[0], cy: at(0.2)[1], R: m.R * 0.76, sy: m.sy, size: 0.7, height: 0.3, irregular: 0.12 }));
+        m.farLit = m.light > 0.3 ? ink.ringD(scallopRing(r2, { cx: at(0.45)[0], cy: at(0.45)[1], R: m.R * (0.25 + m.light * 0.25), sy: m.sy, size: 0.6, height: 0.3 })) : "";
+    }
+    return masses;
+}
+// Close-up decoration of a crown made by foliageKit: leaves (any <defs> shapes) round every cluster's edge
+// and a few inside it, finer hatching, and a leafy fringe on each mass and on the crown's outline.
+// c = { ids, tones: {lit|mid|shade: [facing, side, away, inside]}, size: [min, range], skip, inner, root,
+//       veinId, veinTone(tone), rimFills(m), fringeFill, hatchSpacing, blockers }
+function foliageClose(r3, masses, c) {
+    const { LIGHT, dot, scallopRing, ringPoly, hatch, norm, useAt, mix, INK } = ink;
+    const pick = () => c.ids[Math.floor(r3() * c.ids.length)];
+    const sz = () => c.size[0] + r3() * c.size[1];
+    for (const m of masses) for (const s of m.subs) {
+        const groups = [[], [], [], []], veins = [];
+        for (const p of ringPoly(s.ring, 2)) {
+            if (r3() < (c.skip ?? 0.22)) continue;
+            const nrm = norm([p[0] - s.ring.cx, (p[1] - s.ring.cy) / m.sy]);
+            const facing = dot(nrm, LIGHT);
+            const ang = (c.angle ? c.angle(nrm, r3) : Math.atan2(nrm[1], nrm[0]) + (r3() - 0.5) * 1.1), size = sz();
+            const base = [p[0] - Math.cos(ang) * size * (c.root ?? 0.6), p[1] - Math.sin(ang) * size * (c.root ?? 0.6)];
+            groups[facing > 0.2 ? 0 : facing > -0.3 ? 1 : 2].push(useAt(pick(), base[0], base[1], ang, size));
+            if (c.veinId && facing > -0.1 && r3() < 0.4) veins.push(useAt(c.veinId, base[0], base[1], ang, size));
+        }
+        for (let k = 0; k < (c.inner ?? 4); k++) {
+            const a = r3() * Math.PI * 2, d = s.R * (0.1 + r3() * 0.5);
+            const ang = c.angle ? c.angle([Math.cos(a), Math.sin(a)], r3) : 0.6 + (r3() - 0.5) * 2.4;
+            groups[3].push(useAt(pick(), s.ring.cx + Math.cos(a) * d, s.ring.cy + Math.sin(a) * d, ang, sz() * 0.92));
+        }
+        const tones = c.tones[s.tone];
+        s.leafSvg = `<g stroke="${INK}" stroke-width="${c.strokeW ?? 0.07}" stroke-opacity="0.55">`
+            + [3, 2, 1, 0].filter(g => groups[g].length).map(g => `<g fill="${tones[g]}">${groups[g].join("")}</g>`).join("") + "</g>"
+            + (veins.length ? `<g fill="none" stroke="${c.veinTone ? c.veinTone(s.tone) : INK}" stroke-width="0.06" opacity="0.45">${veins.join("")}</g>` : "");
+    }
+    for (const m of masses) {
+        const q = [m.x + LIGHT[0] * m.R * 0.24, m.y + LIGHT[1] * m.R * 0.24];
+        const core = ringPoly(scallopRing(r3, { cx: q[0], cy: q[1], R: m.R * 0.78, sy: m.sy, size: 0.5 }));
+        m.hatchClose = m.light < 0.62 ? hatch(r3, { inside: [m.poly], outside: [core], angle: -0.95, spacing: c.hatchSpacing ?? 0.085, drop: 0.2 + m.light * 0.5, minLen: 0.08 }) : [];
+    }
+    const blockers = c.blockers || masses.map(m => m.poly);
+    for (const [mi, m] of masses.entries()) {
+        // the crown's own outline: leaves poking out where no other mass covers it
+        m.fringe = { lit: [], mid: [], shade: [] };
+        for (const p of ringPoly(m.ring, 3)) {
+            if (blockers.some((poly) => poly !== m.poly && ink.inPoly(p, poly)) || r3() < 0.4) continue;
+            const nrm = norm([p[0] - m.x, (p[1] - m.y) / m.sy]);
+            const facing = dot(nrm, LIGHT);
+            const ang = c.angle ? c.angle(nrm, r3) : Math.atan2(nrm[1], nrm[0]) + (r3() - 0.5) * 1.3, size = sz();
+            const base = [p[0] - Math.cos(ang) * size * 0.45, p[1] - Math.sin(ang) * size * 0.45];
+            m.fringe[facing > 0.25 ? "lit" : facing > -0.35 ? "mid" : "shade"].push(useAt(pick(), base[0], base[1], ang, size));
+        }
+        // the mass's own edge, painted right after its wash
+        const g = { lit: [], mid: [], shade: [] };
+        for (const p of ringPoly(m.ring, 3)) {
+            if (r3() < 0.3) continue;
+            const nrm = norm([p[0] - m.x, (p[1] - m.y) / m.sy]);
+            const facing = dot(nrm, LIGHT);
+            const ang = c.angle ? c.angle(nrm, r3) : Math.atan2(nrm[1], nrm[0]) + (r3() - 0.5) * 1.2, size = sz() * 1.05;
+            const base = [p[0] - Math.cos(ang) * size * 0.6, p[1] - Math.sin(ang) * size * 0.6];
+            g[facing > 0.3 ? "lit" : facing > -0.25 ? "mid" : "shade"].push(useAt(pick(), base[0], base[1], ang, size));
+        }
+        const fills = c.rimFills(m);
+        m.rimLeaves = `<g stroke="${INK}" stroke-width="${c.strokeW ?? 0.07}" stroke-opacity="0.6">`
+            + Object.entries(g).filter(([, u]) => u.length).map(([t, u]) => `<g fill="${fills[t]}">${u.join("")}</g>`).join("") + "</g>";
+    }
+}
+// <defs> for a set of masses: each mass's outline and its clip, plus one clip of all of them (`clipId`).
+function foliageDefs(masses, clipId, extraUses = "") {
+    return masses.map(m => `<path id="${m.id}" d="${ink.ringD(m.ring)}"/><clipPath id="k${m.id}"><use href="#${m.id}"/></clipPath>`).join("\n")
+        + `\n<clipPath id="${clipId}">${extraUses}${masses.map(m => `<use href="#${m.id}"/>`).join("")}</clipPath>`;
+}
+// Paints a set of masses back to front at one level (0..2; close = LOD0 plus close-up detail). o = { pal:
+// {deep, shade, mid, lit, glint, castWash}, lw, sh, clipId, cast: [dx, dy], fringeFill, strokeW }
+function foliagePaint(masses, level, close, o) {
+    const { INK, f, mix, segsD, ringD } = ink;
+    const tr = (v) => `translate(${f(v[0])} ${f(v[1])})`;
+    const pal = o.pal, lw = o.lw[level], sh = o.sh[level];
+    const toneFill = { shade: pal.shade, mid: pal.mid, lit: pal.lit };
+    let s = `<g fill="none" stroke="${INK}" stroke-width="${f(lw * 2)}">${masses.map(m => `<use href="#${m.id}"/>`).join("")}</g>\n`;
+    if (close && o.fringeFill) {
+        s += `<g stroke="${INK}" stroke-width="${o.strokeW ?? 0.09}">`
+            + ["lit", "mid", "shade"].map(t => { const u = masses.map(m => m.fringe[t].join("")).join(""); return u ? `<g fill="${o.fringeFill[t]}">${u}</g>` : ""; }).join("") + "</g>\n";
+    }
+    for (const m of masses) {
+        if (level < 2 && o.clipId) s += `<g clip-path="url(#${o.clipId})"><use href="#${m.id}" transform="${tr(o.cast ?? [0.26, 0.36])}" fill="${pal.castWash}" opacity="0.45"/></g>`;
+        s += `<use href="#${m.id}" transform="${tr(sh)}" fill="${INK}"/>`;
+        s += `<use href="#${m.id}" fill="${m.fill || mix(pal.deep, pal.shade, 0.4 + m.light)}"/>`;
+        if (close) s += m.rimLeaves;
+        if (level < 2) {
+            s += `<g clip-path="url(#k${m.id})">`;
+            let run = null, d = "";
+            const flush = () => { if (run) s += `<path d="${d}" fill="${(m.toneFill || toneFill)[run]}"/>`; d = ""; };
+            for (const sub of m.subs) {
+                if (close) {
+                    s += `<path d="${ringD(sub.ring)}" fill="${(m.toneFill || toneFill)[sub.tone]}"/>${sub.leafSvg}`;
+                    if (sub.mark) s += `<path d="${sub.mark}" fill="${INK}" opacity="0.85"/>`;
+                    continue;
+                }
+                if (sub.tone !== run) { flush(); run = sub.tone; }
+                d += ringD(sub.ring);
+                if (level === 0 && sub.mark) { flush(); s += `<path d="${sub.mark}" fill="${INK}" opacity="0.85"/>`; run = null; }
+            }
+            flush();
+            s += "</g>";
+        } else {
+            s += `<g clip-path="url(#k${m.id})"><path d="${m.farMid}" fill="${(m.toneFill || toneFill).mid}"/>`
+                + (m.farLit ? `<path d="${m.farLit}" fill="${(m.toneFill || toneFill).lit}"/>` : "") + "</g>";
+        }
+        if (close) {
+            if (m.hatchClose.length) s += `<path d="${segsD(m.hatchClose)}" fill="none" stroke="${INK}" stroke-width="0.02" opacity="0.6"/>`;
+            if (m.cross.length) s += `<path d="${segsD(m.cross)}" fill="none" stroke="${INK}" stroke-width="0.018" opacity="0.5"/>`;
+        } else if (level === 0) {
+            if (m.hatch.length) s += `<path d="${segsD(m.hatch)}" fill="none" stroke="${INK}" stroke-width="0.032" opacity="0.7"/>`;
+            if (m.cross.length) s += `<path d="${segsD(m.cross)}" fill="none" stroke="${INK}" stroke-width="0.028" opacity="0.6"/>`;
+            if (m.glints.length) s += `<path d="${m.glints.join("")}" fill="none" stroke="${pal.glint}" stroke-width="0.05"/>`;
+        }
+        s += "\n";
+    }
+    return s;
+}
+// Paints wood ribbons (woodRibbons) at one level: ink under all of them, then each one's washes in order.
+// o = { pal: {lit, mid, shade}, lw, sh, extra(L, level) => svg after each ribbon's washes }
+function woodPaint(limbs, level, o) {
+    const { INK, f } = ink;
+    const tr = (v) => `translate(${f(v[0])} ${f(v[1])})`;
+    const lw = o.lw[level], sh = o.sh[level];
+    let s = `<g fill="${INK}" stroke="${INK}" stroke-width="${f(lw * 2)}">`
+        + limbs.map(L => `<path d="${L.outline}"/><path transform="${tr([sh[0] * 0.8, sh[1] * 0.3])}" d="${L.outline}"/>`).join("") + "</g>\n";
+    for (const L of limbs) {
+        const p = L.pal || o.pal;
+        s += `<path d="${L.outline}" fill="${p.mid}"/><path d="${L.shadeBand}" fill="${p.shade}"/>`;
+        if (level < 2) s += `<path d="${L.litBand}" fill="${p.lit}"/>`;
+        if (o.extra) s += o.extra(L, level);
+        s += "\n";
+    }
+    return s;
+}
+
+// ---------------------------------------------------------------- PINE (2026-12-08)
+// A tall conifer: whorls of drooping needle sprays built in 3D around the trunk and lit by the shared sun, so
+// each spray's tone comes from which way it faces. Each whorl is inked as one skirt (heavier toward the
+// lower-right), each spray shows a dark underside lip, and every whorl throws a wash onto the one below.
+// Close-up: combed needle tufts along every spray edge, hanging cones and plated bark.
+function pineInk(dir) {
+    const { INK, f, P, polyD, mix, hatch, segsD, taperStroke, bezier, clamp: cl, lerp, inPoly, clockwise } = ink;
+    const c = { upm: 40, w: 640, h: 960, ax: 180, ay: 744 };
+    const CLOSE = 3, cClose = closeOf(c, CLOSE);
+    const r = rng(18211);
+    const pal = {
+        deep: "#15221a", under: "#1f3327", shade: "#2e4a37", mid: "#4a6d48", lit: "#759757", glint: "#b6cb8b",
+        castWash: "#0b150e",
+        barkLit: "#a9784f", barkMid: "#7c5237", barkShade: "#4b3123", plate: "#93653f",
+        cone: "#76512f", coneLit: "#a67b4b", coneShade: "#4a321e"
+    };
+    const tr = (v) => `translate(${f(v[0])} ${f(v[1])})`;
+    const track = boundsOf();
+    const proj = (p) => track(P3(p[0], p[1], p[2]));
+    const H = 18, Z0 = 4.0, RMAX = 3.55;
+
+    // ---- Whorls, bottom to top. Spacing tightens and radius shrinks toward the apex.
+    const tiers = [];
+    for (let z = Z0; z < H - 1.05;) {
+        const u = (z - Z0) / (H - Z0);
+        const R = RMAX * Math.pow(1 - u, 1.0) * (0.93 + r() * 0.12) + 0.22;
+        tiers.push({ z, R, u });
+        z += lerp(1.5, 0.62, u) * (0.88 + r() * 0.24);
+    }
+    let sprayId = 0;
+    for (const t of tiers) {
+        const n = Math.round(lerp(11, 6, t.u));
+        const a0 = r() * TAU;
+        t.sprays = [];
+        for (let i = 0; i < n; i++) {
+            if (t.u > 0.1 && r() < 0.07) continue; // the odd missing branch keeps the whorls from looking stamped
+            const th = a0 + (i + (r() - 0.5) * 0.45) * TAU / n;
+            const L = t.R * (0.82 + r() * 0.26);
+            t.sprays.push({
+                id: `s${sprayId++}`, tier: t, th, L, z: t.z,
+                rise: 0.1 + r() * 0.08, droop: 0.34 + r() * 0.12 + t.u * 0.05,
+                W: 0.22 * L + 0.2 * Math.min(1, L / 2), small: Math.min(1, L / 1.6), bend: (r() - 0.5) * 0.4, seed: Math.floor(r() * 1e9)
+            });
+        }
+        // Back (north) sprays first, so the ones facing the viewer lap over them.
+        t.sprays.sort((a, b) => Math.sin(b.th) - Math.sin(a.th));
+    }
+    const allSprays = tiers.flatMap(t => t.sprays);
+
+    // 3D along a spray: centerline, horizontal side vector and half-width.
+    const sp3 = (b, s) => {
+        const d = 0.12 + b.L * s, bend = Math.sin(Math.PI * s) * b.bend;
+        return [Math.cos(b.th) * d - Math.sin(b.th) * bend, Math.sin(b.th) * d + Math.cos(b.th) * bend, b.z + b.L * (b.rise * s - b.droop * s * s)];
+    };
+    const side3 = (b) => [-Math.sin(b.th), Math.cos(b.th), 0];
+    // A frond: narrow at the trunk, widest about two-thirds out, then drawing in to a blunt, ragged point.
+    const wAt = (b, s) => s <= 0.64
+        ? b.W * (0.18 + 0.82 * Math.pow(Math.max(0, s) / 0.64, 0.7))
+        : b.W * Math.max(0, 1 - ((s - 0.64) / 0.4) ** 1.5);
+    // The spray's top as a 3D outline: forward-swept needle teeth along both edges and round the end, each
+    // tooth hanging a little (needle tips droop). `pitch` = tooth spacing in meters.
+    function spray3(b, pitch, rr, droopTip = 0.12) {
+        const teeth = Math.max(3, Math.round(b.L / pitch));
+        const K = teeth * 2, sv = side3(b), left = [], right = [];
+        for (let k = 0; k <= K; k++) {
+            const tooth = k % 2 === 1;
+            const s = Math.min(1, k / K + (tooth ? 0.45 / K : 0) + (rr() - 0.5) * 0.25 / K);
+            for (const [arr, sg] of [[left, 1], [right, -1]]) {
+                // teeth of uneven length: now and then a longer side branchlet
+                const out = tooth ? 0.98 + rr() ** 2 * 0.22 + (rr() < 0.14 ? 0.2 : 0) : 0.76 + rr() * 0.08;
+                const p = sp3(b, s);
+                const w = Math.max(wAt(b, s), 0.06) * out * sg;
+                arr.push([p[0] + sv[0] * w, p[1] + sv[1] * w, p[2] - (tooth ? droopTip : 0)]);
+            }
+        }
+        const tip = sp3(b, 1.03);
+        tip[2] -= droopTip;
+        return { left, right, tip, ring: [sp3(b, 0), ...left, tip, ...right.reverse()] };
+    }
+    // Tone from the sun: the spray's top slopes down and outward along its branch.
+    for (const b of allSprays) {
+        const nrm = v3.norm([Math.cos(b.th) * 0.55, Math.sin(b.th) * 0.55, 1]);
+        b.sun = v3.dot(nrm, SUN_DIR) + (r() - 0.5) * 0.05 - b.tier.u * 0.0;
+    }
+    const sunVals = allSprays.map(b => b.sun).sort((a, b) => a - b);
+    const q = (p) => sunVals[Math.floor(p * (sunVals.length - 1))];
+    const litCut = q(0.58), midCut = q(0.26);
+    for (const b of allSprays) b.tone = b.sun > litCut ? "lit" : b.sun > midCut ? "mid" : "shade";
+    const toneFill = { lit: pal.lit, mid: pal.mid, shade: pal.shade };
+
+    // Per-level geometry: tooth pitch (m) and the underside lip's depth. The lip is its own shape with a
+    // different, coarser fringe, hanging below the top: the needles under the branch.
+    const LV = {
+        close: { pitch: 0.17, lip: 0.24 }, 0: { pitch: 0.21, lip: 0.24 }, 1: { pitch: 0.42, lip: 0.28 }, 2: { pitch: 0.9, lip: 0.34 }
+    };
+    function geometry(key) {
+        const g = {};
+        for (const b of allSprays) {
+            const rr = rng(b.seed + (key === 2 ? 7 : key === 1 ? 5 : 0));
+            const s3 = spray3(b, LV[key].pitch, rr, 0.12 * b.small);
+            const pts = s3.ring.map(proj);
+            const lip3 = spray3(b, LV[key === "close" ? 0 : key].pitch * 1.45, rng(b.seed + 11), 0.2 * b.small);
+            const lipPts = lip3.ring.map(p => proj([p[0], p[1], p[2] - LV[key].lip * (0.4 + 0.6 * b.small)]));
+            // The edge turned away from the light: where the ink mark goes.
+            const lp = s3.left.map(proj), rp = s3.right.map(proj);
+            const score = (ps) => ps.reduce((a, p) => a + p[0] * 0.6 + p[1] * 0.8, 0) / ps.length;
+            const shadeEdge = score(lp) > score(rp) ? lp : rp;
+            g[b.id] = { pts, d: polyD(pts), lip: polyD(lipPts), lipPts, shadeEdge };
+        }
+        return g;
+    }
+    const G = { close: geometry("close"), 0: geometry(0), 1: geometry(1), 2: geometry(2) };
+
+    // ---- Trunk, the dark heart of the crown, the leader.
+    const trunk = woodRibbons([{ pts: bezier([0, 0.12], [0.02, -4], [-0.02, -10], [0, -H + 1.3], 24), w: (t) => lerp(0.6, 0.1, t) + 0.5 * (1 - t) ** 14 }])[0];
+    const roots = woodRibbons([
+        { pts: bezier([-0.2, -0.25], [-0.45, -0.05], [-0.62, 0.08], [-0.85, 0.12], 6), w: (t) => lerp(0.3, 0.05, t) },
+        { pts: bezier([0.22, -0.25], [0.45, -0.04], [0.62, 0.06], [0.9, 0.1], 6), w: (t) => lerp(0.3, 0.05, t) }
+    ]);
+    const wood = [...roots, trunk];
+    const plates = woodFurrows(r, trunk, [-0.3, -0.05, 0.2, 0.38], { len: [1, 2], gap: [1, 1], width: (fr) => fr > 0 ? 0.06 : 0.04 });
+    const trunkHatch = hatch(r, { inside: [ink.band(trunk.pts.slice(0, 6), trunk.ws.slice(0, 6), 0.14, 0.5, trunk.side)], angle: -0.95, spacing: 0.1, drop: 0.15, minLen: 0.05 });
+    // The crown's dark core: a narrow cone inside the whorls, seen through the gaps between sprays.
+    const coreL = [], coreR = [];
+    for (let k = 0; k <= 12; k++) {
+        const z = lerp(Z0 - 0.1, H - 0.6, k / 12), rad = (RMAX * 0.55) * Math.pow(1 - k / 12, 0.9) + 0.12;
+        coreL.push([-rad, -z]); coreR.push([rad, -z + 0.12]);
+    }
+    const core = [...coreL, ...coreR.reverse()];
+    // The leader: a slender top shoot with a few short tufts.
+    const leader = (() => {
+        const top = [0.03, -H], base = -H + 1.5, pts = [], N = 10;
+        const wl = (k) => 0.2 * (1 - k / N) ** 0.8 * (k % 2 ? 1 : 0.4);
+        for (let k = 0; k <= N; k++) pts.push([-wl(k) + 0.03 * k / N, lerp(base, top[1], k / N) + (k % 2 ? 0.1 : 0)]);
+        const right = [];
+        for (let k = 0; k <= N; k++) right.push([wl(k) * 1.1 + 0.03 * k / N, lerp(base, top[1], k / N) + (k % 2 ? 0.13 : 0.03)]);
+        const all = [...pts, top, ...right.reverse()];
+        all.forEach(track);
+        const litHalf = [...pts, top, [0.04, base + 0.1]];
+        return { d: polyD(all), lit: polyD(litHalf) };
+    })();
+
+    // Hatching per whorl: its shade sprays, outside its lit and mid ones (LOD0 and close-up spacing).
+    for (const t of tiers) {
+        const shadePolys = t.sprays.filter(b => b.tone === "shade").map(b => G[0][b.id].pts);
+        const brightPolys = t.sprays.filter(b => b.tone !== "shade").map(b => G[0][b.id].pts);
+        t.hatch = shadePolys.length ? hatch(r, { inside: shadePolys, outside: brightPolys, angle: -0.95, spacing: 0.16, drop: 0.2, minLen: 0.12 }) : [];
+        t.cross = shadePolys.length && t.u < 0.6 ? hatch(r, { inside: shadePolys.filter((_, i) => i % 2 === 0), outside: brightPolys, angle: 0.42, spacing: 0.2, drop: 0.45, minLen: 0.15 }) : [];
+    }
+    // Glints: short pale strokes along the lit sprays' upper edges.
+    const glints = [];
+    for (const b of allSprays.filter(b => b.tone === "lit")) {
+        for (const s of [0.45, 0.7]) {
+            if (r() < 0.5) continue;
+            const a = proj(sp3(b, s - 0.04)), e = proj(sp3(b, s + 0.04));
+            const off = [-0.08, -0.1];
+            glints.push(`M${P([a[0] + off[0], a[1] + off[1]])}L${P([e[0] + off[0], e[1] + off[1]])}`);
+        }
+    }
+    // Cones: hanging under the front sprays of the upper-middle whorls.
+    const cones = [];
+    for (const t of tiers.filter(t => t.u > 0.45 && t.u < 0.85)) {
+        for (const b of t.sprays) {
+            if (Math.sin(b.th) > -0.5 || r() < 0.6) continue;
+            const p = proj(sp3(b, 0.88 + r() * 0.08));
+            cones.push({ tier: t, x: p[0] + (r() - 0.5) * 0.25, y: p[1] + 0.42, a: (r() - 0.5) * 0.4 });
+        }
+    }
+
+    // ---- Close-up: needle tufts (one fan shape in <defs>), plated bark, scales on the cones. Own stream.
+    const r3 = rng(18233);
+    const tuftDef = (() => {
+        let d = "";
+        for (const a of [-0.5, -0.25, 0, 0.22, 0.48]) d += `M0 0L${f(Math.cos(a))} ${f(Math.sin(a))}`;
+        return `<path id="pn" d="${d}"/>`;
+    })();
+    const later = (t) => tiers.filter(o => o.z > t.z).flatMap(o => o.sprays.map(b => G.close[b.id].pts));
+    for (const t of tiers) {
+        const above = later(t);
+        for (const [bi, b] of t.sprays.entries()) {
+            // hidden under a whorl above, or a spray of this whorl painted later: not drawn
+            const cover = [...above, ...t.sprays.slice(bi + 1).map(o => G.close[o.id].pts)];
+            const light = [], dark = [];
+            const sv = side3(b);
+            for (let s = 0.1; s < 1; s += 0.034 + r3() * 0.014) {
+                for (const sg of [1, -1]) {
+                    const w = wAt(b, s);
+                    const c0 = sp3(b, s), e3 = sp3(b, Math.min(1, s + 0.06));
+                    const base3 = [c0[0] + sv[0] * w * sg * 0.3, c0[1] + sv[1] * w * sg * 0.3, c0[2]];
+                    const tip3 = [e3[0] + sv[0] * w * sg * 0.95, e3[1] + sv[1] * w * sg * 0.95, e3[2]];
+                    const a = P3(...base3), e = P3(...tip3);
+                    if (cover.some(poly => inPoly(a, poly))) continue;
+                    const ang = Math.atan2(e[1] - a[1], e[0] - a[0]), len = Math.hypot(e[0] - a[0], e[1] - a[1]);
+                    if (len < 0.08) continue;
+                    const use = ink.useAt("pn", a[0], a[1], ang, len * (0.9 + r3() * 0.2));
+                    (b.tone === "lit" ? (r3() < 0.4 ? light : dark) : b.tone === "mid" ? (r3() < 0.22 ? light : dark) : (r3() < 0.08 ? light : dark)).push(use);
+                }
+            }
+            b.tufts = { light: light.join(""), dark: dark.join("") };
+        }
+    }
+    const platesClose = woodFurrows(r3, trunk, [-0.4, -0.25, -0.1, 0.05, 0.2, 0.33, 0.45], { len: [1, 1], gap: [0, 1], width: (fr) => fr > 0.1 ? 0.045 : 0.03, wob: 0.04 });
+    const barkCracks = [];
+    const tn = ink.normals(trunk.pts, trunk.side);
+    for (let k = 0; k < 40; k++) {
+        const i = Math.floor(r3() * 9), fr = -0.4 + r3() * 0.85;
+        const p = woodAt(trunk, i, fr), len = 0.07 + r3() * 0.1;
+        barkCracks.push(taperStroke([[p[0] - tn[i][0] * len / 2, p[1] - tn[i][1] * len / 2 + 0.01], [p[0], p[1] + 0.02], [p[0] + tn[i][0] * len / 2, p[1] + tn[i][1] * len / 2]], 0.028));
+    }
+
+    const coneSvg = (cn, level, close) => {
+        const rx = 0.1, ry = 0.21;
+        let s = `<g transform="translate(${f(cn.x)} ${f(cn.y)})rotate(${Math.round(cn.a * 57.3)})">`;
+        s += `<ellipse cx=".03" cy=".04" rx="${rx}" ry="${ry}" fill="${INK}"/><ellipse rx="${rx}" ry="${ry}" fill="${pal.cone}" stroke="${INK}" stroke-width=".03"/>`;
+        if (level === 0) {
+            s += `<path d="M.02 -.22A.12 .24 0 0 1 .02 .23Q.11 0 .02 -.22Z" fill="${pal.coneShade}"/><ellipse cx="-.05" cy="-.06" rx=".04" ry=".09" fill="${pal.coneLit}"/>`;
+            if (close) {
+                let d = "";
+                for (let k = -3; k <= 3; k++) { const y = k * 0.06; d += `M${f(-rx * 0.9 * Math.sqrt(1 - (y / ry) ** 2))} ${f(y - 0.02)}Q0 ${f(y + 0.04)} ${f(rx * 0.9 * Math.sqrt(1 - (y / ry) ** 2))} ${f(y - 0.02)}`; }
+                s += `<path d="${d}" fill="none" stroke="${INK}" stroke-width=".018" opacity=".7"/>`;
+            }
+        }
+        return s + "</g>";
+    };
+
+    // level 0..2 = LOD0..LOD2; close = LOD0 plus the close-up detail.
+    function lod(level, close = false) {
+        const g = G[close ? "close" : level];
+        const lip = LV[close ? "close" : level].lip;
+        const lw = [0.05, 0.12, 0.28][level];
+        const sh = [[0.06, 0.08], [0.13, 0.16], [0.24, 0.3]][level];
+        let defs = allSprays.map(b => `<path id="${b.id}" d="${g[b.id].d}"/><path id="l${b.id}" d="${g[b.id].lip}"/>`).join("\n");
+        defs += `\n<path id="core" d="${polyD(core)}"/>`;
+        defs += `\n<clipPath id="crown"><use href="#core"/>${allSprays.map(b => `<use href="#${b.id}"/>`).join("")}</clipPath>`;
+        if (close) defs += "\n" + tuftDef;
+        let s = "";
+        // 0. LOD2: one ink pass round the whole silhouette, under everything.
+        if (level === 2) {
+            s += `<g fill="none" stroke="${INK}" stroke-width="${f(lw * 2)}">${allSprays.map(b => `<use href="#${b.id}"/><use href="#l${b.id}"/>`).join("")}<path d="${leader.d}"/></g>\n`;
+            s += `<g fill="${INK}" transform="${tr(sh)}">${allSprays.map(b => `<use href="#${b.id}"/><use href="#l${b.id}"/>`).join("")}</g>\n`;
+        }
+        // 1. The dark core, the trunk through it, then the core's shade over the trunk.
+        s += `<use href="#core" fill="${pal.deep}"/>\n`;
+        s += `<g fill="${INK}" stroke="${INK}" stroke-width="${f(lw * 1.6)}">` + wood.map(L => `<path d="${L.outline}"/><path transform="${tr([sh[0] * 0.8, sh[1] * 0.3])}" d="${L.outline}"/>`).join("") + "</g>\n";
+        for (const L of wood) {
+            s += `<path d="${L.outline}" fill="${pal.barkMid}"/><path d="${L.shadeBand}" fill="${pal.barkShade}"/>`;
+            if (level < 2) s += `<path d="${L.litBand}" fill="${pal.barkLit}"/>`;
+        }
+        if (level === 0) {
+            s += `<path d="${(close ? platesClose : plates).join("")}" fill="${INK}" opacity=".8"/>`;
+            s += `<path d="${segsD(trunkHatch)}" fill="none" stroke="${INK}" stroke-width=".025" opacity=".6"/>`;
+            if (close) s += `<path d="${barkCracks.join("")}" fill="${INK}" opacity=".6"/>`;
+        }
+        s += `\n<use href="#core" fill="${pal.deep}" opacity=".55"/>\n`;
+        // 2. Whorls, bottom to top.
+        for (const t of tiers) {
+            const ids = t.sprays.map(b => b.id);
+            if (level < 2) {
+                // the whorl's wash thrown onto the whorls below
+                s += `<g clip-path="url(#crown)"><g transform="${tr([0.22, 0.42])}" fill="${pal.castWash}" opacity=".45">${ids.map(id => `<use href="#${id}"/>`).join("")}</g></g>`;
+                // ink: lit-side width all round, then the heavy copy toward the lower-right, under the whorl's fills
+                s += `<g fill="none" stroke="${INK}" stroke-width="${f(lw * 2)}">${ids.map(id => `<use href="#${id}"/><use href="#l${id}"/>`).join("")}</g>`;
+                s += `<g fill="${INK}" transform="${tr(sh)}">${ids.map(id => `<use href="#${id}"/><use href="#l${id}"/>`).join("")}</g>`;
+            }
+            // All the whorl's undersides first, so they show only along its outer fringe, not between its sprays.
+            s += `<g fill="${pal.under}">${t.sprays.map(b => `<use href="#l${b.id}"/>`).join("")}</g>`;
+            if (close) s += cones.filter(cn => cn.tier === t).map(cn => coneSvg(cn, level, close)).join("");
+            for (const b of t.sprays) {
+                s += `<use href="#${b.id}" fill="${toneFill[b.tone]}"/>`;
+                if (level === 0) {
+                    const e = g[b.id].shadeEdge, n0 = Math.floor(e.length * 0.3), n1 = Math.ceil(e.length * 0.9);
+                    if (b.tone === "shade" || (b.tone === "mid" && Math.sin(b.th) < 0)) s += `<path d="${taperStroke(e.slice(n0, n1), 0.045)}" fill="${INK}" opacity=".7"/>`;
+                    if (close && b.tufts.dark) s += `<g fill="none" stroke="${INK}" stroke-width=".055" opacity="${b.tone === "shade" ? 0.6 : 0.5}">${b.tufts.dark}</g>`;
+                    if (close && b.tufts.light) s += `<g fill="none" stroke="${b.tone === "lit" ? mix(pal.lit, pal.glint, 0.55) : mix(pal.mid, pal.lit, 0.8)}" stroke-width=".055" opacity=".8">${b.tufts.light}</g>`;
+                }
+            }
+            if (level === 0) {
+                if (t.hatch.length) s += `<path d="${segsD(t.hatch)}" fill="none" stroke="${INK}" stroke-width="${close ? 0.022 : 0.03}" opacity=".6"/>`;
+                if (t.cross.length) s += `<path d="${segsD(t.cross)}" fill="none" stroke="${INK}" stroke-width="${close ? 0.02 : 0.026}" opacity=".5"/>`;
+            }
+            s += "\n";
+        }
+        if (level === 0 && !close && glints.length) s += `<path d="${glints.join("")}" fill="none" stroke="${pal.glint}" stroke-width=".05" opacity=".85"/>\n`;
+        // 3. The leader.
+        s += `<path d="${leader.d}" fill="${INK}" stroke="${INK}" stroke-width="${f(lw * 1.3)}"/><path d="${leader.d}" transform="${tr([sh[0] * 0.6, sh[1] * 0.6])}" fill="${INK}"/>`;
+        s += `<path d="${leader.d}" fill="${pal.mid}"/><path d="${leader.lit}" fill="${pal.lit}"/>\n`;
+        return doc(close ? cClose : c, s, defs);
+    }
+
+    // Cast shadow: every spray outline thrown by the shared sun, the trunk as a band, a contact shadow.
+    function shadow() {
+        let d = "";
+        for (const b of allSprays) {
+            const s3 = spray3(b, 5, rng(b.seed + 3));
+            d += polyD(clockwise(s3.ring.map(p => track(SUN3(p[0], p[1], p[2])))));
+        }
+        const A = [], B = [];
+        for (let k = 0; k <= 16; k++) {
+            const z = (H - 2) * k / 16, rad = lerp(0.3, 0.06, k / 16), p = SUN3(0, 0, z);
+            A.push([p[0] + 0.7 * rad, p[1] - 0.35 * rad]); B.push([p[0] - 0.7 * rad, p[1] + 0.35 * rad]);
+        }
+        d += polyD(clockwise([...A, ...B.reverse()]));
+        return doc(c, softShadow(d) + contactShadow(1.1, 0.4), AG_DEFS);
+    }
+
+    const files = { "close.svg": lod(0, true), "lod0.svg": lod(0), "lod1.svg": lod(1), "lod2.svg": lod(2), "shadow.svg": shadow() };
+    canvasCheck("pine", c, track.b);
+    writeTree(dir, c, CLOSE, files, {
+        displayName: "Pine",
+        description: "Tall conifer in ink and wash: 18 m, a narrow cone of drooping needle whorls over a short, plated red-brown trunk.",
+        size: { width: 7, depth: 7, height: 18 }
+    });
+}
+
+// ---------------------------------------------------------------- BIRCH (2026-12-08)
+// A silver birch: two slender white stems from one foot, ringed with black lenticels and black and fissured at
+// the base; a narrow, airy crown of small leaf clumps that follow the branches, with gaps between them, and
+// short leafy pendants hanging from the outer clumps (the weeping habit). Some clumps sit behind the stems
+// and some in front, so the white wood threads through the crown.
+function birchInk(dir) {
+    const { INK, f, polyD, mix, hatch, segsD, taperStroke, bezier, lerp, ellipseD, scallopRing, ringD, ringPoly, clockwise, LIGHT, dot } = ink;
+    const c = { upm: 48, w: 792, h: 1008, ax: 232, ay: 760 };
+    const CLOSE = 2.5, cClose = closeOf(c, CLOSE);
+    const r = rng(23017);
+    const pal = {
+        deep: "#2a3b1f", shade: "#4f6c33", mid: "#83a046", lit: "#b4c867", glint: "#e4ebb0", castWash: "#1b2610",
+        barkLit: "#f2ede1", barkMid: "#d9d2c2", barkShade: "#a59e90", dark: "#3d3833", darkLit: "#6b635a"
+    };
+    const tr = (v) => `translate(${f(v[0])} ${f(v[1])})`;
+    const track = boundsOf();
+
+    // ---- Stems and branches. Each stem branches outward, away from the other; branches climb and droop at
+    // the tip, the low ones more.
+    const W = (w0, w1, flare = 0, k = 10) => (t) => lerp(w0, w1, t) + flare * (1 - t) ** k;
+    // Both stems rise from one shared footprint and lean apart, so below the crotch they are one trunk.
+    const stemA = { pts: bezier([0.1, 0.12], [0.2, -4.4], [0.0, -9.6], [0.55, -14.4], 80), w: (t) => W(0.44, 0.05, 0.26, 8)(t) + 0.15 * (1 - t) ** 30, stem: true };
+    const stemB = { pts: bezier([-0.08, 0.12], [-0.3, -3.2], [-1.25, -6.6], [-2.15, -11.4], 64), w: (t) => W(0.34, 0.05, 0.2, 8)(t) + 0.15 * (1 - t) ** 24, stem: true };
+    const branches = [];
+    for (const [stem, top, out] of [[stemA, 13.6, 1], [stemB, 11.0, -1]]) {
+        let side = out;
+        for (let h = 4.6 + r() * 0.5; h < top; h += 0.8 + r() * 0.45) {
+            const i = stem.pts.reduce((best, p, k) => Math.abs(-p[1] - h) < Math.abs(-stem.pts[best][1] - h) ? k : best, 0);
+            const u = (h - 4.6) / (top - 4.6);
+            // toward the other stem only high up, and short
+            const inward = side !== out;
+            if (inward && stem === stemB && h < 9.5) { side = -side; continue; }
+            const th = side * (0.62 + r() * 0.4 - u * 0.3);
+            const len = lerp(2.9, 1.3, u) * (0.8 + r() * 0.4) * (inward && h < 10.2 ? 0.45 : 1);
+            const p0 = stem.pts[i], dirv = [Math.sin(th), -Math.cos(th)];
+            const p3 = [p0[0] + dirv[0] * len, p0[1] + dirv[1] * len + 0.3 + (1 - u) * 0.45];
+            const p1 = [p0[0] + dirv[0] * len * 0.3, p0[1] + dirv[1] * len * 0.45];
+            const p2 = [p3[0] - dirv[0] * len * 0.25, p3[1] - len * 0.24];
+            const tw = stem.w(i / (stem.pts.length - 1));
+            branches.push({ pts: bezier(p0, p1, p2, p3, 10), w: W(tw * 0.5, 0.025), u, side, parent: stem, len });
+            side = -side;
+        }
+    }
+    woodRibbons([...branches, stemA, stemB]);
+    // Centre, width and index of a stem at height h, interpolated.
+    const atH = (S, h) => {
+        const P = S.pts;
+        for (let i = 1; i < P.length; i++) {
+            const h0 = -P[i - 1][1], h1 = -P[i][1];
+            if (h1 >= h) { const t = Math.max(0, (h - h0) / (h1 - h0 || 1)); return { x: lerp(P[i - 1][0], P[i][0], t), w: lerp(S.ws[i - 1], S.ws[i], t), i: i - 1 + t }; }
+        }
+        return { x: P[P.length - 1][0], w: S.ws[P.length - 1], i: P.length - 1 };
+    };
+    // The crotch: the lowest height at which the two stems no longer overlap.
+    let hC = 0;
+    while (hC < 6) { const a = atH(stemA, hC), b = atH(stemB, hC); if (a.x - a.w / 2 - (b.x + b.w / 2) > 0) break; hC += 0.01; }
+    const aC = atH(stemA, hC), apex = [aC.x - aC.w / 2, -hC];
+    // A point on stem B that lies under stem A (below the crotch) is hidden.
+    const underA = (p) => { const h = -p[1]; if (h > hC + 0.05) return false; const a = atH(stemA, h); return p[0] > a.x - a.w / 2 - 0.02; };
+    const wood =[...branches.filter(b => b.parent === stemB), ...branches.filter(b => b.parent === stemA), stemB, stemA];
+
+    // ---- Leaf clumps, small and following the branches: one at each branch's end and one over the middle of
+    // the longer ones, plus the stem tops and a few behind. About two in five sit behind the stems.
+    // Clumps strung along each branch's outer part (bigger toward the tip), so the inked union of a branch's
+    // clumps is one hanging spray rather than a ball.
+    const spec = [];
+    for (const b of branches) {
+        const back = r() < 0.38;
+        const ts = b.len > 1.8 ? [0.42, 0.72, 1] : b.len > 1.1 ? [0.6, 1] : [1];
+        for (const t of ts) {
+            const q = b.pts[Math.round(t * 10)];
+            const R = lerp(0.88, 0.62, b.u) * lerp(0.6, 1, t) * (0.85 + r() * 0.3);
+            spec.push([q[0] - b.side * 0.04, q[1] - 0.22 - R * 0.2, R, { back, side: b.side }]);
+        }
+    }
+    spec.push([0.5, -14.55, 0.7, { side: 0 }], [0.62, -13.7, 0.6, { side: 1 }], [-2.15, -11.55, 0.68, { side: -1 }],
+        [-0.55, -10.6, 0.75, { back: true, side: 0 }], [0.65, -11.9, 0.75, { back: true, side: 1 }],
+        [-1.3, -8.7, 0.65, { back: true, side: -1 }], [0.9, -9.3, 0.7, { back: true, side: 1 }]);
+    for (const s of spec) if (s[3].back) s[3].light = -0.16;
+    const masses = foliageKit(r, spec, {
+        prefix: "m", crownC: [-0.4, -10.2], crownR: [3.2, 4.6], SY: 0.86, step: 0.58, subR: [0.24, 0.36], subSize: 0.17, subSY: 0.9,
+        massSize: (m) => 0.22 + m.R * 0.04, massHeight: 0.36, massIrregular: 0.2, hatchSpacing: 0.15, glintP: 0, markScale: 0.8, markPer: 3,
+        ring: (rr, o) => ink.dripRing(rr, { ...o, drip: 2.6, lean: 0.9 }),
+        subRing: (rr, o) => ink.dripRing(rr, { ...o, drip: 0.6, lean: 0.5 }),
+        order: (a, b) => (b.back ? 1 : 0) - (a.back ? 1 : 0) || a.y - b.y
+    });
+    const back = masses.filter(m => m.back), front = masses.filter(m => !m.back);
+    for (const m of back) m.fill = mix(pal.deep, pal.shade, 0.2 + m.light * 0.6);
+
+    // ---- Pendants: short hanging twigs strung with small overlapping leaf tufts under the outer clumps,
+    // toned by which way they face. Each is one path (its tufts) plus a path of its lit tufts.
+    const pendants = [];
+    for (const m of masses) {
+        const outer = Math.abs(m.side) > 0 && r() < 0.42;
+        const n = outer ? 1 : 0;
+        for (let k = 0; k < n; k++) {
+            const a = Math.PI / 2 + (m.side || (r() - 0.5)) * (0.35 + r() * 0.5) * (k ? -0.6 : 1);
+            const top = [m.x + Math.cos(a) * m.R * 0.6, m.y + Math.sin(a) * m.R * 0.6 * m.sy];
+            const len = 0.75 + r() * 0.8, sway = (r() - 0.5) * 0.3 + (m.side || 0) * 0.12;
+            const twig = bezier(top, [top[0] + sway * 0.2, top[1] + len * 0.35], [top[0] + sway * 0.8, top[1] + len * 0.7], [top[0] + sway, top[1] + len], 8);
+            const facing = dot([top[0] + 0.4, (top[1] + 10.2) * 0.7], LIGHT) / 3;
+            const tone = m.back ? "shade" : facing > 0.2 ? "lit" : facing > -0.35 ? "mid" : "shade";
+            let all = "", lit = "";
+            const tufts = [];
+            for (let y = 0.12; y < len - 0.02; y += 0.11 + r() * 0.03) {
+                const t = y / len, q = twig[Math.min(8, Math.round(t * 8))], sg = tufts.length % 2 ? 1 : -1;
+                const R = (0.13 - t * 0.05) * (0.85 + r() * 0.3);
+                const ring = scallopRing(r, { cx: q[0] + sg * 0.05, cy: q[1], R, sy: 0.9, size: 0.11, height: 0.4, irregular: 0.18 });
+                all += ringD(ring);
+                if (sg < 0 && r() < 0.8) lit += ringD(scallopRing(r, { cx: q[0] - 0.06, cy: q[1] - 0.02, R: R * 0.6, sy: 0.9, size: 0.07, height: 0.35 }));
+                tufts.push({ x: q[0] + sg * 0.05, y: q[1], R, sg });
+                ringPoly(ring, 2).forEach(track);
+            }
+            pendants.push({ m, twig, tufts, tone, top, len, d: all, lit, id: `p${pendants.length}` });
+        }
+    }
+
+    // ---- Bark: lenticels (short dark dashes across the stem), the black fissured foot with dark patches
+    // climbing above it, and a dark chevron under each branch.
+    const lenticels = (rr, n, scale) => {
+        const out = [];
+        for (const S of [stemA, stemB, ...branches.filter(b => b.ws[0] > 0.09)]) {
+            const ns = ink.normals(S.pts, S.side);
+            const count = Math.round(n * (S.stem ? 1 : 0.08) * (S === stemB ? 0.7 : 1));
+            for (let k = 0; k < count; k++) {
+                const i = Math.floor((rr() ** (S.stem ? 0.85 : 1)) * (S.pts.length - 2)) + 1;
+                const fr = -0.42 + rr() * 0.84, w = S.ws[i];
+                const p = [S.pts[i][0] + ns[i][0] * w * fr, S.pts[i][1] + ns[i][1] * w * fr];
+                const len = Math.min(w * (0.2 + rr() * 0.5), 0.3) * scale, n0 = ns[i];
+                if (S === stemB && underA(p)) { rr(); continue; }
+                out.push(taperStroke([[p[0] - n0[0] * len / 2, p[1] - n0[1] * len / 2], [p[0], p[1] + 0.012 * scale], [p[0] + n0[0] * len / 2, p[1] + n0[1] * len / 2]], (0.03 + rr() * 0.035) * scale));
+            }
+        }
+        return out.join("");
+    };
+    const lent0 = lenticels(r, 110, 1), lent1 = lenticels(r, 34, 1.6);
+    // One black foot for the shared trunk: its left edge is stem B's, its right edge stem A's, with a ragged
+    // top (higher on the shaded right), fissures running up both stems and dark patches climbing above it.
+    const foot = (top, rr) => {
+        const hs = []; for (let h = -0.16; h < top; h += 0.08) hs.push(h);
+        const left = hs.map(h => { const b = atH(stemB, Math.max(0, h)); return [b.x - b.w * 0.53, -h]; });
+        const right = hs.map(h => { const a = atH(stemA, Math.max(0, h)); return [a.x + a.w * 0.53, -h]; });
+        const a = left[left.length - 1], b = right[right.length - 1], rag = [];
+        for (let k = 1; k < 11; k++) { const t = k / 11; rag.push([lerp(a[0], b[0], t), lerp(a[1], b[1] - 0.25, t) + (k % 2 ? 0.25 + rr() * 0.45 : rr() * 0.1)]); }
+        const poly = [...left, ...rag, ...right.reverse()];
+        const fiss = [];
+        for (const [S, n, frs] of [[stemB, 6, [-0.45, 0.1]], [stemA, 8, [-0.3, 0.45]]]) {
+            const iTop = atH(S, top).i;
+            for (let k = 0; k < n; k++) {
+                const fr = frs[0] + rr() * (frs[1] - frs[0]), i1 = Math.max(1, Math.floor(atH(S, top - 0.4 - rr() * 0.35).i));
+                const ph = rr() * 6, i0 = Math.floor(rr() * iTop * 0.3);
+                fiss.push(taperStroke(ink.alongLine(S.pts, S.ws, fr, i0, i1, S.side, (j) => Math.sin(j * 0.6 + ph) * 0.02), 0.035 + rr() * 0.02));
+            }
+        }
+        // a worn, lit strip down the left of the foot, ending in a point below the ragged top
+        const litTop = top - 0.2, lh = hs.filter(h => h > -0.1 && h < litTop - 0.25);
+        const lit = lh.map(h => { const q = atH(stemB, Math.max(0, h)); return [q.x - q.w * 0.42, -h]; });
+        const lit2 = lh.map(h => { const q = atH(stemB, Math.max(0, h)); return [q.x - q.w * (0.2 + 0.06 * Math.sin(h * 7)), -h]; });
+        { const q = atH(stemB, litTop); lit.push([q.x - q.w * 0.38, -litTop]); }
+        // dark patches higher up, thinning out with height and gathered on the shaded side
+        const dabs = [];
+        for (const [S, n] of [[stemA, 14], [stemB, 10]]) {
+            const ns = ink.normals(S.pts, S.side);
+            for (let k = 0; k < n; k++) {
+                const h = top + 0.1 + rr() ** 1.6 * 2.6, q = atH(S, h), i = Math.round(q.i);
+                const fr = -0.2 + rr() * 0.65, w = q.w, p = [q.x + ns[i][0] * w * fr, -h + ns[i][1] * w * fr];
+                const sx = w * (0.12 + rr() * 0.2), sy = 0.04 + rr() * 0.08;
+                if (S === stemB && underA(p)) continue;
+                dabs.push(polyD([[p[0] - sx, p[1]], [p[0] - sx * 0.2, p[1] - sy], [p[0] + sx, p[1] - sy * 0.2], [p[0] + sx * 0.3, p[1] + sy]]));
+            }
+        }
+        return { d: polyD(poly), lit: polyD([...lit, ...lit2.reverse()]), fiss: fiss.join(""), dabs: dabs.join("") };
+    };
+    const feet = [foot(1.15, r)];
+    // The fork: below the crotch stem A's lit edge is toned down to mid so the two stems read as one trunk,
+    // and a bark crease runs down from the crotch, which holds a dark chevron as birch crotches do.
+    const iCA = atH(stemA, hC).i, iLow = atH(stemA, Math.max(0.3, hC - 1.1)).i;
+    const coverPoly = [];
+    for (let i = 0; i <= Math.ceil(iCA); i++) coverPoly.push(woodAt(stemA, i, -0.47));
+    for (let i = Math.ceil(iCA) - 1; i >= 0; i--) coverPoly.push(woodAt(stemA, i, i > iCA - 4 ? -0.3 : -0.1));
+    const crease = (scale) => {
+        const pts = ink.alongLine(stemA.pts, stemA.ws, -0.46, Math.floor(iLow), Math.ceil(iCA), stemA.side, (j) => Math.sin(j * 0.7) * 0.012).reverse();
+        return taperStroke(pts, 0.065 * scale, (q) => 1 - q * 0.85);
+    };
+    const chevron = polyD([[apex[0] - 0.13, apex[1] - 0.05], [apex[0] - 0.02, apex[1] - 0.02], [apex[0] + 0.11, apex[1] - 0.08],
+        [apex[0] + 0.03, apex[1] + 0.1], [apex[0] - 0.01, apex[1] + 0.32], [apex[0] - 0.05, apex[1] + 0.08]]);
+    const forkExtra = (L, level) => {
+        if (L !== stemA) return "";
+        let s = level < 2 ? `<path d="${polyD(coverPoly)}" fill="${pal.barkMid}"/>` : "";
+        s += `<path d="${crease(level === 2 ? 2.2 : level === 1 ? 1.5 : 1)}" fill="${INK}" opacity="${level ? 0.75 : 0.85}"/>`;
+        if (level < 2) s += `<path d="${chevron}" fill="${pal.dark}"/>`;
+        return s;
+    };
+    const scars = branches.filter(b => b.ws[0] > 0.07).map(b => {
+        const p = b.pts[0], sg = b.side;
+        return taperStroke([[p[0] - sg * 0.02, p[1] + 0.06], [p[0] - sg * 0.12, p[1] + 0.17], [p[0] - sg * 0.25, p[1] + 0.13]], 0.06);
+    }).join("");
+    const stemHatch = hatch(r, { inside: [stemA, stemB].map(S => { const i0 = S === stemB ? Math.ceil(atH(stemB, hC + 0.1).i) : 0; return ink.band(S.pts.slice(i0), S.ws.slice(i0), 0.16, 0.5, S.side); }), angle: -0.95, spacing: 0.11, drop: 0.25, minLen: 0.05 });
+    // A small ink mark under the shaded tufts of each pendant.
+    const pendMarks = pendants.flatMap(p => p.tufts.filter(t => t.sg > 0 || p.tone === "shade").map(t =>
+        taperStroke([[t.x + t.R * 0.9, t.y - t.R * 0.1], [t.x + t.R * 0.6, t.y + t.R * 0.75], [t.x - t.R * 0.2, t.y + t.R * 0.95]], 0.03))).join("");
+
+    // ---- Close-up (own stream): small triangular, toothed birch leaves that hang; leaves all down every
+    // pendant; finer lenticels; papery curls of peeling bark.
+    const r3 = rng(23041);
+    const birchLeaf = (rr, wid) => {
+        const top = [], bot = [], N = 22;
+        for (let k = 0; k <= N; k++) {
+            const t = k / N, tooth = k % 2 ? 1 : 0.86;
+            const hw = wid * Math.sin(Math.PI * Math.pow(t, 0.62)) ** 0.9 * (t > 0.08 ? tooth : 1);
+            top.push([t, -hw]); bot.push([t, hw * (0.94 + rr() * 0.06)]);
+        }
+        return polyD([[-0.1, 0], ...top, ...bot.reverse()]);
+    };
+    const closeDefs = `<path id="bla" d="${birchLeaf(r3, 0.4)}"/><path id="blb" d="${birchLeaf(r3, 0.34)}"/><path id="blc" d="${birchLeaf(r3, 0.46)}"/><path id="bvn" d="M0 0L.85 0"/>`;
+    const hang = (nrm, rr) => { const a = Math.atan2(nrm[1], nrm[0]); return a + (Math.PI / 2 - a) * 0.35 + (rr() - 0.5) * 1.0; };
+    const leafTones = {
+        lit: ["#c5d781", "#adc46a", "#93ac53", "#98b158"], mid: ["#9ab757", "#7e9b47", "#66833b", "#68863e"],
+        shade: ["#6a8744", "#557039", "#415c2f", "#385229"]
+    };
+    foliageClose(r3, masses, {
+        ids: ["bla", "blb", "blc"], size: [0.17, 0.07], skip: 0.5, inner: 2, angle: hang, strokeW: 0.055,
+        veinTone: (t) => t === "lit" ? pal.glint : INK, tones: leafTones,
+        rimFills: (m) => ({ lit: mix(pal.shade, pal.mid, 0.4 + m.light * 0.6), mid: mix(pal.deep, pal.shade, 0.5 + m.light), shade: mix(pal.deep, pal.shade, 0.25 + m.light * 0.6) }),
+        hatchSpacing: 0.08
+    });
+    for (const p of pendants) {
+        const g = [[], [], []];
+        for (const t of p.tufts) {
+            for (const sg of [-1, 1]) {
+                if (r3() < 0.2) continue;
+                const ang = Math.PI / 2 - sg * (0.6 + r3() * 0.7);
+                g[sg < 0 ? 0 : 1].push(ink.useAt(["bla", "blb", "blc"][Math.floor(r3() * 3)], t.x + sg * t.R * 0.2, t.y - t.R * 0.3, ang, 0.13 + r3() * 0.05));
+            }
+        }
+        const t = leafTones[p.tone];
+        p.leaves = `<g stroke="${INK}" stroke-width=".05" stroke-opacity=".55"><g fill="${t[1]}">${g[1].join("")}</g><g fill="${t[0]}">${g[0].join("")}</g></g>`;
+    }
+    const lentClose = lenticels(r3, 150, 0.75);
+    const curls = [];
+    for (const S of [stemA, stemB]) {
+        const ns = ink.normals(S.pts, S.side);
+        for (let k = 0; k < 16; k++) {
+            const i = Math.round(S.pts.length * 0.1) + Math.floor(r3() * S.pts.length * 0.67), fr = -0.35 + r3() * 0.6, w = S.ws[i];
+            const p = [S.pts[i][0] + ns[i][0] * w * fr, S.pts[i][1] + ns[i][1] * w * fr], len = Math.min(0.22, w * 0.5) * (0.6 + r3() * 0.6);
+            if (S === stemB && underA(p)) continue;
+            curls.push({ p, len, n: ns[i] });
+        }
+    }
+    const curlLight = curls.map(({ p, len, n }) => polyD([[p[0] - n[0] * len / 2, p[1] - 0.025], [p[0] + n[0] * len / 2, p[1] - 0.035], [p[0] + n[0] * len / 2, p[1] + 0.01], [p[0] - n[0] * len / 2, p[1] + 0.02]])).join("");
+    const curlShadow = curls.map(({ p, len, n }) => taperStroke([[p[0] - n[0] * len / 2, p[1] + 0.03], [p[0], p[1] + 0.045], [p[0] + n[0] * len / 2, p[1] + 0.02]], 0.028)).join("");
+
+    const lw = [0.055, 0.13, 0.3], sh = [[0.07, 0.09], [0.15, 0.18], [0.26, 0.32]];
+    const woodLw = [0.04, 0.1, 0.22], woodSh = [[0.05, 0.06], [0.11, 0.13], [0.2, 0.24]];
+    const pendantDefs = pendants.map(p => `<path id="${p.id}" d="${p.d}"/>`).join("");
+    const defs = foliageDefs([...back, ...front], "crown") + `\n<clipPath id="cb">${back.map(m => `<use href="#${m.id}"/>`).join("")}</clipPath><clipPath id="cf">${front.map(m => `<use href="#${m.id}"/>`).join("")}</clipPath>\n`;
+    const toneFill = { lit: pal.lit, mid: pal.mid, shade: pal.shade };
+    const opts = (clipId) => ({ pal, lw, sh, clipId, fringeFill: { lit: "#a9c163", mid: "#779543", shade: "#435f31" } });
+    // The pendants of one layer: ink round them (heavier toward the lower-right), their washes, a lit strip,
+    // then their leaves up close.
+    const pendantsSvg = (list, level, close) => {
+        if (level === 2 || !list.length) return "";
+        const plw = [0.03, 0.07][level], psh = [[0.035, 0.045], [0.07, 0.09]][level];
+        let s = `<path d="${list.map(p => taperStroke(p.twig, plw * 1.6, (q) => 1 - q * 0.5)).join("")}" fill="${INK}"/>`;
+        s += `<g fill="${INK}" stroke="${INK}" stroke-width="${f(plw * 2)}">${list.map(p => `<use href="#${p.id}"/>`).join("")}</g>`;
+        s += `<g fill="${INK}" transform="${tr(psh)}">${list.map(p => `<use href="#${p.id}"/>`).join("")}</g>`;
+        for (const t of ["shade", "mid", "lit"]) {
+            const u = list.filter(p => p.tone === t);
+            if (u.length) s += `<g fill="${toneFill[t]}">${u.map(p => `<use href="#${p.id}"/>`).join("")}</g>`;
+        }
+        const lits = list.filter(p => p.tone !== "shade" && p.lit);
+        if (lits.length && !close) s += `<path d="${lits.map(p => p.lit).join("")}" fill="${mix(pal.mid, pal.lit, 0.75)}"/>`;
+        if (close) s += list.map(p => p.leaves).join("");
+        return s + "\n";
+    };
+
+    function lod(level, close = false) {
+        let s = "";
+        // 1. Behind the stems: pendants, then clumps.
+        s += pendantsSvg(pendants.filter(p => p.m.back), level, close);
+        s += foliagePaint(back, level, close, opts("cb"));
+        // 2. Branches and stems.
+        const shown = wood.filter(L => L.stem || L.ws[0] > [0, 0.05, 0.12][level]);
+        s += woodPaint(shown, level, { pal: { lit: pal.barkLit, mid: pal.barkMid, shade: pal.barkShade }, lw: woodLw, sh: woodSh, extra: forkExtra });
+        for (const ft of feet) {
+            s += `<path d="${ft.d}" fill="${pal.dark}"/>`;
+            if (level < 2) s += `<path d="${ft.lit}" fill="${pal.darkLit}" opacity=".8"/><path d="${ft.dabs}" fill="${pal.dark}"/>`;
+            if (level === 0) s += `<path d="${ft.fiss}" fill="${INK}"/>`;
+        }
+        if (level === 0) {
+            s += `<path d="${segsD(stemHatch)}" fill="none" stroke="${INK}" stroke-width=".022" opacity=".45"/>`;
+            s += `<path d="${close ? lentClose : lent0}" fill="${INK}" opacity=".88"/><path d="${scars}" fill="${INK}" opacity=".85"/>`;
+            if (close) s += `<path d="${curlShadow}" fill="${INK}" opacity=".5"/><path d="${curlLight}" fill="#faf7ef"/>`;
+        } else if (level === 1) s += `<path d="${lent1}" fill="${INK}" opacity=".8"/>`;
+        s += "\n";
+        // 3. In front: pendants, then clumps.
+        s += pendantsSvg(pendants.filter(p => !p.m.back), level, close);
+        s += foliagePaint(front, level, close, opts("cf"));
+        if (level === 0 && !close && pendMarks) s += `<path d="${pendMarks}" fill="${INK}" opacity=".6"/>`;
+        return doc(close ? cClose : c, s, defs + (level < 2 ? pendantDefs : "") + (close ? "\n" + closeDefs : ""));
+    }
+
+    // Cast shadow: clumps and pendants thrown by the shared sun, the stems as bands, one soft union.
+    function shadow() {
+        let d = "";
+        const ell = (x, y, rx, ry) => { track([x + rx + 0.9, y + ry + 0.9]); d += ellipseD(x, y, rx, ry); };
+        for (const m of masses) { const h = -m.y; ell(m.x + 0.5 * h, 0.25 * h, m.R * 0.88, m.R * 0.5); }
+        for (const p of pendants) for (const t of p.tufts) { const h = -t.y; ell(t.x + 0.5 * h, 0.25 * h, t.R * 0.9, t.R * 0.55); }
+        for (const S of [stemA, stemB]) {
+            const A = [], B = [];
+            S.pts.forEach((p, k) => {
+                const h = -p[1], q = [p[0] + 0.5 * h, 0.25 * h], w = S.ws[k] * 0.45;
+                A.push([q[0] - 0.45 * w, q[1] + 0.9 * w]); B.push([q[0] + 0.45 * w, q[1] - 0.9 * w]);
+            });
+            d += polyD(clockwise([...A, ...B.reverse()]));
+        }
+        return doc(c, softShadow(d, 0.4) + contactShadow(0.9, 0.32), AG_DEFS);
+    }
+
+    for (const m of masses) { track([m.x - m.R - 0.3, m.y - m.R - 0.3]); track([m.x + m.R + 0.3, m.y + m.R + 0.3]); }
+    const files = { "close.svg": lod(0, true), "lod0.svg": lod(0), "lod1.svg": lod(1), "lod2.svg": lod(2), "shadow.svg": shadow() };
+    canvasCheck("birch", c, track.b);
+    writeTree(dir, c, CLOSE, files, {
+        displayName: "Birch",
+        description: "Silver birch in ink and wash: 15 m, two slender white stems with black lenticels and a dark fissured foot, an airy crown of small leaf clumps with short hanging pendants.",
+        size: { width: 7, depth: 7, height: 15 }
+    });
+}
+
+// ---------------------------------------------------------------- WILLOW (2026-12-08)
+// A weeping willow: a broad low dome built of overlapping drapes. Each drape is a rounded top of arching
+// strands over a long curtain that falls nearly to the ground and ends in a ragged fringe of narrow leaf
+// tongues. Back drapes arch highest and darkest; the two front drapes part in the middle, so the short,
+// fissured trunk shows under a pair of shorter drapes. Light streaks hang down the lit (left) side of each
+// drape; strand lines fan from its crown and fall straight down its face.
+function willowInk(dir) {
+    const { INK, f, P, polyD, mix, hatch, segsD, taperStroke, bezier, lerp, clamp, clockwise, inPoly } = ink;
+    const c = { upm: 48, w: 1032, h: 960, ax: 360, ay: 648 };
+    const CLOSE = 2.5, cClose = closeOf(c, CLOSE);
+    const r = rng(31337);
+    const pal = {
+        deep: "#1b2614", core: "#26341d",
+        barkLit: "#9c8b70", barkMid: "#6f604b", barkShade: "#463b2e"
+    };
+    // tones per row: back, middle, front: [shade, mid, lit]
+    const rowTone = [
+        ["#34482a", "#56703a", "#7f9a4a"],
+        ["#435b30", "#6f8c42", "#9fb75c"],
+        ["#4c6533", "#7e9b47", "#b3c768"]
+    ];
+    const track = boundsOf();
+
+    // ---- The drapes, in screen meters (x right, y down, ground at 0): crown top, half width, mean hem.
+    // The curtain splays outward as it falls (more on a drape's outer side than toward the parting).
+    const drapes = [
+        { x: -3.5, top: -10.7, hw: 2.7, hem: -2.3, row: 0, Y: 2.8 },
+        { x: 3.9, top: -10.5, hw: 2.5, hem: -2.1, row: 0, Y: 2.8 },
+        { x: 0.3, top: -12.0, hw: 3.1, hem: -2.8, row: 0, Y: 3.2 },
+        { x: -5.0, top: -8.9, hw: 1.45, hem: -0.5, row: 1, Y: 0.4 },
+        { x: 5.05, top: -8.7, hw: 1.35, hem: -0.4, row: 1, Y: 0.4 },
+        { x: -1.5, top: -10.6, hw: 2.35, hem: -4.6, row: 1, Y: 0.6 },
+        { x: 2.0, top: -10.2, hw: 2.15, hem: -4.2, row: 1, Y: 0.6 },
+        { x: -3.25, top: -8.3, hw: 2.45, hem: 1.4, row: 2, Y: -2.6 },
+        { x: 2.85, top: -8.0, hw: 2.25, hem: 1.6, row: 2, Y: -2.6 }
+    ];
+    drapes.forEach((d, k) => {
+        d.id = `d${k}`; d.dh = d.hw * 0.58; d.sh = d.top + d.dh; d.seed = Math.floor(r() * 1e9);
+        d.splay = (sg) => (Math.sign(d.x) === sg || Math.abs(d.x) < 0.5 ? 0.45 : 0.08) * (d.row === 0 ? 0.5 : 1);
+    });
+
+    // A hanging fringe from xa (right) to xb (left), its tongues hanging from base(x): the points of the
+    // lower edge, right to left. Tongues stay full width most of their length, then pinch to a point.
+    const TW = [0.46, 0.7, 1.15];
+    function fringe(rr, xa, xb, base, { tw, len, notch, teeth = 0 }) {
+        const n = Math.max(2, Math.round((xa - xb) / tw));
+        const xs = [xa];
+        for (let k = 1; k < n; k++) xs.push(lerp(xa, xb, (k + (rr() - 0.5) * 0.55) / n));
+        xs.push(xb);
+        const ny = xs.map((x, k) => base(x) - (k === 0 || k === n ? 0 : notch(rr)));
+        const pts = [[xa, ny[0]]];
+        for (let k = 0; k < n; k++) {
+            const xr = xs[k], xl = xs[k + 1], yr = ny[k], yl = ny[k + 1], xm = (xr + xl) / 2;
+            const tipX = xm + (rr() - 0.5) * (xr - xl) * 0.35;
+            const tipY = Math.max(base(xm) + len(rr, xm), Math.max(yr, yl) + 0.3);
+            const edge = (x0, y0, side) => {
+                const m = Math.max(2, Math.round((tipY - y0) / 0.2)), out = [];
+                for (let j = 1; j < m; j++) {
+                    const t = j / m, x = tipX + (x0 - tipX) * (1 - t ** 2.4), y = lerp(y0, tipY, t);
+                    const tooth = teeth && j % 2 ? teeth * (1 - t * 0.5) : 0;
+                    out.push([x + side * tooth, y + tooth * 0.8]);
+                }
+                return out;
+            };
+            pts.push(...edge(xr, yr, 1), [tipX, tipY], ...edge(xl, yl, -1).reverse(), [xl, yl]);
+        }
+        return pts;
+    }
+    const lenNoise = (seed) => { const a = rng(seed); const p = [a() * 6, a() * 6]; return (x) => 0.5 + 0.3 * Math.sin(x * 1.3 + p[0]) + 0.2 * Math.sin(x * 2.9 + p[1]); };
+
+    // The outline of a drape at a level: a dome of small arches (the strands' tops), the curtain's sides
+    // (with a few strand gaps notched in), and the fringe.
+    function drapeShape(d, level) {
+        const rr = rng(d.seed + level * 101), ln = lenNoise(d.seed + 7);
+        const { x, hw, dh, sh } = d;
+        // The dome: a row of arches (bundles of strands arching over), of uneven heights, its crown leaning
+        // toward the tree's middle, where the strands come from.
+        const dome = [], bumps = [1.05, 1.5, 2.4][level], N = Math.max(4, Math.round(Math.PI * hw / bumps));
+        const per = level === 2 ? 3 : 5, dr = rng(d.seed + 3);
+        const bh = Array.from({ length: N }, () => 0.1 + dr() ** 1.5 * 0.26);
+        const skew = -Math.sign(x) * 0.12 * hw * Math.min(1, Math.abs(x) / 3);
+        for (let k = 0; k <= N * per; k++) {
+            const t = k / (N * per), th = Math.PI * (1 - t), seg = Math.min(N - 1, Math.floor(t * N)), fr = t * N - seg;
+            const bump = (level === 2 ? 0.5 : 1) * bh[seg] * Math.sin(Math.PI * fr) ** 0.7;
+            dome.push([x + (hw + bump) * Math.cos(th) + skew * Math.sin(th) ** 2, sh - (dh + bump) * Math.sin(th)]);
+        }
+        // The hem follows the curtain's round footprint: in front it hangs lowest at the middle, behind highest.
+        const foot = (xx) => 0.5 * Math.sqrt(Math.max(0, 42 - xx * xx));
+        const curve = [-1, 0.5, 1][d.row];
+        const base = (xx) => d.hem - 0.95 + curve * (foot(xx) - foot(x)) + 0.2 * Math.sin(xx * 0.9 + d.seed % 7);
+        const side = (sg) => {
+            const sp = d.splay(sg), x0 = x + sg * hw, y0 = sh, y1 = base(x0 + sg * (sp - 0.12)), out = [];
+            // The side is a sheaf of strands: each bows out to a point and the next starts a little inside it.
+            const seg = [0.75, 1.1, 99][level], m = Math.max(2, Math.round((y1 - y0) / seg));
+            const sx = (t) => x0 + sg * (sp * t ** 1.3 + 0.08 * Math.sin(Math.PI * t) - 0.12 * t ** 3);
+            for (let j = 1; j < m; j++) {
+                const t = j / m, y = lerp(y0, y1, t), xx = sx(t);
+                if (level < 2 && t > 0.08) {
+                    const dep = (0.1 + rr() * 0.14) * (level ? 1.4 : 1), tm = (j - 0.45) / m;
+                    out.push([sx(tm) + sg * dep * 0.5, lerp(y0, y1, tm)], [xx + sg * dep * 0.35, y - 0.06], [xx - sg * dep, y - 0.02]);
+                } else out.push([xx, y]);
+            }
+            return { pts: out, end: [x0 + sg * (sp - 0.12), y1] };
+        };
+        const R = side(1), L = side(-1);
+        const fr = fringe(rr, R.end[0], L.end[0], base, {
+            tw: TW[level], teeth: [0.045, 0.03, 0][level],
+            len: (q, xx) => (0.35 + q() ** 1.7 * 1.6) * (0.6 + 0.8 * ln(xx)),
+            notch: (q) => 0.05 + q() ** 2.5 * 1.3
+        });
+        const outline = [...dome, ...R.pts, ...fr, ...L.pts.reverse()];
+        outline.forEach(track);
+        // Tone regions (clipped to the drape), lit as one mass: the light falls on the tree's upper left, so
+        // the mid tone covers all but its lower right and the lit tone its upper left; each drape also turns
+        // into shade down its own right edge. Both regions end in hanging streaks, so the light runs down the
+        // curtain in strands.
+        const streak = { tw: TW[level] * 0.8, teeth: 0, len: (q) => 0.3 + q() ** 1.5 * [1.5, 1.2, 0.9][level], notch: (q) => q() ** 2 * 0.6 };
+        const xr = x + hw + d.splay(1);
+        const turn = (x0, x1, yy) => (xx) => lerp(6, yy, ink.smooth(x0, x1, xx));
+        const region = (base2) => [[x - hw - 1, d.top - 1.5], [xr + 0.6, d.top - 1.5], ...fringe(rr, xr + 0.6, x - hw - 1, base2, streak)];
+        const gMid = (xx) => lerp(3.2, -9.2, clamp((xx + 6.5) / 13, 0, 1) ** 1.6), gLit = (xx) => lerp(-0.5, -13.5, clamp((xx + 6.8) / 10.5, 0, 1) ** 1.15);
+        const sMid = turn(x + hw * 0.25, x + hw * 0.85, sh + 0.3), sLit = turn(x - hw * 0.3, x + hw * 0.45, d.top - 0.5);
+        const mid = region((xx) => Math.min(gMid(xx), sMid(xx)));
+        const lit = region((xx) => Math.min(gLit(xx), sLit(xx)));
+        return { outline, mid, lit, base, d: polyD(outline) };
+    }
+    const S = [0, 1, 2].map(level => drapes.map(d => drapeShape(d, level)));
+
+    // Strand lines: each fans out from the drape's crown, arches over its dome and falls straight down its
+    // face into the fringe.
+    function strandLines(d, level) {
+        const rr = rng(d.seed + 999 + level), shape = S[level][drapes.indexOf(d)];
+        const n = Math.max(2, Math.round(2 * d.hw / [0.62, 1.05, 9][level])), out = [];
+        const domeAt = (th, k) => [d.x + d.hw * k * Math.cos(th), d.sh - d.dh * k * Math.sin(th)];
+        for (let i = 0; i < n; i++) {
+            const th = lerp(0.08 * Math.PI, 0.92 * Math.PI, (i + 0.5 + (rr() - 0.5) * 0.8) / n);
+            if (rr() < 0.18) continue;
+            const th0 = Math.PI / 2 + (th - Math.PI / 2) * (0.55 + rr() * 0.15);
+            const A = domeAt(th0, 0.7 + rr() * 0.15), E = domeAt(th, 0.9), C = domeAt((th + th0) / 2, 1.05);
+            const pts = [];
+            for (let k = 0; k <= 6; k++) { const t = k / 6, q = 1 - t; pts.push([q * q * A[0] + 2 * q * t * C[0] + t * t * E[0], q * q * A[1] + 2 * q * t * C[1] + t * t * E[1]]); }
+            const yEnd = lerp(E[1] + 1.6, shape.base(E[0]) + 0.6, 0.3 + rr() * 0.7), sway = (rr() - 0.5) * 0.3;
+            const cs = Math.cos(th), out0 = cs * d.splay(Math.sign(cs) || 1) * Math.abs(cs);
+            const m = Math.max(3, Math.round((yEnd - E[1]) / 0.35));
+            for (let k = 1; k <= m; k++) { const t = k / m; pts.push([E[0] + out0 * t ** 1.3 + sway * t * t, lerp(E[1], yEnd, t)]); }
+            const na = 7 / pts.length;
+            out.push({ pts, d: taperStroke(pts, [0.065, 0.11, 0][level], (t) => t < na ? 0.3 + 0.7 * t / na : 1 - 0.75 * (t - na) / (1 - na)) });
+        }
+        return out;
+    }
+    const SL = [0, 1].map(level => drapes.map(d => strandLines(d, level)));
+
+    // ---- Trunk and four limbs arching up into the crown (mostly hidden; seen through the parting).
+    const W = (w0, w1, flare = 0, k = 8) => (t) => lerp(w0, w1, t) + flare * (1 - t) ** k;
+    const trunk = { pts: bezier([0.05, 0.15], [-0.2, -1.2], [0.15, -2.4], [-0.1, -3.5], 12), w: W(1.05, 0.8, 0.6), main: true };
+    const limbs = woodRibbons([
+        { pts: bezier([-0.35, -3.2], [-1.2, -4.5], [-2.6, -5.8], [-3.4, -8.6], 12), w: W(0.52, 0.2) },
+        { pts: bezier([0.25, -3.2], [1.2, -4.4], [2.6, -5.6], [3.5, -8.4], 12), w: W(0.5, 0.2) },
+        { pts: bezier([-0.15, -3.4], [-0.6, -5.3], [-1.0, -7.1], [-1.2, -9.4], 12), w: W(0.5, 0.18) },
+        { pts: bezier([0.0, -3.5], [0.4, -5.4], [0.8, -7.3], [1.3, -9.6], 12), w: W(0.5, 0.18) },
+        trunk
+    ]);
+    for (const L of limbs) L.furrows = woodFurrows(r, L, L === trunk ? [-0.34, -0.16, 0.02, 0.18, 0.32, 0.44] : [-0.1, 0.25], { len: [2, 4], gap: [1, 1], width: (fr) => fr > 0 ? 0.075 : 0.05, wob: 0.05, freq: 1.1 });
+    const trunkHatch = hatch(r, { inside: [ink.band(trunk.pts, trunk.ws, 0.15, 0.5, trunk.side)], angle: -0.95, spacing: 0.12, drop: 0.15, minLen: 0.06 });
+
+    // The dark inside of the tree, seen through the gaps between tongues and under the parting.
+    const coreShape = (level) => {
+        const rr = rng(4242 + level), dome = [];
+        for (let k = 0; k <= 24; k++) { const th = Math.PI * (1 - k / 24); dome.push([0.1 + 5.5 * Math.cos(th), -8.2 - 2.4 * Math.sin(th)]); }
+        const fr = fringe(rr, 5.4, -5.2, (xx) => -2.6 + Math.abs(xx) * 0.12, { tw: TW[level], len: (q) => 0.3 + q() * 0.9, notch: (q) => q() ** 2 * 0.8 });
+        return [...dome, [5.6, -6], ...fr, [-5.4, -6]];
+    };
+    const core = [0, 1, 2].map(coreShape);
+
+    // Hatching in each drape's shade (outside its mid region), at two spacings.
+    const H = [0, 1].map(level => drapes.map((d, k) => {
+        const sp = [0.15, 0.3][level];
+        const segs = hatch(rng(d.seed + 5 + level), { inside: [S[level][k].outline], outside: [S[level][k].mid], angle: -0.95, spacing: sp, drop: 0.12, minLen: sp * 0.8 });
+        const cross = d.row === 0 ? hatch(rng(d.seed + 9 + level), { inside: [S[level][k].outline], outside: [S[level][k].mid], angle: 0.42, spacing: sp * 1.3, drop: 0.3, minLen: sp }) : [];
+        return segsD(segs) + segsD(cross);
+    }));
+
+    // ---- Close-up (own stream): narrow willow leaves along the fringe, the dome's edge and down the strand
+    // lines, culled where a later drape covers them; finer bark.
+    const r3 = rng(31459);
+    const willowLeaf = (wid) => {
+        const top = [], bot = [], Nn = 12;
+        for (let k = 0; k <= Nn; k++) { const t = k / Nn, hw = wid * Math.sin(Math.PI * Math.pow(t, 0.75)); top.push([t, -hw]); bot.push([t, hw * 0.9]); }
+        return polyD([[-0.06, 0], ...top, ...bot.reverse()]);
+    };
+    const leafString = (rs) => {
+        let s = "";
+        for (let y = 0.05, sg = 1; y < 1; y += 0.16 + rs() * 0.06, sg = -sg) s += ink.useAt(rs() < 0.5 ? "wl" : "wm", sg * 0.03, y, Math.PI / 2 + sg * (0.4 + rs() * 0.35), 0.24 + rs() * 0.08);
+        return s;
+    };
+    const rs = rng(31477);
+    const closeDefs = `<path id="wl" d="${willowLeaf(0.15)}"/><path id="wm" d="${willowLeaf(0.11)}"/>`
+        + `<g id="ls1">${leafString(rs)}</g><g id="ls2">${leafString(rs)}</g>`;
+    const closeLeaves = drapes.map((d, k) => {
+        const later = S[0].slice(k + 1).map(s => s.outline), sh = S[0][k];
+        const buckets = { lit: [], mid: [], shade: [] };
+        const put = (p, ang, size) => {
+            if (later.some(poly => inPoly(p, poly))) return;
+            const tone = inPoly(p, sh.lit) ? "lit" : inPoly(p, sh.mid) ? "mid" : "shade";
+            buckets[tone].push(ink.useAt(r3() < 0.5 ? "wl" : "wm", p[0], p[1], ang, size));
+        };
+        // along the outline (dome and fringe), every ~0.17 m, leaves hanging off the edge
+        const o = sh.outline;
+        let acc = 0;
+        for (let i = 0; i < o.length; i++) {
+            const a = o[i], b = o[(i + 1) % o.length], seg = Math.hypot(b[0] - a[0], b[1] - a[1]);
+            for (acc += seg; acc >= 0.17; acc -= 0.17) {
+                if (r3() < 0.15) continue;
+                const t = 1 - (acc - 0.17) / seg, p = [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
+                const onDome = p[1] < d.sh;
+                const outA = onDome ? Math.atan2((p[1] - d.sh) / d.dh, (p[0] - d.x) / d.hw) : Math.PI / 2;
+                const ang = onDome ? outA + (Math.PI / 2 - outA) * 0.75 + (r3() - 0.5) * 0.5 : Math.PI / 2 + (r3() - 0.5) * 0.7;
+                put([p[0] - Math.cos(ang) * 0.12, p[1] - Math.sin(ang) * 0.12], ang, 0.3 + r3() * 0.12);
+            }
+        }
+        // down the strand lines, alternating sides
+        for (const s of SL[0][k]) {
+            for (let i = 7; i < s.pts.length; i++) {
+                const p = s.pts[i];
+                for (const sg of [-1, 1]) if (r3() < 0.75) put([p[0] + sg * 0.04, p[1] - 0.1 + r3() * 0.2], Math.PI / 2 + sg * (0.35 + r3() * 0.4), 0.28 + r3() * 0.1);
+            }
+        }
+        // between them, fainter strings of leaves (a meter of string defined once, placed down each column)
+        const strings = { lit: [], mid: [], shade: [] };
+        for (let xx = d.x - d.hw + 0.15 + r3() * 0.2; xx < d.x + d.hw; xx += 0.3 + r3() * 0.12) {
+            const u = (xx - d.x) / d.hw, y0 = d.sh - d.dh * Math.sqrt(Math.max(0, 1 - u * u)) + 0.25 + r3() * 0.3;
+            const y1 = sh.base(xx) + r3() * 0.6, spl = u * d.splay(Math.sign(u) || 1);
+            for (let y = y0; y < y1 - 0.3; y += 1) {
+                const t = (y - d.sh) / Math.max(1, sh.base(xx) - d.sh), px = xx + spl * clamp(t, 0, 1) ** 1.3;
+                const p = [px, y + 0.5];
+                if (!inPoly(p, o) || later.some(poly => inPoly(p, poly))) continue;
+                const tone = inPoly(p, sh.lit) ? "lit" : inPoly(p, sh.mid) ? "mid" : "shade";
+                strings[tone].push(`<use href="#ls${r3() < 0.5 ? 1 : 2}" transform="translate(${f(px)} ${f(y)})"/>`);
+            }
+        }
+        buckets.strings = strings;
+        return buckets;
+    });
+    const fineBark = [];
+    for (const L of limbs) fineBark.push(...woodFurrows(r3, L, L === trunk ? [-0.42, -0.25, -0.08, 0.1, 0.26, 0.4] : [-0.3, 0.05, 0.35], { len: [1, 2], gap: [1, 2], width: () => 0.03, wob: 0.03 }));
+
+    const lw = [0.055, 0.13, 0.3], sh = [[0.07, 0.09], [0.15, 0.18], [0.26, 0.32]];
+    const woodLw = [0.05, 0.11, 0.24], woodSh = [[0.06, 0.07], [0.12, 0.14], [0.22, 0.26]];
+    const leafTone = (t, row) => { const [s, m, l] = rowTone[row]; return t === "lit" ? [mix(l, "#e4e9b8", 0.25), l] : t === "mid" ? [mix(m, l, 0.4), m] : [mix(s, m, 0.4), s]; };
+
+    function drapeSvg(k, level, close) {
+        const d = drapes[k], s = S[level][k], [shade, midT, litT] = rowTone[d.row];
+        let o = `<use href="#${d.id}" fill="${INK}" stroke="${INK}" stroke-width="${f(lw[level] * 2)}"/>`
+            + `<use href="#${d.id}" transform="translate(${f(sh[level][0])} ${f(sh[level][1])})" fill="${INK}"/>`
+            + `<use href="#${d.id}" fill="${shade}"/>`
+            + `<g clip-path="url(#c${d.id})"><path d="${polyD(s.mid)}" fill="${midT}"/><path d="${polyD(s.lit)}" fill="${litT}"/>`;
+        if (level < 2) {
+            o += `<path d="${H[level][k]}" fill="none" stroke="${INK}" stroke-width="${f([0.03, 0.06][level])}" opacity=".55"/>`;
+            o += `<path d="${SL[level][k].map(x => x.d).join("")}" fill="${mix(shade, pal.deep, 0.5)}" opacity=".7"/>`;
+        }
+        if (close) {
+            const b = closeLeaves[k];
+            const strT = { lit: mix(litT, midT, 0.45), mid: mix(midT, shade, 0.45), shade: mix(shade, pal.deep, 0.35) };
+            o += `<g stroke="${INK}" stroke-width=".03" stroke-opacity=".25">`;
+            for (const t of ["shade", "mid", "lit"]) if (b.strings[t].length) o += `<g fill="${strT[t]}">${b.strings[t].join("")}</g>`;
+            o += `</g><g stroke="${INK}" stroke-width=".035" stroke-opacity=".45">`;
+            for (const t of ["shade", "mid", "lit"]) {
+                const [a, b2] = leafTone(t, d.row), half = Math.ceil(b[t].length / 2);
+                o += `<g fill="${b2}">${b[t].slice(0, half).join("")}</g><g fill="${a}">${b[t].slice(half).join("")}</g>`;
+            }
+            o += `</g>`;
+        }
+        return o + `</g>\n`;
+    }
+
+    function lod(level, close = false) {
+        const defs = drapes.map((d, k) => `<path id="${d.id}" d="${S[level][k].d}"/><clipPath id="c${d.id}"><use href="#${d.id}"/></clipPath>`).join("\n") + (close ? "\n" + closeDefs : "");
+        let s = `<path d="${polyD(core[level])}" fill="${pal.deep}" stroke="${INK}" stroke-width="${f(lw[level] * 2)}"/>\n`;
+        drapes.forEach((d, k) => { if (d.row === 0) s += drapeSvg(k, level, close); });
+        s += woodPaint(limbs, level, {
+            pal: { lit: pal.barkLit, mid: pal.barkMid, shade: pal.barkShade }, lw: woodLw, sh: woodSh,
+            extra: (L, lv) => lv === 0 && L.furrows.length ? `<path d="${L.furrows.join("")}" fill="${INK}" opacity=".8"/>` : ""
+        });
+        if (level === 0) s += `<path d="${segsD(trunkHatch)}" fill="none" stroke="${INK}" stroke-width=".028" opacity=".6"/>`;
+        if (close) s += `<path d="${fineBark.join("")}" fill="${INK}" opacity=".5"/>`;
+        s += "\n";
+        drapes.forEach((d, k) => { if (d.row > 0) s += drapeSvg(k, level, close); });
+        return doc(close ? cClose : c, s, defs);
+    }
+
+    // Cast shadow: each drape's coarse outline stood up as a sheet at its depth and thrown by the shared sun,
+    // so the domes land far out and the fringes near the foot. One soft union.
+    function shadow() {
+        let d = "";
+        drapes.forEach((dr, k) => {
+            const pts = S[2][k].outline.map(([sx, sy]) => SUN3(sx, dr.Y, -sy - 0.5 * dr.Y));
+            pts.forEach(p => track([p[0] + 0.6, p[1] + 0.6]));
+            d += polyD(clockwise(pts));
+        });
+        for (let h = 0.3; h <= 3.4; h += 0.5) d += ink.ellipseD(0.5 * h, 0.25 * h, 0.7, 0.45);
+        // the crown's body between the drapes, so the shadow is one mass and not a set of lobes
+        for (const [z, rx, ry] of [[3, 5.6, 2.9], [6.5, 5.6, 2.9], [9.5, 4.8, 2.5]]) { const p = SUN3(0.2, 0.5, z); d += ink.ellipseD(p[0], p[1], rx, ry); }
+        return doc(c, softShadow(d, 0.38) + contactShadow(1.6, 0.55), AG_DEFS);
+    }
+
+    const files = { "close.svg": lod(0, true), "lod0.svg": lod(0), "lod1.svg": lod(1), "lod2.svg": lod(2), "shadow.svg": shadow() };
+    canvasCheck("willow", c, track.b);
+    writeTree(dir, c, CLOSE, files, {
+        displayName: "Willow",
+        description: "Weeping willow in ink and wash: 12 m, a broad low dome of drapes whose strands fall in a curtain of narrow leaves nearly to the ground, parted over a short, fissured trunk.",
+        size: { width: 13, depth: 13, height: 12 }
+    });
+}
+
+// ---------------------------------------------------------------- CHERRY (2026-12-08)
+// A flowering cherry: a short dark trunk splitting low into crooked limbs that spread wide, carrying the
+// blossom in flat-bottomed tiers of puffy cloud. Between the tiers the dark limbs show; the bark has the
+// cherry's horizontal lenticel bands; fallen petals lie scattered on the ground. Built in 3D (clouds and limbs
+// share one space), so the cast shadow comes from the same shapes.
+function cherryInk(dir) {
+    const { INK, f, P, polyD, mix, hatch, segsD, taperStroke, lerp, clamp, clockwise, inPoly, ellipseD, LIGHT, dot } = ink;
+    const c = { upm: 48, w: 816, h: 704, ax: 312, ay: 480 };
+    const CLOSE = 2.5, cClose = closeOf(c, CLOSE);
+    const r = rng(41017);
+    const pal = {
+        deep: "#8a4a60", shade: "#bf7890", mid: "#e2a0b4", lit: "#f4c9d5", top: "#fde6ec",
+        floret: "#fff4f6", eye: "#b04f6c", petal: "#efb9c8", petal2: "#e49fb3",
+        barkLit: "#7d5d58", barkMid: "#4e3636", barkShade: "#2f2021", lenti: "#a88e86"
+    };
+    const tr = (v) => `translate(${f(v[0])} ${f(v[1])})`;
+    const track = boundsOf();
+    const proj = (p) => P3(p[0], p[1], p[2]);
+
+    // ---- Limbs in 3D: crooked polylines (straight runs between kinks), each ending under a cloud.
+    const kink = (pts) => pts.map((p, i) => i === 0 ? p : [p[0] + (r() - 0.5) * 0.3, p[1] + (r() - 0.5) * 0.3, p[2] + (r() - 0.5) * 0.25]);
+    const F = [0.2, 0, 1.75];
+    const limbSpec = [
+        { pts: [[0, 0, -0.1], [0.08, 0, 0.9], F], w: [0.8, 0.62], flare: 0.55, trunk: true },
+        { pts: [F, [-1.1, -0.2, 2.3], [-2.4, -0.3, 2.65], [-3.9, -0.5, 3.0]], w: [0.4, 0.13] },
+        { pts: [F, [1.3, 0.2, 2.4], [2.6, 0.3, 2.85], [4.0, 0.3, 3.2]], w: [0.38, 0.13] },
+        { pts: [F, [-0.55, 0.3, 3.1], [-1.7, 0.6, 4.2], [-2.9, 0.8, 4.8]], w: [0.36, 0.12] },
+        { pts: [F, [0.85, 0.1, 3.2], [1.9, 0.4, 4.1], [3.1, 0.6, 4.6]], w: [0.35, 0.12] },
+        { pts: [F, [0.1, -0.8, 2.6], [-0.4, -1.1, 3.7], [-0.6, -1.2, 4.6]], w: [0.3, 0.11] },
+        { pts: [F, [0.4, 1.1, 3.3], [0.7, 1.9, 4.6], [0.9, 2.1, 5.3]], w: [0.32, 0.11] }
+    ];
+    const subSpec = [
+        { from: [3, 2], pts: [[-1.9, 0.5, 5.4], [-1.6, 0.3, 6.5]], w: [0.17, 0.07] },
+        { from: [4, 2], pts: [[1.9, 0.2, 5.4], [1.6, 0.0, 6.6]], w: [0.17, 0.07] },
+        { start: [0.0, -0.15, 1.15], pts: [[-0.9, -1.1, 2.0], [-2.0, -2.2, 3.0]], w: [0.2, 0.07] },
+        { start: [0.15, -0.15, 1.35], pts: [[1.0, -1.0, 2.2], [2.0, -2.0, 3.1]], w: [0.19, 0.07] },
+        { from: [6, 2], pts: [[0.3, 2.4, 4.4], [0.1, 2.6, 3.7]], w: [0.15, 0.07] },
+        { from: [6, 2], pts: [[0.5, 1.8, 6.4], [0.1, 1.5, 7.2]], w: [0.15, 0.07] },
+        { from: [1, 2], pts: [[-3.0, 0.4, 3.6], [-4.3, 1.3, 4.3]], w: [0.15, 0.06] },
+        { from: [2, 2], pts: [[3.4, -0.6, 3.1], [4.6, -1.2, 3.0]], w: [0.14, 0.06] }
+    ];
+    for (const L of limbSpec) if (!L.trunk) L.pts = [L.pts[0], ...kink(L.pts.slice(1))];
+    for (const s of subSpec) { s.pts = [s.start || limbSpec[s.from[0]].pts[s.from[1]], ...kink(s.pts)]; }
+    // every tip ends inside its cloud, not at its underside
+    for (const s of [...limbSpec.filter(L => !L.trunk), ...subSpec]) { const e = s.pts[s.pts.length - 1]; s.pts[s.pts.length - 1] = [e[0], e[1], e[2] + 0.45]; }
+    subSpec.push(
+        { from: [3, 3], pts: [[-4.0, 0.6, 5.3], [-4.7, 0.4, 5.9]], w: [0.12, 0.05] },
+        { from: [4, 3], pts: [[4.1, 0.6, 5.1], [4.8, 0.5, 5.8]], w: [0.12, 0.05] },
+        { from: [2, 2], pts: [[3.4, 1.3, 3.6], [4.0, 2.0, 4.4]], w: [0.12, 0.05] }
+    );
+    for (const s of subSpec.slice(-3)) s.pts = [limbSpec[s.from[0]].pts[s.from[1]], ...s.pts];
+    // Each 3D polyline to a screen ribbon: every straight run subdivided, so the kinks stay sharp.
+    const toRibbon = (spec, depth) => {
+        const pts3 = [];
+        for (let i = 0; i < spec.pts.length - 1; i++) for (let k = 0; k < 4; k++) { const a = spec.pts[i], b = spec.pts[i + 1], t = k / 4; pts3.push(a.map((v, j) => lerp(v, b[j], t))); }
+        pts3.push(spec.pts[spec.pts.length - 1]);
+        const flare = spec.flare || 0;
+        return { pts3, pts: pts3.map(proj), w: (t) => lerp(spec.w[0], spec.w[1], t) + flare * (1 - t) ** 7, depth, trunk: spec.trunk };
+    };
+    const wood = woodRibbons([...limbSpec.map(s => toRibbon(s, 0)), ...subSpec.map(s => toRibbon(s, 1))]);
+    for (const L of wood) L.pts.forEach(track);
+    // Lenticels: short light dashes across the bark, perpendicular to the limb, in loose bands.
+    const lenticels = (rr, L, step, len) => {
+        let d = "";
+        for (let i = 1; i < L.pts.length - 1; i++) {
+            if (rr() < 0.25) continue;
+            for (let k = 0; k < 3; k++) {
+                // straight across the limb at one point along it (woodAt rounds the index, so pick it once)
+                const fr = -0.38 + rr() * 0.6, at = i + (k === 0 ? 0 : rr() < 0.5 ? -0.5 : 0.5), ln = len * (0.6 + rr() * 0.8);
+                const a = woodAt(L, at, fr - ln), b = woodAt(L, at, fr + ln);
+                if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.02) d += taperStroke([a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], b], L.trunk ? 0.055 : 0.04);
+            }
+        }
+        return d;
+    };
+    for (const L of wood) L.lent = L.ws[0] > 0.25 ? lenticels(r, L, 1, 0.13) : "";
+
+    // ---- Blossom clouds in 3D (center of the underside, half width w, height h), three tiers.
+    const cloudSpec = [
+        [-4.3, -0.3, 3.1, 2.0, 1.2], [4.3, 0.2, 3.3, 2.0, 1.2], [-2.2, -2.1, 2.9, 1.85, 1.15], [2.05, -2.0, 3.0, 1.85, 1.15],
+        [0.1, 2.6, 3.6, 2.2, 1.2], [-4.3, 1.6, 4.1, 1.6, 1.1], [4.7, -1.3, 2.95, 1.3, 1.0], [4.0, 2.0, 4.0, 1.5, 1.05],
+        [-3.0, 0.8, 4.8, 2.0, 1.3], [3.2, 0.6, 4.65, 1.95, 1.3], [-0.6, -1.3, 4.45, 1.95, 1.25], [1.0, 2.1, 5.25, 2.0, 1.25],
+        [-1.9, 0.3, 6.3, 1.85, 1.25], [1.95, 0.1, 6.4, 1.85, 1.25], [0.1, 1.5, 7.05, 1.6, 1.2], [-4.8, 0.4, 5.6, 1.1, 0.95], [4.9, 0.5, 5.4, 1.05, 0.95]
+    ];
+    const clouds = cloudSpec.map(([X, Y, Z, w, h], k) => {
+        const s = proj([X, Y, Z]);
+        const p = [s[0] / 5.5, (s[1] + 5.2) / 3.2];
+        const light = clamp(0.5 + 0.55 * dot(p, LIGHT) - (Y > 1.2 ? 0.18 : 0) + (Z > 6 ? 0.15 : 0), 0, 1);
+        // outer clouds droop at their outer end, like the limb carrying them
+        const tilt = Math.sign(X) * (0.05 + r() * 0.2) * Math.min(1, Math.abs(X) / 3) + (r() - 0.5) * 0.12;
+        return { X, Y, Z, w, h, sx: s[0], sy: s[1], light, tilt, hump: (r() - 0.5) * 0.6, id: `b${k}`, seed: Math.floor(r() * 1e9) };
+    }).sort((a, b) => b.Y - a.Y || a.Z - b.Z);
+    clouds.forEach((cl, k) => { cl.id = `b${k}`; });
+
+    // A cloud is the union of puffs: a row of big ones over the top, small ones along the flat underside,
+    // and a few inside. Its outline is traced by rays from its middle.
+    function puffs(cl, level) {
+        const rr = rng(cl.seed + level * 31), out = [];
+        const big = [0.5, 0.68, 0.95][level], small = [0.3, 0.42, 0.6][level];
+        // each cloud tilts a little with its limb, and its crown is lopsided (the hump off center)
+        const tilt = cl.tilt, hump = cl.hump;
+        const nT = Math.max(2, Math.round(2 * cl.w / (big * 1.25)));
+        for (let i = 0; i < nT; i++) {
+            const u = lerp(-0.86, 0.86, (i + 0.5 + (rr() - 0.5) * 0.4) / nT), R = big * (0.75 + rr() * 0.45) * (1 - 0.25 * Math.abs(u));
+            const prof = Math.sqrt(Math.max(0, 1 - ((u - hump) / (1 + Math.abs(hump))) ** 2));
+            out.push({ x: cl.sx + u * cl.w, y: cl.sy + tilt * u - cl.h * 0.62 * prof - rr() * 0.22 + R * 0.35, R, top: true });
+        }
+        const nB = Math.max(2, Math.round(2 * cl.w / (small * 1.5)));
+        for (let i = 0; i < nB; i++) {
+            const u = lerp(-0.92, 0.92, (i + 0.5 + (rr() - 0.5) * 0.3) / nB), R = small * (0.8 + rr() * 0.4);
+            out.push({ x: cl.sx + u * cl.w, y: cl.sy + tilt * u - R * 0.55 + Math.abs(u) ** 2 * -0.15, R });
+        }
+        for (let i = 0; i < 3; i++) out.push({ x: cl.sx + (i - 1) * cl.w * 0.5, y: cl.sy + tilt * (i - 1) * 0.5 - cl.h * 0.35, R: cl.h * 0.42, inner: true });
+        return out;
+    }
+    function trace(ps, cx, cy, n) {
+        const pts = [];
+        for (let k = 0; k < n; k++) {
+            const a = (k / n) * TAU, d = [Math.cos(a), Math.sin(a)];
+            let best = 0;
+            for (const p of ps) {
+                const o = [cx - p.x, cy - p.y], b = dot(o, d), cc = dot(o, o) - p.R * p.R, disc = b * b - cc;
+                if (disc >= 0) best = Math.max(best, -b + Math.sqrt(disc));
+            }
+            pts.push([cx + d[0] * best, cy + d[1] * best]);
+        }
+        return pts;
+    }
+    const circlesD = (ps, k = 1, dx = 0, dy = 0) => ps.map(p => ellipseD(p.x + dx * p.R, p.y + dy * p.R, p.R * k, p.R * k)).join("");
+    const G = [0, 1, 2].map(level => clouds.map(cl => {
+        const ps = puffs(cl, level), cy = cl.sy - cl.h * 0.4;
+        const outline = trace(ps, cl.sx, cy, [200, 120, 64][level]);
+        outline.forEach(track);
+        return { ps, outline, d: polyD(outline) };
+    }));
+    const tones = (cl) => ({
+        under: mix(pal.deep, pal.shade, cl.light * 0.35), shade: mix(pal.deep, pal.shade, 0.55 + cl.light * 0.45),
+        mid: mix(pal.shade, pal.mid, 0.5 + cl.light * 0.5), lit: mix(pal.mid, pal.lit, 0.45 + cl.light * 0.55)
+    });
+    // Shade hatching: inside the cloud, outside its puffs' lit-side copies.
+    const H0 = clouds.map((cl, k) => {
+        const g = G[0][k], rr = rng(cl.seed + 77);
+        const bright = g.ps.filter(p => !p.inner).map(p => ink.ringPoly(ink.scallopRing(rr, { cx: p.x - p.R * 0.12, cy: p.y - p.R * 0.3, R: p.R * 0.95, size: 9, height: 0, irregular: 0 }), 2));
+        return segsD(hatch(rr, { inside: [g.outline], outside: bright, angle: -0.95, spacing: 0.13, drop: 0.15 + cl.light * 0.4, minLen: 0.08 }));
+    });
+    // Florets: tiny five-petal flowers, pale over the lit puffs and rosy in the shade.
+    const floretD = (() => {
+        let d = "";
+        for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + i * TAU / 5; d += ellipseD(Math.cos(a) * 0.55, Math.sin(a) * 0.55, 0.42, 0.42); }
+        return d;
+    })();
+    const florets = (level, scale, perM2, close) => clouds.map((cl, k) => {
+        const g = G[level][k], rr = rng(cl.seed + 131 + (close ? 7 : 0)), later = G[level].slice(k + 1).map(x => x.outline);
+        const out = { pale: [], rose: [] };
+        const n = Math.round(cl.w * 2 * cl.h * perM2);
+        for (let i = 0; i < n; i++) {
+            const p = [cl.sx + (rr() * 2 - 1) * cl.w * 1.05, cl.sy - rr() * cl.h * 1.25 + 0.15];
+            if (!inPoly(p, g.outline) || later.some(o => inPoly(p, o))) continue;
+            const lit = g.ps.some(q => q.top && Math.hypot(p[0] - (q.x - q.R * 0.15), p[1] - (q.y - q.R * 0.3)) < q.R * 0.8);
+            const s = scale * (0.8 + rr() * 0.4);
+            (lit || rr() < 0.25 ? out.pale : out.rose).push(`<use href="#fl" transform="translate(${f(p[0])} ${f(p[1])})rotate(${Math.round(rr() * 72)})scale(${f(s)})"/>`);
+        }
+        if (close) {
+            // flowers standing out round the cloud's top edge
+            for (let i = 0; i < g.outline.length; i += 2) {
+                const p = g.outline[i];
+                if (p[1] > cl.sy - 0.15 || later.some(o => inPoly(p, o)) || rr() < 0.25) continue;
+                out.pale.push(`<use href="#fl" transform="translate(${f(p[0] + (rr() - 0.5) * 0.06)} ${f(p[1] + 0.03)})rotate(${Math.round(rr() * 72)})scale(${f(scale * (1 + rr() * 0.3))})"/>`);
+            }
+        }
+        return out;
+    });
+    const F0 = florets(0, 0.085, 7, false), FC = florets(0, 0.1, 26, true);
+
+    // Twigs poking out of the clouds' sides and underside.
+    const twigs = clouds.map(cl => {
+        const rr = rng(cl.seed + 9), out = [];
+        // one or two short crooked twigs, out of a side low down, with a kink and a bud at the end
+        for (const sg of [-1, 1]) {
+            if (rr() < 0.35) continue;
+            const a = [cl.sx + sg * cl.w * 0.8, cl.sy - cl.h * (0.15 + rr() * 0.2)];
+            const m = [a[0] + sg * (0.2 + rr() * 0.12), a[1] + (rr() - 0.6) * 0.18];
+            const b = [m[0] + sg * (0.12 + rr() * 0.12), m[1] - 0.05 - rr() * 0.15];
+            out.push(taperStroke([a, m, b], 0.05, (t) => 1 - t * 0.8));
+            [a, b].forEach(track);
+        }
+        return out.join("");
+    });
+
+    // ---- Fallen petals on the ground under and around the crown.
+    const petals = (level) => {
+        const rr = rng(5150 + level), n = [110, 45, 0][level], out = [[], []];
+        for (let i = 0; i < n; i++) {
+            const a = rr() * TAU, d = Math.sqrt(rr()) * 4.8 + (rr() < 0.3 ? rr() * 1.2 : 0);
+            const X = Math.cos(a) * d, Y = Math.sin(a) * d;
+            if (Math.hypot(X, Y) < 0.7) continue;
+            const p = track(P3(X, Y, 0));
+            out[rr() < 0.6 ? 0 : 1].push(ellipseD(p[0], p[1], 0.07, 0.04));
+        }
+        return out;
+    };
+
+    // ---- Close-up flower (own defs): five notched petals and a rosy eye.
+    const flowerClose = (() => {
+        let d = "";
+        for (let i = 0; i < 5; i++) {
+            const a = -Math.PI / 2 + i * TAU / 5, rot = (p) => [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(a) + p[1] * Math.cos(a)];
+            const petal = [[0.1, 0], [0.45, -0.38], [0.92, -0.3], [1.0, -0.06], [0.86, 0], [1.0, 0.06], [0.92, 0.3], [0.45, 0.38]].map(rot);
+            d += polyD(petal);
+        }
+        return d;
+    })();
+
+    const lw = [0.05, 0.12, 0.28], sh = [[0.06, 0.08], [0.13, 0.16], [0.24, 0.3]];
+    const woodLw = [0.045, 0.1, 0.22], woodSh = [[0.05, 0.06], [0.1, 0.12], [0.2, 0.24]];
+
+    function cloudSvg(k, level, close) {
+        const cl = clouds[k], g = G[level][k], t = tones(cl);
+        let s = `<use href="#${cl.id}" transform="${tr(sh[level])}" fill="${INK}"/><use href="#${cl.id}" fill="${t.under}"/>`
+            + `<g clip-path="url(#k${cl.id})"><use href="#${cl.id}" transform="translate(-.05 -.2)" fill="${t.shade}"/>`;
+        const top = g.ps.filter(p => p.top), rest = g.ps.filter(p => !p.top && !p.inner);
+        s += `<path d="${circlesD([...top, ...rest], 0.92, -0.1, -0.22)}" fill="${t.mid}"/>`;
+        s += `<path d="${circlesD(top.filter(p => p.x < cl.sx + cl.w * (0.2 + cl.light * 0.6)), 0.62, -0.22, -0.4)}" fill="${t.lit}"/>`;
+        if (level === 0) {
+            s += `<path d="${H0[k]}" fill="none" stroke="${INK}" stroke-width="${close ? ".022" : ".03"}" opacity=".5"/>`;
+            const fl = close ? FC[k] : F0[k];
+            s += `<g fill="${pal.floret}">${fl.pale.join("")}</g><g fill="${mix(t.mid, pal.lit, 0.3)}">${fl.rose.join("")}</g>`;
+        }
+        s += `</g>`;
+        if (level === 0 && twigs[k]) s += `<path d="${twigs[k]}" fill="${pal.barkMid}" stroke="${INK}" stroke-width=".02"/>`;
+        return s + "\n";
+    }
+
+    function lod(level, close = false) {
+        const defs = clouds.map((cl, k) => `<path id="${cl.id}" d="${G[level][k].d}"/><clipPath id="k${cl.id}"><use href="#${cl.id}"/></clipPath>`).join("\n")
+            + (level === 0 ? `\n<g id="fl"><path d="${close ? flowerClose : floretD}"/>${close ? `<circle r=".22" fill="${pal.eye}"/>` : ""}</g>` : "");
+        const pet = petals(level);
+        let s = "";
+        if (pet[0].length) s += `<path d="${pet[0].join("")}" fill="${pal.petal}"/><path d="${pet[1].join("")}" fill="${pal.petal2}"/>\n`;
+        // ink under every cloud at once, then the clouds behind the wood, the wood, the rest
+        s += `<g fill="none" stroke="${INK}" stroke-width="${f(lw[level] * 2)}">${clouds.map(cl => `<use href="#${cl.id}"/>`).join("")}</g>\n`;
+        const behind = (cl) => cl.Y > 1.8 && cl.Z < 6;
+        clouds.forEach((cl, k) => { if (behind(cl)) s += cloudSvg(k, level, close); });
+        s += woodPaint(wood, level, {
+            pal: { lit: pal.barkLit, mid: pal.barkMid, shade: pal.barkShade }, lw: woodLw, sh: woodSh,
+            extra: (L, lv) => lv === 0 && L.lent ? `<path d="${L.lent}" fill="${pal.lenti}" opacity=".85"/>` : ""
+        });
+        clouds.forEach((cl, k) => { if (!behind(cl)) s += cloudSvg(k, level, close); });
+        return doc(close ? cClose : c, s, defs);
+    }
+
+    // Cast shadow: each cloud as a soft ellipse thrown from its height, the limbs and trunk as strips.
+    function shadow() {
+        let d = "";
+        for (const cl of clouds) {
+            const p = SUN3(cl.X, cl.Y, cl.Z + cl.h * 0.45);
+            d += ellipseD(p[0], p[1], cl.w * 1.05, cl.h * 0.55 + 0.25);
+            track([p[0] + cl.w + 1, p[1] + cl.h + 1]);
+        }
+        for (const L of wood) {
+            const pts = L.pts3.map(q => SUN3(q[0], q[1], q[2]));
+            const ws = L.pts3.map((_, i) => L.w(i / (L.pts3.length - 1)) * 0.9);
+            d += polyD(clockwise(ink.band(pts, ws, -0.5, 0.5, [0, 1])));
+        }
+        return doc(c, softShadow(d, 0.36) + contactShadow(1.2, 0.45), AG_DEFS);
+    }
+
+    const files = { "close.svg": lod(0, true), "lod0.svg": lod(0), "lod1.svg": lod(1), "lod2.svg": lod(2), "shadow.svg": shadow() };
+    canvasCheck("cherry", c, track.b);
+    writeTree(dir, c, CLOSE, files, {
+        displayName: "Cherry Blossom",
+        description: "Flowering cherry in ink and wash: 8 m, crooked dark limbs spreading wide under flat-bottomed tiers of pink blossom, banded bark and fallen petals on the ground.",
+        size: { width: 11, depth: 10, height: 8 }
+    });
+}
+// ---------------------------------------------------------------- DEAD (2026-12-08)
+// A dead tree: a tall bare snag of silver, weathered wood. The trunk snaps off in splinters near the top; the
+// limbs go up in crooked, angular runs, some broken off short with pale splintered ends, the rest ending in
+// fine forked twigs. Low on the trunk a few patches of dark bark still cling, a long split runs up the front,
+// and there is a knot hole; a fallen limb lies on the ground. Built in 3D, so the shadow is the same skeleton.
+function deadInk(dir) {
+    const { INK, f, P, polyD, mix, segsD, taperStroke, lerp, clamp, clockwise, ellipseD, LIGHT, dot } = ink;
+    const c = { upm: 40, w: 660, h: 660, ax: 252, ay: 500 };
+    const CLOSE = 3, cClose = closeOf(c, CLOSE);
+    const r = rng(60013);
+    const pal = {
+        lit: "#cdc7b8", mid: "#9e988b", shade: "#676156", twig: "#55504a", twigMid: "#8a8478", inner: "#e4dbc6", innerShade: "#b9ae96",
+        bark: "#6c5b4a", barkLit: "#86735f", barkDark: "#3e3329", hole: "#1d1712", fallen: "#8f897d"
+    };
+    const track = boundsOf();
+    const proj = (p) => track(P3(p[0], p[1], p[2]));
+    const dirOf = (az, el) => [Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)];
+    const deg = Math.PI / 180;
+
+    // ---- The skeleton in 3D. A ribbon spec: { pts3, w0, w1, broken, group } (group: back|trunk|front).
+    const ribbons = [], twigs = [], caps = [];
+    const sub = (pts, per = 3) => {
+        const out = [];
+        for (let i = 0; i < pts.length - 1; i++) for (let k = 0; k < per; k++) out.push(pts[i].map((v, j) => lerp(v, pts[i + 1][j], k / per)));
+        out.push(pts[pts.length - 1]);
+        return out;
+    };
+    // Twigs: forked thin strokes from a tip, two levels, mostly upward.
+    // Three levels of forks, each crooked (a kink partway), spreading and mostly climbing.
+    function twigSpray(p, d, len, rr, depth = 0) {
+        const n = depth === 0 ? 3 + Math.floor(rr() * 2) : 2 + (rr() < 0.3 ? 1 : 0);
+        for (let i = 0; i < n; i++) {
+            const az = Math.atan2(d[1], d[0]) + (i - (n - 1) / 2) * 0.7 + (rr() - 0.5) * 0.6;
+            const el = clamp(Math.asin(clamp(d[2], -1, 1)) * 0.7 + (rr() - 0.4) * 0.9, -0.5, 1.1);
+            const dd = dirOf(az, el), L = len * (0.6 + rr() * 0.5);
+            const kink = dirOf(az + (rr() - 0.5) * 0.7, el + (rr() - 0.5) * 0.5);
+            const mid = [p[0] + dd[0] * L * 0.5, p[1] + dd[1] * L * 0.5, p[2] + dd[2] * L * 0.5];
+            const end = [mid[0] + kink[0] * L * 0.5, mid[1] + kink[1] * L * 0.5, mid[2] + kink[2] * L * 0.5];
+            twigs.push({ pts3: [p, mid, end], w: [0.06, 0.04, 0.025][depth], depth });
+            if (depth < 2 && rr() < 0.85) twigSpray(end, kink, len * 0.6, rr, depth + 1);
+        }
+    }
+    // A limb: crooked straight runs; forks at its kinks; a broken end or a spray of twigs.
+    function limb(start, az, el, L, w0, { broken = false, forks = 1, depth = 0 } = {}) {
+        const pts = [start];
+        let p = start, a = az, e = el;
+        const runs = 3;
+        for (let k = 0; k < runs; k++) {
+            const d = dirOf(a, e), l = L / runs * (0.8 + r() * 0.4);
+            p = [p[0] + d[0] * l, p[1] + d[1] * l, p[2] + d[2] * l];
+            pts.push(p);
+            a += (r() - 0.5) * 1.2;
+            e = clamp(e + (r() - 0.4) * 0.5, -0.2, 1.3);
+        }
+        const w1 = Math.max(0.05, w0 * 0.28);
+        const spec = { pts3: sub(pts), w0, w1, broken, collar: true, group: "back" };
+        ribbons.push(spec);
+        if (broken) caps.push({ spec });
+        else twigSpray(p, dirOf(a, e), 0.8 + L * 0.1, r);
+        // side twigs along the outer part of the limb
+        const sp = sub(pts);
+        for (const u of [0.45, 0.7, 0.88]) {
+            if (r() < 0.3 || broken) continue;
+            const q = sp[Math.round(u * (sp.length - 1))], az2 = a + (r() < 0.5 ? -1 : 1) * (0.7 + r() * 0.6);
+            twigSpray(q, dirOf(az2, e * 0.5 + 0.3), 0.6, r, 1);
+        }
+        for (let k = 1; k <= runs - 1 && depth < 1; k++) {
+            if (r() > forks * 0.6) continue;
+            const t = k / runs, w = lerp(w0, w1, t) * 0.65;
+            if (w < 0.06) continue;
+            limb(pts[k], a + (r() < 0.5 ? -1 : 1) * (0.5 + r() * 0.5), e + 0.2, L * (0.4 + r() * 0.2), w, { depth: 1, broken: r() < 0.25 });
+        }
+    }
+    // Trunk: a slow S up to a snapped top.
+    const trunkPts = sub([[0, 0, -0.1], [0.12, 0.05, 2.4], [-0.1, 0.02, 5.2], [0.15, -0.05, 7.6], [0.05, 0, 8.7]], 6);
+    const trunk = { pts3: trunkPts, w0: 1.0, w1: 0.36, flare: 0.9, group: "trunk", trunk: true };
+    ribbons.push(trunk);
+    const tAt = (z) => { const i = trunkPts.findIndex(p => p[2] >= z); return trunkPts[Math.max(0, i)]; };
+    limb(tAt(3.0), 188 * deg, 20 * deg, 4.6, 0.44, { forks: 1.6 });
+    limb(tAt(3.6), 12 * deg, 26 * deg, 2.5, 0.36, { broken: true, forks: 0 });
+    limb(tAt(4.5), 140 * deg, 42 * deg, 3.8, 0.36, { forks: 1.3 });
+    limb(tAt(5.2), -25 * deg, 28 * deg, 4.8, 0.36, { forks: 1.6 });
+    limb(tAt(6.2), 80 * deg, 55 * deg, 2.8, 0.27, { forks: 1 });
+    limb(tAt(6.7), 222 * deg, 28 * deg, 2.6, 0.25, { broken: true, forks: 0.9 });
+    limb(tAt(7.4), -5 * deg, 45 * deg, 2.7, 0.21, { forks: 1 });
+    limb(tAt(8.1), 165 * deg, 58 * deg, 1.9, 0.18, { forks: 0.6 });
+    // the fallen limb on the ground, in front and to the right
+    const fallen = { pts3: sub([[1.6, -2.2, 0.12], [2.7, -2.5, 0.14], [3.9, -2.4, 0.12]]), w0: 0.24, w1: 0.12, broken: true, group: "ground" };
+    const fallenFork = { pts3: sub([[2.7, -2.5, 0.14], [3.3, -3.1, 0.1], [3.8, -3.3, 0.1]]), w0: 0.1, w1: 0.05, group: "ground" };
+    ribbons.push(fallen, fallenFork); caps.push({ spec: fallen, start: true });
+
+    // To screen ribbons.
+    for (const s of ribbons) {
+        s.pts = s.pts3.map(proj);
+        // a limb grows out of the trunk: narrower where it starts inside it, with a collar at the bark
+        const len = s.pts3.slice(1).reduce((a, q, i) => a + Math.hypot(...q.map((v, j) => v - s.pts3[i][j])), 0), tc = Math.min(0.35, 0.4 / len);
+        const col = (t) => !s.collar ? 1 : (t < tc ? 0.55 + 0.45 * t / tc : 1) + 0.18 * Math.max(0, 1 - Math.abs(t - tc) / tc);
+        s.w = (t) => lerp(s.w0, s.w1, t) * col(t) + (s.flare || 0) * (1 - t) ** 8;
+    }
+    woodRibbons(ribbons);
+    // Close-up only: one or two fine twiglets off the end of each finest twig (own stream).
+    const r4 = rng(60089);
+    for (const t of twigs.filter(t => t.depth === 2)) {
+        const [m, e] = [t.pts3[1], t.pts3[2]], dl = Math.hypot(e[0] - m[0], e[1] - m[1], e[2] - m[2]) || 1;
+        const d = [(e[0] - m[0]) / dl, (e[1] - m[1]) / dl, (e[2] - m[2]) / dl];
+        for (let k = 0; k < (r4() < 0.55 ? 2 : 1); k++) {
+            const s = [lerp(m[0], e[0], 0.55 + r4() * 0.4), lerp(m[1], e[1], 0.55 + r4() * 0.4), lerp(m[2], e[2], 0.55 + r4() * 0.4)];
+            const az = Math.atan2(d[1], d[0]) + (r4() < 0.5 ? -1 : 1) * (0.4 + r4() * 0.6), el = Math.asin(clamp(d[2], -1, 1)) * 0.6 + (r4() - 0.3) * 0.7;
+            const dd = dirOf(az, el), L = 0.1 + r4() * 0.12, kk = dirOf(az + (r4() - 0.5) * 0.8, el + 0.15);
+            const mid = [s[0] + dd[0] * L * 0.5, s[1] + dd[1] * L * 0.5, s[2] + dd[2] * L * 0.5];
+            twigs.push({ pts3: [s, mid, [mid[0] + kk[0] * L * 0.5, mid[1] + kk[1] * L * 0.5, mid[2] + kk[2] * L * 0.5]], w: 0.015, depth: 3 });
+        }
+    }
+    for (const t of twigs) { t.pts = t.pts3.map(proj); }
+    const groups = { ground: [], back: [], trunk: [], front: [] };
+    for (const s of ribbons) groups[s.group].push(s);
+    const tw = { back: [], front: [] };
+    for (const t of twigs) tw[t.pts3[0][1] > 0.4 || t.pts3[2][1] > 0.8 ? "back" : "front"].push(t);
+
+    // Splintered ends: a jagged pale cross-section, its spikes along the limb's direction.
+    function splinter(s, start = false) {
+        const n = s.pts.length, i = start ? 0 : n - 1, j = start ? 1 : n - 2;
+        const a = s.pts[i], b = s.pts[j], dir = ink.norm([a[0] - b[0], a[1] - b[1]]), nrm = [-dir[1], dir[0]];
+        const w = s.ws[i] / 2, k = Math.max(3, Math.round(w / 0.07)), pts = [];
+        const rr = rng(Math.floor(a[0] * 1000 + a[1] * 77));
+        for (let q = 0; q <= k; q++) {
+            const u = -1 + 2 * q / k, h = (q % 2 ? (0.1 + rr() * 0.3) * Math.min(1, 0.4 + w * 5) : rr() * 0.05);
+            pts.push([a[0] + nrm[0] * u * w + dir[0] * h, a[1] + nrm[1] * u * w + dir[1] * h]);
+        }
+        pts.push([a[0] + nrm[0] * w - dir[0] * 0.04, a[1] + nrm[1] * w - dir[1] * 0.04]);
+        pts.unshift([a[0] + nrm[0] * -w - dir[0] * 0.04, a[1] + nrm[1] * -w - dir[1] * 0.04]);
+        pts.forEach(track);
+        return polyD(pts);
+    }
+    for (const cp of caps) cp.d = splinter(cp.spec, cp.start);
+    // The snapped top. The trunk's own outline and tone bands run on up into a crown of splinters, so the break
+    // is part of the trunk, not a cap on it. Broken wood shows pale from a jagged rim up to the tips, shaded on
+    // each splinter's right face, with fibres up each splinter and dark crevices down from the valleys.
+    trunk.top = (() => {
+        const n = trunk.pts.length, a = trunk.pts[n - 1], b = trunk.pts[n - 2];
+        const dir = ink.norm([a[0] - b[0], a[1] - b[1]]), nrm = [-dir[1], dir[0]];
+        const w = trunk.ws[n - 1] / 2;
+        const at = (u, h) => [a[0] + nrm[0] * (u * w + h * u * 0.1) + dir[0] * h, a[1] + nrm[1] * (u * w + h * u * 0.1) + dir[1] * h];
+        const rt = rng(60031);
+        // the profile across the break, u from -1 (left edge) to 1 (right edge): peaks and valleys in turn
+        const prof = [[-1, 0.0], [-0.7, 0.48], [-0.42, 0.14], [-0.12, 1.1], [0.2, 0.3], [0.5, 0.72], [0.78, 0.08], [1, -0.02]]
+            .map(([u, h], k, all) => [u + (k && k < all.length - 1 ? (rt() - 0.5) * 0.06 : 0), h + (k % 2 ? (rt() - 0.5) * 0.12 : rt() * 0.04)]);
+        const H = (u) => { for (let k = 1; k < prof.length; k++) if (prof[k][0] >= u) { const [u0, h0] = prof[k - 1], [u1, h1] = prof[k]; return lerp(h0, h1, (u - u0) / (u1 - u0)); } return prof[prof.length - 1][1]; };
+        const B = -0.45;   // where the top's fills start, inside the trunk
+        // from a lower boundary lo(u) up to the profile, between u0 and u1
+        const region = (u0, u1, lo) => {
+            const top = [[u0, H(u0)], ...prof.filter(([u]) => u > u0 && u < u1), [u1, H(u1)]];
+            const bot = []; for (let k = 0; k <= 10; k++) { const u = lerp(u1, u0, k / 10); bot.push([u, lo(u)]); }
+            return [...top, ...bot].map(([u, h]) => at(u, h));
+        };
+        const all = region(-1, 1, () => B);
+        all.forEach(track);
+        // the rim of the break: jagged, a little below the valleys
+        const rim = (u) => Math.min(H(u) - 0.03, 0.04 + 0.08 * Math.sin(u * 11 + 1) - 0.14 * (1 - Math.abs(u)));
+        const face = region(-0.86, 0.9, rim);
+        // the right-hand face of each splinter, from its peak down to the next valley, in shade
+        const faceShade = [];
+        for (let k = 1; k < prof.length - 1; k += 2) {
+            const [up, hp] = prof[k], [uv, hv] = prof[k + 1];
+            if (up < -0.9 || uv > 0.95) continue;
+            const um = lerp(up, uv, 0.45);
+            faceShade.push([at(up, hp), at(uv, hv), at(uv, Math.max(rim(uv), hv - 0.12)), at(um, rim(um) + 0.05), at(lerp(up, uv, 0.2), (hp + rim(up)) / 2)]);
+        }
+        // fibres up each splinter, and crevices down from the valleys into the trunk
+        const fibres = [], crevices = [];
+        for (let k = 1; k < prof.length - 1; k += 2) {
+            const [up, hp] = prof[k];
+            for (let q = 0; q < 3; q++) {
+                const u = up + (q - 1) * 0.1 + (rt() - 0.5) * 0.03, h0 = rim(u) + 0.03, h1 = Math.min(H(u), hp) - 0.06 - rt() * 0.12;
+                if (h1 - h0 > 0.1) fibres.push(taperStroke([at(u, h0), at(u + 0.01, (h0 + h1) / 2), at(up + (u - up) * 0.4, h1)], 0.012));
+            }
+        }
+        for (let k = 2; k < prof.length - 1; k += 2) {
+            const [uv, hv] = prof[k], d = 0.25 + rt() * 0.3;
+            crevices.push(taperStroke([at(uv, hv), at(uv + 0.03, hv - d * 0.5), at(uv - 0.02, hv - d)], 0.04, (q) => 1 - q * 0.9));
+        }
+        // the trunk's tone bands carried up into the splinters (u = 2 * the width fraction woodRibbons uses)
+        const lit = region(-0.88, -0.28, () => B), shade = region(0.2, 1, () => B);
+        const rimPts = []; for (let k = 0; k <= 18; k++) { const u = lerp(-0.86, 0.9, k / 18); rimPts.push(at(u, rim(u))); }
+        return {
+            d: polyD(all), lit: polyD(lit), shade: polyD(shade), face: polyD(face), faceShade: faceShade.map(polyD).join(""),
+            fibres: fibres.join(""), crevices: crevices.join(""), rim: taperStroke(rimPts, 0.028, () => 1)
+        };
+    })();
+
+    // ---- Surface: long grain cracks (weathered wood), a split up the front, bark remnants, a knot hole.
+    const grain = (rr, fine) => ribbons.filter(s => s.ws[0] > 0.15).map(s => woodFurrows(rr, s, s.trunk ? (fine ? [-0.4, -0.3, -0.18, -0.05, 0.08, 0.2, 0.32, 0.42] : [-0.3, -0.1, 0.12, 0.3]) : (fine ? [-0.25, 0.05, 0.3] : [0.1]), {
+        len: fine ? [3, 7] : [4, 8], gap: [1, 3], width: () => fine ? 0.022 : 0.035, wob: 0.025, freq: 0.6
+    }).join("")).join("");
+    const grain0 = grain(r, false);
+    const split = ink.taperStroke(ink.alongLine(trunk.pts, trunk.ws, 0.06, 2, 9, trunk.side, (j) => Math.sin(j * 1.7) * 0.03), 0.09);
+    // bark patches: ragged pieces of the trunk band between two heights
+    function patch(rr, i0, i1, f0, f1) {
+        const L = [], R = [];
+        for (let i = i0; i <= i1; i++) {
+            L.push(woodAt(trunk, i, f0 + (rr() - 0.5) * 0.08));
+            R.push(woodAt(trunk, i, f1 + (rr() - 0.5) * 0.08));
+        }
+        const top = [], bot = [];
+        for (let q = 1; q < 5; q++) {
+            const fr = lerp(f1, f0, q / 5), fb = lerp(f0, f1, q / 5);
+            top.push(woodAt(trunk, i1 + (q % 2 ? 0.6 : -0.4) * rr() * 2, fr));
+            bot.push(woodAt(trunk, i0 + (q % 2 ? -0.6 : 0.4) * rr() * 2, fb));
+        }
+        return [...L, ...top, ...R.reverse(), ...bot.reverse()];
+    }
+    const patches = [patch(r, 0, 5, -0.5, -0.05), patch(r, 1, 4, 0.2, 0.5), patch(r, 7, 10, -0.5, -0.2), patch(r, 12, 14, 0.25, 0.5)];
+    const plates = (rr, step) => {
+        let d = "";
+        for (const p of patches) {
+            const xs = p.map(q => q[0]), ys = p.map(q => q[1]);
+            for (let y = Math.min(...ys) + rr() * step; y < Math.max(...ys); y += step * (0.8 + rr() * 0.4)) {
+                for (let x = Math.min(...xs); x < Math.max(...xs); x += 0.18) {
+                    const q = [x + rr() * 0.1, y], e = [q[0] + 0.1 + rr() * 0.08, y + (rr() - 0.5) * 0.04];
+                    if (ink.inPoly(q, p) && ink.inPoly(e, p) && rr() < 0.7) d += taperStroke([q, [(q[0] + e[0]) / 2, (q[1] + e[1]) / 2], e], 0.03);
+                }
+            }
+        }
+        return d;
+    };
+    const plates0 = plates(r, 0.2);
+    const holeAt = woodAt(trunk, 10, -0.1);
+    // Two old knots where limbs fell long ago, flush with the wood: a slim dark slit with the grain bowing
+    // round it on both sides.
+    const scars = [[2.15, 0.1, 0.2], [6.4, -0.18, 0.16]].map(([z, fr, R]) => {
+        const c0 = woodAt(trunk, trunkPts.findIndex(p => p[2] >= z), fr);
+        const lens = (hw, hh, dx = 0) => { const pts = []; for (let k = 0; k <= 20; k++) { const t = -1 + 2 * k / 20; pts.push([c0[0] + dx + hw * (1 - t * t) ** 0.8, c0[1] + t * hh]); } return pts; };
+        const slitR = lens(R * 0.16, R * 0.62), slit = [...slitR, ...slitR.slice(1, -1).reverse().map(p => [2 * c0[0] - p[0], p[1]])];
+        const bow = (sg, k) => { const pts = lens(R * (0.32 + k * 0.16), R * (0.95 + k * 0.3)).map(p => [c0[0] + (p[0] - c0[0]) * sg, p[1]]); return taperStroke(pts, 0.022, (q) => Math.sin(Math.PI * q) ** 0.6); };
+        return { slit: polyD(slit), grain: [bow(-1, 0), bow(-1, 1), bow(1, 0), bow(1, 1)].join("") };
+    });
+
+    // ---- Close-up (own stream): finer grain, more plates, twig buds.
+    const r3 = rng(60077);
+    const grainC = grain(r3, true), platesC = plates(r3, 0.12);
+    // Grain on the thinner limbs too, out to their tips (own streams, so the bark above keeps its shapes).
+    const grainThin = (rr, fine) => ribbons.filter(s => !s.trunk && s.ws[0] <= 0.15).map(s => woodFurrows(rr, s,
+        s.w0 > 0.15 ? (fine ? [-0.22, 0.04, 0.28] : [-0.12, 0.22]) : (fine ? [-0.1, 0.22] : [0.1]),
+        { len: [3, 6], gap: [1, 2], width: () => fine ? 0.013 : 0.018, wob: 0.01, freq: 0.8 }).join("")).join("");
+    const grainThin0 = grainThin(rng(60051), false), grainThinC = grainThin(rng(60053), true);
+
+    const lw = [0.04, 0.09, 0.2], sh = [[0.05, 0.06], [0.1, 0.12], [0.2, 0.24]];
+    // Twigs. Far off they are dark strokes. At LOD0 and up close they are silver wood like the limbs: inked
+    // edge, a mid body, and a lit edge on the sunward side of the thicker ones; the finest stay nearly dark.
+    const twigFill = (list, level, close = false) => {
+        const keep = list.filter(t => (t.depth < 3 || close) && (level === 0 || (level === 1 && t.depth === 0)));
+        if (level === 2 || !keep.length) return "";
+        if (level === 1) {
+            const d = keep.map(t => taperStroke(t.pts, t.w * 1.6, (u) => 1 - u * 0.85)).join("");
+            return `<path d="${d}" fill="${pal.twig}" stroke="${INK}" stroke-width="${f(0.03)}"/>\n`;
+        }
+        const body = keep.map(t => taperStroke(t.pts, t.w * (close ? 1 : 1.15), (u) => 1 - u * 0.75)).join("");
+        const litD = keep.filter(t => t.depth < (close ? 2 : 1)).map(t => {
+            const a = t.pts[0], b = t.pts[t.pts.length - 1], d = ink.norm([b[0] - a[0], b[1] - a[1]]);
+            let nn = [-d[1], d[0]]; if (dot(nn, LIGHT) < 0) nn = [-nn[0], -nn[1]];
+            const off = t.w * 0.2;
+            return taperStroke(t.pts.map(p => [p[0] + nn[0] * off, p[1] + nn[1] * off]), t.w * 0.36, (u) => 1 - u * 0.9);
+        }).join("");
+        return `<path d="${body}" fill="${pal.twigMid}" stroke="${INK}" stroke-width="${f(close ? 0.013 : 0.016)}"/><path d="${litD}" fill="${pal.lit}"/>\n`;
+    };
+    const capsOf = (g, level) => caps.filter(cp => cp.spec.group === g && (level < 2 || cp.spec.ws[0] > 0.18))
+        .map(cp => `<path d="${cp.d}" fill="${mix(pal.inner, pal.lit, 0.25)}" stroke="${INK}" stroke-width="${f(lw[level] * 1.2)}"/>`).join("");
+
+    function lod(level, close = false) {
+        const P0 = { pal: { lit: pal.lit, mid: pal.mid, shade: pal.shade }, lw: [lw[0], lw[1], lw[2]].map(x => x), sh };
+        let s = "";
+        s += woodPaint(groups.ground, level, { ...P0, pal: { lit: pal.lit, mid: pal.fallen, shade: pal.shade } }) + capsOf("ground", level);
+        s += twigFill(tw.back, level, close) + woodPaint(groups.back, level, P0) + capsOf("back", level);
+        if (level === 0) s += `<path d="${close ? grainThinC : grainThin0}" fill="${INK}" opacity=".5"/>`;
+        // the snapped top: its ink goes under the trunk's fills, so its outline is the trunk's outline
+        const T = trunk.top, shv = `translate(${f(sh[level][0] * 0.8)} ${f(sh[level][1] * 0.3)})`;
+        s += `<g fill="${INK}" stroke="${INK}" stroke-width="${f(lw[level] * 2)}" stroke-linejoin="round"><path d="${T.d}"/><path transform="${shv}" d="${T.d}"/></g>`;
+        s += woodPaint(groups.trunk, level, P0);
+        s += `<path d="${T.d}" fill="${pal.mid}"/><path d="${T.shade}" fill="${pal.shade}"/>`;
+        if (level < 2) s += `<path d="${T.lit}" fill="${pal.lit}"/>`;
+        s += `<path d="${T.face}" fill="${level === 2 ? pal.lit : pal.inner}"/>`;
+        if (level < 2) s += `<path d="${T.faceShade}" fill="${pal.innerShade}"/><path d="${T.crevices}" fill="${INK}"/>`;
+        if (level === 0) s += `<path d="${T.fibres}" fill="${INK}" opacity=".45"/><path d="${T.rim}" fill="${INK}" opacity=".7"/>`;
+        if (level < 2) {
+            s += `<g stroke="${INK}" stroke-width="${f(lw[level] * 1.2)}">` + patches.map(p => `<path d="${polyD(p)}" fill="${pal.bark}"/>`).join("") + "</g>";
+            if (level === 0) {
+                s += `<path d="${close ? grainC : grain0}" fill="${INK}" opacity=".55"/>`;
+                s += `<path d="${close ? platesC : plates0}" fill="${pal.barkDark}"/>`;
+                s += `<path d="${split}" fill="${INK}"/>`;
+            }
+            s += `<path d="${ellipseD(holeAt[0], holeAt[1], 0.16, 0.24)}" fill="${pal.hole}" stroke="${pal.lit}" stroke-width="${f(lw[level])}"/>`;
+            s += `<path d="${ellipseD(holeAt[0] + 0.02, holeAt[1] + 0.02, 0.16, 0.24)}" fill="none" stroke="${INK}" stroke-width="${f(lw[level] * 1.4)}"/>`;
+            s += `<path d="${scars.map(k => k.slit).join("")}" fill="${pal.barkDark}"/>`;
+            if (level === 0) s += `<path d="${scars.map(k => k.grain).join("")}" fill="${INK}" opacity=".55"/>`;
+        }
+        s += capsOf("trunk", level);
+        s += woodPaint(groups.front, level, P0) + capsOf("front", level) + twigFill(tw.front, level, close);
+        return doc(close ? cClose : c, s);
+    }
+
+    // Cast shadow: every limb and twig thrown by the sun, thin and soft.
+    function shadow() {
+        let d = "";
+        for (const s of ribbons) {
+            if (s.group === "ground") continue;
+            const pts = s.pts3.map(q => SUN3(q[0], q[1], q[2]));
+            pts.forEach(p => track([p[0] + 0.4, p[1] + 0.4]));
+            const ws = s.pts3.map((_, i) => s.w(i / (s.pts3.length - 1)));
+            d += polyD(clockwise(ink.band(pts, ws, -0.5, 0.5, [0, 1])));
+        }
+        for (const t of twigs.filter(t => t.depth === 0)) {
+            const pts = t.pts3.map(q => SUN3(q[0], q[1], q[2]));
+            d += polyD(clockwise(ink.band(pts, [0.07, 0.05, 0.03], -0.5, 0.5, [0, 1])));
+        }
+        const g = fallen.pts3.map(q => SUN3(q[0], q[1], q[2] + 0.12));
+        d += polyD(clockwise(ink.band(g, g.map(() => 0.22), -0.5, 0.5, [0, 1])));
+        return doc(c, softShadow(d, 0.4, [0.3, 0.22, 0.15, 0.09, 0.04], 0.08) + contactShadow(1.1, 0.42), AG_DEFS);
+    }
+
+    const files = { "close.svg": lod(0, true), "lod0.svg": lod(0), "lod1.svg": lod(1), "lod2.svg": lod(2), "shadow.svg": shadow() };
+    canvasCheck("dead", c, track.b);
+    writeTree(dir, c, CLOSE, files, {
+        displayName: "Dead Tree",
+        description: "Dead tree in ink and wash: an 11 m snag of bare silver wood with a snapped top, crooked limbs (some broken short, the rest ending in fine twigs), clinging bark, a knot hole and a fallen limb.",
+        size: { width: 7, depth: 7, height: 11 }
+    });
+}
+// ---------------------------------------------------------------- GNARLED (2026-12-08)
+// A gnarled old tree, withered and half decayed: a thick, knotted trunk that leans one way and twists back,
+// its bark in spiralling furrows, with burls, a hollow at its foot and shelf fungus on its flank, roots clawing
+// over the ground. Its contorted limbs reach out sideways in elbows and droop at the ends, carrying only a few
+// sparse, ragged tufts of dry olive and brown leaves, and grey moss hangs from them in beards.
+function gnarledInk(dir) {
+    const { INK, f, P, polyD, mix, segsD, taperStroke, lerp, clamp, clockwise, ellipseD, inPoly } = ink;
+    const c = { upm: 48, w: 880, h: 672, ax: 344, ay: 504 };
+    const CLOSE = 2.5, cClose = closeOf(c, CLOSE);
+    const r = rng(70913);
+    const pal = {
+        barkLit: "#8b7a62", barkMid: "#5d4f3e", barkShade: "#362c22",
+        hole: "#140f0b", holeWall: "#3b2f24", lip: "#a8977a",
+        fungus: "#d0ad6c", fungusLit: "#e6cb92", fungusUnder: "#8a6738",
+        deep: "#2e2d17", shade: "#535026", mid: "#7b7336", lit: "#a39752", glint: "#c9bd7d", castWash: "#1c1b0d",
+        moss: "#adb194", mossMid: "#8b9077", mossShade: "#62674f"
+    };
+    const track = boundsOf();
+    const proj = (p) => track(P3(p[0], p[1], p[2]));
+    // Catmull-Rom through 3D points: sinuous, every knot passed through.
+    const spline = (pts, per = 5) => {
+        const out = [];
+        for (let i = 0; i < pts.length - 1; i++) {
+            const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+            for (let k = 0; k < per; k++) {
+                const t = k / per, t2 = t * t, t3 = t2 * t;
+                out.push([0, 1, 2].map(j => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t3)));
+            }
+        }
+        out.push(pts[pts.length - 1]);
+        return out;
+    };
+
+    // ---- Wood in 3D. The trunk leans left, twists back right and runs on up as the leader.
+    const bumps = (t, ph) => 1 + 0.09 * Math.sin(t * 19 + ph) + 0.06 * Math.sin(t * 37 + ph * 2);
+    const trunk = { pts3: spline([[0, 0, -0.1], [-0.55, 0, 1.4], [-0.9, 0.1, 2.9], [-0.4, 0, 4.1], [0.45, -0.1, 4.9], [0.9, 0, 5.8], [1.0, 0.3, 6.9], [0.45, 0.6, 7.7], [1.1, 0.4, 8.6]], 5),
+        w: (t) => lerp(1.5, 0.14, t ** 0.65) * bumps(t, 0.6) + 0.6 * (1 - t) ** 12, trunk: true };
+    const limbSpec = [
+        { pts: [[-0.9, 0.1, 3.0], [-2.2, -0.3, 3.7], [-3.3, -0.2, 3.3], [-4.5, 0.3, 4.0], [-5.4, 0.2, 3.5]], w: [0.55, 0.11] },
+        { pts: [[-0.5, 0, 4.1], [-1.4, 0.8, 5.5], [-1.0, 1.2, 6.5], [-2.2, 1.0, 7.3], [-2.9, 1.1, 7.0]], w: [0.45, 0.1] },
+        { pts: [[0.8, 0, 5.6], [2.2, -0.3, 6.1], [3.0, 0.2, 5.4], [4.2, -0.2, 5.9], [5.3, 0.1, 5.1]], w: [0.48, 0.1] },
+        { pts: [[0.4, -0.1, 4.9], [1.6, -1.0, 4.3], [2.6, -0.8, 3.5], [3.4, -1.2, 3.9], [3.9, -1.0, 3.5]], w: [0.4, 0.09] },
+        { pts: [[-3.3, -0.2, 3.35], [-3.0, -0.9, 4.4], [-3.6, -1.1, 5.1]], w: [0.2, 0.06] },
+        { pts: [[3.0, 0.2, 5.45], [3.3, 0.6, 6.5], [2.8, 0.7, 7.0]], w: [0.2, 0.06] },
+        { pts: [[-1.2, 1.0, 6.1], [-0.3, 1.5, 6.9], [0.1, 1.7, 6.6]], w: [0.16, 0.05] },
+        { pts: [[0.0, -0.05, 1.2], [-0.4, -0.6, 1.9], [-0.25, -0.9, 2.15]], w: [0.3, 0.2], broken: true }
+    ];
+    const limbs = limbSpec.map((s, k) => ({ pts3: spline(s.pts, 6), w: (t) => lerp(s.w[0], s.w[1], t) * bumps(t, k * 1.7), broken: s.broken }));
+    // Buttress roots. Each begins as a ridge high on the trunk (a point inside it), swells as it runs down
+    // and out, arches a little over the ground and dives back in. The roots in front and at the sides are
+    // painted over the trunk with their ink under its fills, so trunk and roots share one outline and each
+    // root grows out of the bark; the ones behind sit behind the trunk. The middle is left to the hollow,
+    // with one small root coming out beneath it.
+    const roots = [[205, 2.0, 0.72, 1.3], [284, 1.05, 0.62, 0.45], [318, 1.8, 0.64, 1.2], [350, 1.45, 0.52, 1.0], [165, 1.9, 0.6, 1.1], [28, 1.4, 0.46, 0.9], [128, 1.6, 0.5, 1.0]]
+        .map(([az, L0, wmax, z0], k) => {
+            // two draws from the shared stream, as before, so everything after keeps its shapes
+            const a = az * Math.PI / 180, L = L0 * (0.9 + r() * 0.2), sw = (r() - 0.5) * 0.45, hump = 0.06 + rng(7100 + k)() * 0.1;
+            const at = (d, z) => [Math.cos(a + sw * d / L) * d, Math.sin(a + sw * d / L) * d, z];
+            const pts3 = spline([at(0.3, z0), at(0.62, z0 * 0.45), at(L * 0.5, 0.16 + hump * 0.5), at(L * 0.78, 0.05 + hump), at(L, -0.1)], 6);
+            const w = (t) => wmax * (t < 0.22 ? lerp(0.06, 1, (t / 0.22) ** 0.6) : lerp(1, 0.2, ((t - 0.22) / 0.78) ** 0.85)) * bumps(t, k);
+            return { pts3, w, front: Math.sin(a) < 0.35, az };
+        });
+    const rootsBack = roots.filter(q => !q.front), rootsFront = roots.filter(q => q.front).sort((p, q) => q.pts3[2][1] - p.pts3[2][1]);
+    const ribbonsAll = [trunk, ...limbs, ...roots];
+    for (const s of ribbonsAll) s.pts = s.pts3.map(proj);
+    woodRibbons(ribbonsAll);
+    // The trunk's foot meets the ground in a curve (the front half of its footprint) instead of its ribbon's
+    // slanted end.
+    // Each edge of the trunk runs on down to the ground line, flaring a little, and a shallow curve joins them.
+    const footPoly = (() => {
+        const gY = 0.1;
+        const edge = (fr, sg) => {
+            const pts = []; for (let i = 6; i >= 0; i--) pts.push(woodAt(trunk, i, fr));
+            const a = pts[pts.length - 2], b = pts[pts.length - 1], dl = Math.hypot(b[0] - a[0], b[1] - a[1]), d = [(b[0] - a[0]) / dl, (b[1] - a[1]) / dl];
+            const dx = clamp(d[0] * Math.max(0, gY - b[1]) / Math.max(0.3, d[1]), -0.18, 0.18);
+            pts.push([b[0] + dx * 0.5 + sg * 0.04, b[1] + (gY - b[1]) * 0.5], [b[0] + dx + sg * 0.1, Math.max(gY, b[1])]);
+            return pts;
+        };
+        const left = edge(-0.5, -1), right = edge(0.5, 1).reverse(), a = left[left.length - 1], b = right[0], bottom = [];
+        for (let k = 1; k < 12; k++) { const t = k / 12; bottom.push([lerp(a[0], b[0], t), lerp(a[1], b[1], t) + 0.12 * Math.sin(Math.PI * t)]); }
+        return [...left, ...bottom, ...right];
+    })();
+    // The trunk's lit and shade bands carried on down into the foot, so there is no seam at the ribbon's end.
+    const footBand = (fr0, fr1) => {
+        const a = trunk.pts[0], b = trunk.pts[2], dl = Math.hypot(a[0] - b[0], a[1] - b[1]), dd = [(a[0] - b[0]) / dl * 1.6, (a[1] - b[1]) / dl * 1.6];
+        const p0 = woodAt(trunk, 0, fr0), p1 = woodAt(trunk, 0, fr1);
+        return polyD([woodAt(trunk, 3, fr0), woodAt(trunk, 3, fr1), [p1[0] + dd[0], p1[1] + dd[1]], [p0[0] + dd[0], p0[1] + dd[1]]]);
+    };
+    const footLit = footBand(-0.44, trunk.litTo ?? -0.14), footShade = footBand(0.1, 0.6);
+    const rootFurrows = (rr, scale) => rootsFront.map(q => woodFurrows(rr, q, [-0.18, 0.12], { len: [3, 6], gap: [1, 2], width: () => 0.035 * scale, wob: 0.02, freq: 0.9 }).join("")).join("");
+
+    // Spiral furrows: each runs up the trunk drifting across it, as the grain twists.
+    function spiralFurrows(rr, L, n, { width = 0.06, drift = 0.04, len = [3, 6] } = {}) {
+        let d = "";
+        for (let k = 0; k < n; k++) {
+            let i = Math.floor(rr() * (L.pts.length - 4)), fr = -0.45 + rr() * 0.9;
+            const i1 = Math.min(L.pts.length - 1, i + len[0] + Math.floor(rr() * (len[1] - len[0])));
+            const pts = [];
+            for (; i <= i1 && Math.abs(fr) < 0.47; i++, fr += drift) pts.push(woodAt(L, i, fr + Math.sin(i * 1.3 + k) * 0.03));
+            if (pts.length >= 3) d += taperStroke(pts, width);
+        }
+        return d;
+    }
+    const furrow0 = spiralFurrows(r, trunk, 64, { width: 0.09 }) + limbs.slice(0, 4).map(L => spiralFurrows(r, L, 6, { width: 0.045, drift: 0.05 })).join("");
+    // Burls: knobs on the trunk's edge with rings inked round them.
+    // Knots: lens-shaped scars along the grain with a dark eye and a ring round them.
+    const burls = [[9, 0.25, 0.3], [17, -0.22, 0.24], [24, 0.2, 0.18]].map(([i, fr, R]) => {
+        const p = woodAt(trunk, i, fr), q = woodAt(trunk, i + 1, fr), dir = ink.norm([q[0] - p[0], q[1] - p[1]]), nrm = [-dir[1], dir[0]];
+        const lens = (k, w) => { const out = []; for (let j = 0; j <= 16; j++) { const a = j / 16 * TAU, u = Math.cos(a) * R * k, v = Math.sin(a) * R * w * k; out.push([p[0] + dir[0] * u + nrm[0] * v, p[1] + dir[1] * u + nrm[1] * v]); } return polyD(out); };
+        return { outer: lens(1, 0.55), mid: lens(0.62, 0.5), eye: lens(0.3, 0.55) };
+    });
+    // The hollow at the foot: a ragged dark mouth inside rolled lips of callus wood.
+    const holeC = woodAt(trunk, 4, -0.06);
+    const blob = (cx, cy, rx, ry, rr, n = 22, j = 0.12) => Array.from({ length: n }, (_, k) => {
+        const a = k / n * TAU, q = 1 + (rr() - 0.5) * j * 2;
+        return [cx + Math.cos(a) * rx * q, cy + Math.sin(a) * ry * q * (Math.sin(a) < 0 ? 1.15 : 1)];
+    });
+    const hole = blob(holeC[0], holeC[1], 0.3, 0.55, r), lips = blob(holeC[0] - 0.02, holeC[1] + 0.02, 0.42, 0.68, r, 22, 0.08);
+    const wall = [...hole.filter((_, k) => k <= 6 || k >= 20)];
+    // Shelf fungus: half-disc brackets stacked on the trunk's right flank. Each wraps the round trunk, so its
+    // back edge curves into the bark instead of stopping in a straight cut; it casts a soft shadow on the bark
+    // under it, its dark underside and lit top taper into the join, and growth bands follow its rim.
+    const fungi = [[8, 0.5, 0.42], [9.5, 0.47, 0.32], [11, 0.5, 0.26], [27, -0.5, 0.25]].map(([i, fr, R]) => {
+        const a = woodAt(trunk, i, fr), sg = fr > 0 ? 1 : -1;
+        const rim = (t, s = 1, dy = 0) => [a[0] + sg * Math.sin(t) * R * s, a[1] - Math.cos(t) * R * 0.3 * s + dy];
+        const back = (u) => [a[0] - sg * R * 0.26 * Math.sin(Math.PI * u), a[1] + R * 0.3 * Math.cos(Math.PI * u)];
+        const span = (f, t0, t1, n, ...o) => Array.from({ length: n + 1 }, (_, k) => f(lerp(t0, t1, k / n), ...o));
+        const pts = [...span(rim, 0, Math.PI, 20), ...span(back, 0.05, 0.95, 12)];
+        pts.forEach(track);
+        // the dark underside: a crescent along the lower rim, thinning to nothing up the front and into the join
+        const under = [...span(rim, 0.45 * Math.PI, Math.PI, 10), ...span(back, 0.04, 0.3, 4),
+            ...span((t) => rim(t, 0.88, -R * 0.1 * Math.sin(t) ** 0.5), Math.PI * 0.97, 0.45 * Math.PI, 10)];
+        // the lit top: a crescent along the upper rim that tapers to a point toward the trunk
+        const lit = [...span(back, 0.72, 0.96, 4).map(p => [lerp(p[0], a[0], 0.35), p[1] + R * 0.03]), ...span((t) => rim(t, 0.9, R * 0.02), 0.04 * Math.PI, 0.62 * Math.PI, 10),
+            ...span((t) => rim(t, 0.55, R * 0.05), 0.5 * Math.PI, 0.12 * Math.PI, 6)];
+        const shadow = [...span(back, 0, 0.42, 5), [a[0] - sg * R * 0.36, a[1] + R * 0.12], [a[0] - sg * R * 0.22, a[1] + R * 0.5], [a[0] + sg * R * 0.06, a[1] + R * 0.46]];
+        const bands = [0.72, 0.48].map(s => "M" + span(rim, 0.14 * Math.PI, 0.9 * Math.PI, 10, s).map(P).join("L")).join("");
+        return { d: polyD(pts), under: polyD(under), lit: polyD(lit), shadow: polyD(shadow), bands };
+    });
+
+    // ---- Withered tufts: a few small ragged masses at the limb ends, drooping, olive and brown.
+    const tuftPts = [
+        [[-5.35, 0.2, 3.9], 1.15], [[-3.5, -1.1, 5.4], 0.95], [[-2.9, 1.1, 7.4], 1.05], [[-0.2, 1.6, 7.1], 0.8], [[1.15, 0.4, 8.9], 0.9],
+        [[2.8, 0.7, 7.3], 0.85], [[5.25, 0.1, 5.5], 1.1], [[4.0, -0.2, 6.25], 0.8], [[3.9, -1.0, 3.9], 1.0], [[-4.4, 0.3, 4.4], 0.85]
+    ];
+    // Each tuft is a few small, ragged clumps with gaps between them; about two in five have gone brown.
+    const spec = [];
+    tuftPts.forEach(([p3, R], k) => {
+        const s = P3(...p3), n = 3 + Math.floor(r() * 3);
+        for (let q = 0; q < n; q++) {
+            const a = (q / n) * TAU + r() * 0.8, d = R * (q === 0 ? 0.1 : 0.55 + r() * 0.35);
+            const extra = { Y: p3[1], back: p3[1] > 0.6 };
+            const tone = r();
+            if (tone < 0.3) extra.toneFill = { shade: "#6a4f27", mid: "#8d6c35", lit: "#ae8d50" }, extra.fill = "#4f3b1d";
+            else if (tone < 0.42) extra.toneFill = { shade: "#76662c", mid: "#9c8a3e", lit: "#bfab5d" }, extra.fill = "#4e4419";
+            spec.push([s[0] + Math.cos(a) * d, s[1] - R * 0.15 + Math.sin(a) * d * 0.6, R * (0.36 + r() * 0.18), extra]);
+        }
+    });
+    const masses = foliageKit(r, spec, {
+        prefix: "g", crownC: [0, -6.2], crownR: [5.6, 2.8], SY: 0.82, step: 0.42, subR: [0.17, 0.26], subSize: 0.17, subSY: 0.85,
+        massSize: () => 0.24, massHeight: 0.5, massIrregular: 0.32, hatchSpacing: 0.15, glintP: 0.15, glintScale: 0.8, markPer: 3,
+        ring: (rr, o) => ink.dripRing(rr, { ...o, drip: 1.3, lean: 0.55, irregular: 0.3 }),
+        subRing: (rr, o) => ink.dripRing(rr, { ...o, drip: 0.6, lean: 0.4, irregular: 0.25 }),
+        order: (a, b) => (b.back ? 1 : 0) - (a.back ? 1 : 0) || a.y - b.y
+    });
+    for (const m of masses) for (const p of m.poly) track(p);
+    const back = masses.filter(m => m.back), front = masses.filter(m => !m.back);
+    // bare dead twigs poking out of the tufts
+    const deadTwigs = masses.map((m, k) => {
+        const rr = rng(900 + k);
+        let d = "";
+        for (let q = 0; q < (rr() < 0.5 ? 1 : 0); q++) {
+            const a = -Math.PI / 2 + (rr() - 0.5) * 2.6, L = m.R * (1.6 + rr() * 0.6);
+            const p0 = [m.x + Math.cos(a) * m.R * 0.5, m.y + Math.sin(a) * m.R * 0.4];
+            const p1 = [m.x + Math.cos(a + 0.3) * L * 0.8, m.y + Math.sin(a + 0.3) * L * 0.7];
+            const p2 = [m.x + Math.cos(a - 0.2) * L * 1.1, m.y + Math.sin(a - 0.2) * L * 0.95];
+            [p1, p2].forEach(track);
+            d += taperStroke([p0, p1, p2], 0.06, (t) => 1 - t * 0.85);
+        }
+        return d;
+    });
+
+    // ---- Moss: grey beards hanging under the fairly level parts of the limbs.
+    const mossFor = (rr, level) => {
+        const beards = [];
+        for (const L of limbs.slice(0, 6)) {
+            for (let i = 3; i < L.pts.length - 2; i += 3) {
+                const a = L.pts[i - 1], b = L.pts[i + 1];
+                if (Math.abs(b[1] - a[1]) > Math.abs(b[0] - a[0]) * 0.8 || rr() < 0.45) continue;
+                // one beard: a body hanging from the limb that splits into wispy, wavy tails of uneven length
+                const top = woodAt(L, i, -0.1), W = 0.26 + rr() * 0.18, Lt = 0.9 + rr() * 1.0, Lb = Lt * (0.15 + rr() * 0.15), ph = rr() * 6;
+                const wave = (y) => Math.sin((y - top[1]) * 5 + ph) * 0.07;
+                const left = [], right = [];
+                for (let j = 0; j <= 3; j++) {
+                    const tt = j / 3, y = top[1] + tt * Lb, hw = W / 2 * (1 - 0.3 * tt);
+                    left.push([top[0] - hw + wave(y), y]); right.push([top[0] + hw + wave(y), y]);
+                }
+                const nT = level === 2 ? 2 : 3 + Math.floor(rr() * 3), x0 = left[3][0], x1 = right[3][0], yb = top[1] + Lb, tails = [];
+                const strands = [];
+                for (let q = 0; q < nT; q++) {
+                    const xa = lerp(x0, x1, q / nT), xb = lerp(x0, x1, (q + 1) / nT), tl = (Lt - Lb) * (0.35 + rr() * 0.75);
+                    const tipY = yb + Math.max(0.25, tl), tipX = (xa + xb) / 2 + (q - (nT - 1) / 2) * 0.06 + Math.sin(ph + q * 2) * 0.1;
+                    const notch = [xa, yb - (q ? rr() * 0.18 : 0)];
+                    if (q) tails.push(notch);
+                    tails.push([lerp(xa, tipX, 0.55) + wave(yb + 0.3), lerp(yb, tipY, 0.55)], [tipX, tipY], [lerp(xb, tipX, 0.6) + wave(yb + 0.4), lerp(yb, tipY, 0.5)]);
+                    strands.push(`M${P([(xa + xb) / 2 + wave(top[1]), top[1] + 0.08])}Q${P([(xa + xb) / 2, yb])} ${P([tipX, tipY - 0.15])}`);
+                }
+                const outline = [...left, ...tails, ...right.reverse()];
+                outline.forEach(track);
+                const tone = top[0] < -1.5 || rr() < 0.3 ? "lit" : rr() < 0.6 ? "mid" : "shade";
+                beards.push({ d: polyD(outline), tone, strands: strands.join("") });
+            }
+        }
+        return beards;
+    };
+    const moss = [0, 1, 2].map(level => mossFor(rng(4411), level));
+
+    // ---- Close-up (own stream): small curled, withered leaves; finer spiral bark.
+    const r3 = rng(70977);
+    const closeDefs = `<path id="gla" d="${ink.leafD(r3, { lobes: 0, width: 0.24 })}"/><path id="glb" d="${ink.leafD(r3, { lobes: 2, width: 0.28 })}"/>`;
+    const droop = (nrm, rr) => { const a = Math.atan2(nrm[1], nrm[0]); return a + (Math.PI / 2 - a) * 0.3 + (rr() - 0.5) * 1.4; };
+    foliageClose(r3, masses, {
+        ids: ["gla", "glb"], size: [0.2, 0.08], skip: 0.5, inner: 2, angle: droop, strokeW: 0.05,
+        tones: { lit: ["#c0b06a", "#a69853", "#8c8040", "#93873f"], mid: ["#948a44", "#7b7336", "#625b2a", "#696230"], shade: ["#5f5a2b", "#4b4722", "#39361a", "#34321a"] },
+        rimFills: (m) => ({ lit: mix(pal.shade, pal.mid, 0.4 + m.light * 0.6), mid: mix(pal.deep, pal.shade, 0.5 + m.light), shade: mix(pal.deep, pal.shade, 0.25 + m.light * 0.6) }),
+        hatchSpacing: 0.08
+    });
+    const furrowC = furrow0 + spiralFurrows(r3, trunk, 70, { width: 0.045, drift: 0.035, len: [2, 5] }) + limbs.slice(0, 4).map(L => spiralFurrows(r3, L, 10, { width: 0.035, drift: 0.05 })).join("");
+
+    const lw = [0.055, 0.13, 0.3], sh = [[0.07, 0.09], [0.15, 0.18], [0.26, 0.32]];
+    const woodLw = [0.05, 0.11, 0.24], woodSh = [[0.06, 0.07], [0.12, 0.14], [0.22, 0.26]];
+    const bark = { lit: pal.barkLit, mid: pal.barkMid, shade: pal.barkShade };
+
+    function mossSvg(level) {
+        const list = moss[level], fill = { lit: pal.moss, mid: pal.mossMid, shade: pal.mossShade };
+        let s = `<g fill="none" stroke="${INK}" stroke-width="${f(lw[level] * 1.3)}">${list.map(b => `<path d="${b.d}"/>`).join("")}</g>`;
+        for (const t of ["shade", "mid", "lit"]) s += `<path d="${list.filter(b => b.tone === t).map(b => b.d).join("")}" fill="${fill[t]}"/>`;
+        if (level === 0) {
+            // a few dark strands down each beard
+            s += `<path d="${list.map(b => b.strands).join("")}" stroke="${pal.mossShade}" stroke-width=".022" fill="none" opacity=".8"/>`;
+        }
+        return s + "\n";
+    }
+
+    function lod(level, close = false) {
+        const defs = foliageDefs(masses, "crown") + `\n<clipPath id="cb">${back.map(m => `<use href="#${m.id}"/>`).join("")}</clipPath><clipPath id="cf">${front.map(m => `<use href="#${m.id}"/>`).join("")}</clipPath><clipPath id="foot"><path d="${polyD(footPoly)}"/></clipPath>` + (close ? "\n" + closeDefs : "");
+        const opts = (clipId) => ({ pal, lw, sh, clipId, fringeFill: { lit: "#a69853", mid: "#7b7336", shade: "#4b4722" } });
+        let s = "";
+        if (level < 2) s += `<path d="${back.map(m => deadTwigs[masses.indexOf(m)]).join("")}" fill="${pal.barkShade}"/>`;
+        s += foliagePaint(back, level, close, opts("cb"));
+        s += mossSvg(level); // under the wood, so each limb covers the top of its beard
+        s += woodPaint([...limbs, ...rootsBack], level, { pal: bark, lw: woodLw, sh: woodSh });
+        // Trunk, foot and the front roots share one ink underlay; then the foot, the trunk and the roots' fills.
+        const shv = `translate(${f(woodSh[level][0] * 0.8)} ${f(woodSh[level][1] * 0.3)})`, footD = polyD(footPoly);
+        s += `<g fill="${INK}" stroke="${INK}" stroke-width="${f(woodLw[level] * 2)}" stroke-linejoin="round">`
+            + [footD, trunk.outline, ...rootsFront.map(q => q.outline)].map(d => `<path d="${d}"/><path transform="${shv}" d="${d}"/>`).join("") + "</g>\n";
+        const fills = (L) => `<path d="${L.outline}" fill="${bark.mid}"/><path d="${L.shadeBand}" fill="${bark.shade}"/>` + (level < 2 ? `<path d="${L.litBand}" fill="${bark.lit}"/>` : "");
+        s += `<path d="${footD}" fill="${bark.mid}"/><g clip-path="url(#foot)"><path d="${footShade}" fill="${bark.shade}"/>` + (level < 2 ? `<path d="${footLit}" fill="${bark.lit}"/>` : "") + "</g>" + fills(trunk);
+        s += level === 0 ? `<path d="${close ? furrowC : furrow0}" fill="${INK}" opacity=".75"/>` : level === 1 ? `<path d="${spiralFurrows(rng(5), trunk, 10, { width: 0.1 })}" fill="${INK}" opacity=".6"/>` : "";
+        s += rootsFront.map(fills).join("");
+        if (level === 0) s += `<path d="${rootFurrows(rng(close ? 7203 : 7201), close ? 0.8 : 1)}" fill="${INK}" opacity=".7"/>`;
+        s += "\n";
+        // burls, hollow, fungus
+        if (level < 2) {
+            for (const b of burls) {
+                s += `<path d="${b.outer}" fill="${pal.barkMid}" stroke="${INK}" stroke-width="${f(woodLw[level] * 0.6)}" stroke-opacity=".7"/><path d="${b.mid}" fill="${pal.barkShade}"/>`;
+            }
+        }
+        s += `<path d="${polyD(lips)}" fill="${pal.lip}" stroke="${INK}" stroke-width="${f(woodLw[level] * 2)}"/><path d="${polyD(hole)}" fill="${pal.hole}"/>`;
+        if (level < 2) s += `<path d="${polyD(wall)}" fill="${pal.holeWall}"/>`;
+        if (level < 2) {
+            s += `<path d="${fungi.map(fg => fg.shadow).join("")}" fill="${INK}" opacity=".4"/>`;
+            for (const fg of fungi) s += `<path d="${fg.d}" fill="${pal.fungus}" stroke="${INK}" stroke-width="${f(woodLw[level] * 1.5)}" stroke-linejoin="round"/><path d="${fg.under}" fill="${pal.fungusUnder}"/><path d="${fg.lit}" fill="${pal.fungusLit}"/>`
+                + (level === 0 ? `<path d="${fg.bands}" fill="none" stroke="${INK}" stroke-width=".018" stroke-linecap="round" opacity=".32"/>` : "");
+        }
+        s += "\n";
+        if (level < 2) s += `<path d="${front.map(m => deadTwigs[masses.indexOf(m)]).join("")}" fill="${pal.barkShade}"/>`;
+        s += foliagePaint(front, level, close, opts("cf"));
+        return doc(close ? cClose : c, s, defs);
+    }
+
+    // Cast shadow: wood strips, tufts and beards thrown by the sun.
+    function shadow() {
+        let d = "";
+        for (const s of [trunk, ...limbs]) {
+            const pts = s.pts3.map(q => SUN3(q[0], q[1], q[2]));
+            pts.forEach(p => track([p[0] + 0.5, p[1] + 0.5]));
+            const ws = s.pts3.map((_, i) => s.w(i / (s.pts3.length - 1)) * 0.9);
+            d += polyD(clockwise(ink.band(pts, ws, -0.5, 0.5, [0, 1])));
+        }
+        for (const [p3, R] of tuftPts) { const p = SUN3(p3[0], p3[1], p3[2]); d += ellipseD(p[0], p[1], R * 1.05, R * 0.6); track([p[0] + R + 0.6, p[1] + R]); }
+        return doc(c, softShadow(d, 0.4, [0.5, 0.38, 0.27, 0.17, 0.09], 0.08) + contactShadow(1.9, 0.7, -0.2, 0.1), AG_DEFS);
+    }
+
+    const files = { "close.svg": lod(0, true), "lod0.svg": lod(0), "lod1.svg": lod(1), "lod2.svg": lod(2), "shadow.svg": shadow() };
+    canvasCheck("gnarled", c, track.b);
+    writeTree(dir, c, CLOSE, files, {
+        displayName: "Gnarled Tree",
+        description: "Gnarled old tree in ink and wash, withered and half decayed: a thick twisting trunk with burls, a hollow and shelf fungus, roots clawing the ground, contorted limbs with sparse dry tufts and hanging moss.",
+        size: { width: 11, depth: 8, height: 9 }
+    });
+}
+// ---------------------------------------------------------------- STUMP (2026-12-08)
+// A felled tree's stump: a short drum of furrowed bark flaring into buttress roots at its foot, the axe's
+// notch in its front, and on its cut top the growth rings round an off-center pith, checked by radial cracks,
+// with a torn splinter standing up at the back where the trunk broke away as it fell. Small things have moved
+// in: a cluster of mushrooms at its foot, a sapling sprout and moss. It is small (under 2 m), so its levels
+// switch at smaller sizes than a tree's (see writeTree's px below).
+function stumpInk(dir) {
+    const { INK, f, P, polyD, mix, segsD, taperStroke, lerp, clamp, clockwise, ellipseD, ringNoise, hatch } = ink;
+    const c = { upm: 64, w: 248, h: 176, ax: 112, ay: 104 };
+    const CLOSE = 2, cClose = closeOf(c, CLOSE);
+    const r = rng(81181);
+    const pal = {
+        barkLit: "#8a7558", barkMid: "#5f4d39", barkShade: "#3b2f23",
+        wood: "#d4b383", woodLit: "#e6cc9f", woodShade: "#b08e5e", ring: "#9c7b4e", sap: "#e3c896", crack: "#3a2a1b",
+        splinter: "#c9a675", splinterShade: "#8f7048",
+        cap: "#9a6a3c", capLit: "#c4925a", gill: "#e6d6b4", stem: "#eadcc0",
+        leaf: "#7f9c45", leafLit: "#a8c063", moss: "#748a3f", mossLit: "#9db05a"
+    };
+    const track = boundsOf();
+    const tr = (v) => `translate(${f(v[0])} ${f(v[1])})`;
+    const H = 0.62, RT = 0.5, RB = 0.64; // top height, top radius, foot radius
+    // A point on the drum at azimuth a (0 = right, -90° = toward the camera) and height z; radius flares at the
+    // foot, and more in lobes, the buttress roots, which swell out over the last 0.4 m to the ground. They are
+    // part of the drum, so they share its outline, bark bands and furrows. The front right, where the
+    // mushrooms grow, sits in a hollow between two of them.
+    // (Only roots toward the sides and front: one behind would rise up the screen from the drum like a shelf.)
+    // Each root's profile is a fillet down the drum that ends in a rounded, root-thick nose at the ground.
+    const lobes = [[190, 0.42, 0.15], [252, 0.26, 0.12], [350, 0.4, 0.15]].map(([d, A, W]) => [d * Math.PI / 180, A, W]);
+    const lobe = (a) => lobes.reduce((s, [c, A, W]) => { let d = Math.abs((((a - c) % TAU) + TAU) % TAU); d = Math.min(d, TAU - d); return s + A * Math.exp(-((d / W) ** 2)); }, 0);
+    const lobeZ = (z) => Math.max(Math.max(0, 1 - z / 0.38) ** 2.4, Math.sqrt(Math.max(0, 1 - (z / 0.13) ** 2)));
+    const rad = (z, a) => lerp(RB, RT, clamp(z / H, 0, 1) ** 0.5) + lobe(a) * lobeZ(z);
+    const bark = ringNoise(r, 5);
+    const at = (a, z, k = 1) => { const R = rad(z, a) * k * (1 + 0.03 * bark(a)); return P3(Math.cos(a) * R, Math.sin(a) * R, z); };
+    const front = (z, n = 24, k = 1) => Array.from({ length: n + 1 }, (_, i) => at(Math.PI + i / n * Math.PI, z, k));
+    // front(z) runs left to right across the near side (azimuths 180°..360°)
+
+    // ---- Body: left side down, the foot's near arc, right side up, the top's far arc.
+    const topRing = (k, n = 48) => Array.from({ length: n }, (_, i) => at(i / n * TAU, H, k));
+    // (near foot arc left->right, then the top's far arc right->left)
+    const bodyPoly = [at(Math.PI, H), ...front(0, 56), at(0, H), ...Array.from({ length: 23 }, (_, i) => at((i + 1) / 24 * Math.PI, H))];
+    // With the lobes the drum is no longer a simple cylinder: its silhouette is the union of its rings at
+    // every height through the flare, plus the cylinder above.
+    const bodyRings = Array.from({ length: 22 }, (_, i) => 0.4 * (i / 21) ** 1.3).map(z => Array.from({ length: 96 }, (_, i) => at(i / 96 * TAU, z)));
+    const bodyD = [bodyPoly, ...bodyRings].map(p => polyD(clockwise(p))).join("");
+    [bodyPoly, ...bodyRings].forEach(p => p.forEach(track));
+    // side shading: a lit band on the left, a shade band on the right (cylinder-ish)
+    // (its edges follow the drum down through the flare)
+    const band = (a0, a1, z0 = 0, z1 = H) => {
+        const n = 16, zs = [1, 0.7, 0.5, 0.35, 0.22, 0.12, 0.05, 0].map(u => lerp(z0, z1, u)), pts = [];
+        for (let i = 0; i <= n; i++) pts.push(at(lerp(a0, a1, i / n), z1));
+        for (const z of zs.slice(1)) pts.push(at(a1, z));
+        for (let i = n - 1; i >= 0; i--) pts.push(at(lerp(a0, a1, i / n), z0));
+        for (const z of zs.slice(1, -1).reverse()) pts.push(at(a0, z));
+        return pts;
+    };
+    const litBand = band(Math.PI * 1.04, Math.PI * 1.3), shadeBand = band(Math.PI * 1.62, Math.PI * 2.0);
+    // bark furrows: vertical strokes down the near side, wavy, broken
+    const furrows = (rr, n, w) => {
+        let d = "";
+        for (let k = 0; k < n; k++) {
+            const a = Math.PI * (1.06 + rr() * 0.9), z0 = H * (0.05 + rr() * 0.3), z1 = Math.min(H - 0.04, z0 + 0.15 + rr() * 0.35);
+            const pts = [];
+            for (let j = 0; j <= 4; j++) pts.push(at(a + Math.sin(j + k) * 0.03, lerp(z0, z1, j / 4), 1.002));
+            d += taperStroke(pts, w);
+        }
+        return d;
+    };
+    const furrow0 = furrows(r, 18, 0.035);
+
+    // ---- Axe notch on the near left: the dark gap under the overhang, the cut's lower face lit below it.
+    const notchA = [Math.PI * 1.18, Math.PI * 1.5];
+    // the lips meet at both ends, so the notch is a lens: wide in the middle, pinched where the cut ends
+    const notchArc = (dz, k) => Array.from({ length: 13 }, (_, i) => { const u = i / 12; return at(lerp(notchA[0], notchA[1], u), 0.38 + dz * Math.sin(Math.PI * u) ** 0.8, lerp(1, k, Math.sin(Math.PI * u) ** 0.6)); });
+    const notchTop = notchArc(0.11, 1.0), notchApex = notchArc(-0.02, 0.75), notchBot = notchArc(-0.09, 1.0);
+    const notchGap = [...notchTop, ...notchApex.slice().reverse()];
+    const notchFace = [...notchApex, ...notchBot.slice().reverse()];
+
+    // ---- The cut top: bark rim, sapwood, rings round an off-center pith, radial cracks.
+    const pith = [0.07, 0.03];
+    const ringPts = (k, rr, n = 40) => {
+        const noise = ringNoise(rr, 3);
+        return Array.from({ length: n }, (_, i) => {
+            const a = i / n * TAU, R = RT * k * (1 + 0.04 * noise(a) * k);
+            const X = pith[0] * (1 - k) + Math.cos(a) * R, Y = pith[1] * (1 - k) + Math.sin(a) * R;
+            return P3(X, Y, H);
+        });
+    };
+    const rings = (rr, n, from = 0.12) => Array.from({ length: n }, (_, i) => ringPts(lerp(from, 0.84, (i / (n - 1)) ** 0.85), rr));
+    const ringD = (list) => list.map(p => "M" + p.map(P).join("L") + "Z").join("");
+    const rings0 = ringD(rings(r, 9)), rings1 = ringD(rings(r, 4, 0.3));
+    const cracks = (rr, n) => {
+        let d = "";
+        for (let k = 0; k < n; k++) {
+            const a = rr() * TAU, pts = [];
+            const t0 = 0.35 + rr() * 0.3;
+            for (let j = 0; j <= 4; j++) {
+                const t = lerp(t0, 0.9, j / 4), aa = a + Math.sin(j * 2 + k) * 0.06;
+                pts.push(P3(pith[0] * (1 - t) + Math.cos(aa) * RT * t, pith[1] * (1 - t) + Math.sin(aa) * RT * t, H));
+            }
+            d += taperStroke(pts, 0.022 + rr() * 0.012, (t) => 0.15 + 0.85 * t);
+        }
+        return d;
+    };
+    const cracks0 = cracks(r, 3);
+    // The torn hinge: splinters standing up along the far rim.
+    const hinge = (() => {
+        const pts = [], n = 7, a0 = Math.PI * 0.3, a1 = Math.PI * 0.68, hs = [0, 0.07, 0.02, 0.19, 0.05, 0.11, 0.01, 0];
+        for (let i = 0; i <= n; i++) {
+            const a = lerp(a1, a0, i / n), base = at(a, H, 0.86), h = hs[i] * (0.8 + r() * 0.4);
+            pts.push([base[0] + h * 0.25, base[1] - h]);
+        }
+        const baseLine = Array.from({ length: n + 1 }, (_, i) => at(lerp(a0, a1, i / n), H, 0.86)).map(p => [p[0], p[1] + 0.01]);
+        const poly = [...pts, ...baseLine];
+        poly.forEach(track);
+        const shade = [...pts.slice(Math.floor(n / 2)), ...baseLine.slice(0, Math.ceil(n / 2) + 1)];
+        return { d: polyD(poly), shade: polyD(shade) };
+    })();
+
+    // Each front lobe gets its own form: a lit strip on its left flank and a shaded one on its right.
+    // Where a root's front flank rises out of the drum an ink crease runs down it, from high on the drum to
+    // the ground just short of the root's nose.
+    const lobeLit = [], lobeShade = [], creases = [];
+    for (const [c0, A, W] of lobes) {
+        lobeLit.push(band(c0 - W * 1.1, c0 - W * 0.35, 0, 0.3));
+        lobeShade.push(band(c0 + W * 0.1, c0 + W * 1.2, 0, 0.34));
+        for (const sg of [-1, 1]) {
+            if (Math.sin(c0 + sg * W) > Math.sin(c0) + 0.02) continue;   // only the flank toward the camera
+            const pts = [0.4, 0.3, 0.21, 0.13, 0.07, 0.025].map((z, j) => at(c0 + sg * W * lerp(1.5, 0.75, j / 5), z, 1.004));
+            creases.push(taperStroke(pts, 0.04, (q) => Math.sin(Math.PI * Math.min(1, q * 1.4)) ** 0.5));
+        }
+    }
+    // the old separate roots drew 24 numbers from the shared stream here; drawing them still keeps the
+    // mushrooms, sprout and moss below exactly as they were
+    for (let k = 0; k < 24; k++) r();
+
+    // ---- Life: mushrooms at the foot (front right), a sprout on the left, moss on the rim and a root.
+    const mush = [[0.44, -0.46, 0.13, 0.17], [0.6, -0.3, 0.1, 0.12], [0.33, -0.6, 0.07, 0.08]].map(([X, Y, R, h]) => {
+        const b = P3(X, Y, 0), t = [b[0] + (r() - 0.5) * 0.02, b[1] - h];
+        const stem = [[b[0] - R * 0.34, b[1]], [t[0] - R * 0.24, t[1]], [t[0] + R * 0.24, t[1]], [b[0] + R * 0.34, b[1]]];
+        const cap = []; for (let i = 0; i <= 12; i++) { const a = Math.PI + i / 12 * Math.PI; cap.push([t[0] + Math.cos(a) * R, t[1] + Math.sin(a) * R * 0.75]); }
+        cap.push([t[0] + R * 0.85, t[1] + R * 0.12], [t[0] - R * 0.85, t[1] + R * 0.12]);
+        const gill = [[t[0] - R * 0.9, t[1] + 0.005], [t[0] + R * 0.9, t[1] + 0.005], [t[0] + R * 0.8, t[1] + R * 0.15], [t[0] - R * 0.8, t[1] + R * 0.15]];
+        const lit = ellipseD(t[0] - R * 0.3, t[1] - R * 0.42, R * 0.38, R * 0.22);
+        cap.forEach(track);
+        return { stem: polyD(stem), cap: polyD(cap), gill: polyD(gill), lit, R, t };
+    });
+    const sprout = (() => {
+        const b = at(Math.PI * 1.08, 0.12), stem = ink.bezier(b, [b[0] - 0.12, b[1] - 0.15], [b[0] - 0.08, b[1] - 0.35], [b[0] - 0.16, b[1] - 0.5], 8);
+        stem.forEach(track);
+        const leaves = [[3, -1], [5, 1], [6, -1], [8, 1], [8, -1]].map(([i, sg]) => {
+            const p = stem[i], ang = -Math.PI / 2 + sg * (0.7 + r() * 0.4);
+            return { p, ang, size: 0.13 + r() * 0.05, sg };
+        });
+        return { stem, leaves };
+    })();
+    const sproutLeaf = polyD(Array.from({ length: 17 }, (_, i) => { const t = i < 9 ? i / 8 : (16 - i) / 8, s = i < 9 ? -1 : 1; return [t, s * 0.32 * Math.sin(Math.PI * t ** 0.8)]; }));
+    const mossBlobs = (rr, list) => list.map(([a, z, k, R]) => { const p = at(a, z, k); return ink.ringD(ink.scallopRing(rr, { cx: p[0], cy: p[1], R, sy: 0.55, size: 0.05, height: 0.3, irregular: 0.2 })); }).join("");
+    const mossRim = mossBlobs(r, [[Math.PI * 0.85, H, 0.96, 0.12], [Math.PI * 1.1, H - 0.02, 1.0, 0.09]]), mossFoot = mossBlobs(r, [[Math.PI * 1.08, 0.08, 1.05, 0.1]]);
+    const mossLit = mossBlobs(r, [[Math.PI * 0.86, H + 0.02, 0.94, 0.07], [Math.PI * 1.08, H, 0.98, 0.05]]);
+
+    // ---- Close-up (own stream): finer rings and bark, gill lines.
+    const r3 = rng(81223);
+    const ringsC = ringD(rings(r3, 16, 0.06)), furrowC = furrows(r3, 34, 0.022), cracksC = cracks(r3, 3);
+
+    const lw = [0.022, 0.045, 0.09], sh = [[0.025, 0.03], [0.05, 0.06], [0.08, 0.1]];
+
+    function lod(level, close = false) {
+        const L = lw[level], S = sh[level];
+        const defs = `<path id="sb" d="${bodyD}"/><clipPath id="sbc"><use href="#sb"/></clipPath><path id="sl" d="${sproutLeaf}"/>`;
+        // body (the drum and its root lobes: one outline, as its rings' ink all goes under their fills)
+        let s = `<use href="#sb" fill="none" stroke="${INK}" stroke-width="${f(L * 2)}" stroke-linejoin="round"/><use href="#sb" transform="${tr(S)}" fill="${INK}"/><use href="#sb" fill="${pal.barkMid}"/>`;
+        s += `<g clip-path="url(#sbc)"><path d="${polyD(shadeBand)}" fill="${pal.barkShade}"/>`;
+        if (level < 2) s += `<path d="${lobeShade.map(polyD).join("")}" fill="${pal.barkShade}" opacity=".75"/><path d="${polyD(litBand)}" fill="${pal.barkLit}"/><path d="${lobeLit.map(polyD).join("")}" fill="${pal.barkLit}" opacity=".7"/>`;
+        if (level === 0) s += `<path d="${close ? furrowC : furrow0}" fill="${INK}" opacity=".7"/>`;
+        if (level < 2) s += `<path d="${creases.join("")}" fill="${INK}" opacity="${level ? 0.7 : 0.85}"/>`;
+        s += `</g>`;
+        // notch
+        s += `<path d="${polyD(notchFace)}" fill="${pal.wood}" stroke="${INK}" stroke-width="${f(L)}"/><path d="${polyD(notchGap)}" fill="${pal.crack}" stroke="${INK}" stroke-width="${f(L)}"/>`;
+        // top: bark rim, sapwood, heartwood, rings, cracks
+        s += `<path d="${polyD(topRing(1))}" fill="${pal.barkShade}" stroke="${INK}" stroke-width="${f(L * 1.6)}"/>`;
+        s += `<path d="${polyD(topRing(0.9))}" fill="${pal.sap}"/><path d="${polyD(ringPts(0.8, rng(3)))}" fill="${pal.wood}"/>`;
+        if (level < 2) {
+            // light falls on the cut from the top-left: the far-right half of the face a touch darker
+            s += `<path d="${polyD(ringPts(0.8, rng(3)).filter((_, i) => i < 20).concat([P3(pith[0], pith[1], H)]))}" fill="${pal.woodShade}" opacity=".35"/>`;
+            s += `<path d="${close ? ringsC : level === 0 ? rings0 : rings1}" fill="none" stroke="${pal.ring}" stroke-width="${f(level ? 0.02 : close ? 0.008 : 0.012)}"/>`;
+            s += `<path d="${ellipseD(...P3(pith[0], pith[1], H), 0.025, 0.014)}" fill="${pal.crack}"/>`;
+            if (level === 0) s += `<path d="${close ? cracks0 + cracksC : cracks0}" fill="${pal.crack}"/>`;
+        }
+        // hinge splinters at the back
+        s += `<path d="${hinge.d}" fill="${pal.splinter}" stroke="${INK}" stroke-width="${f(L * 1.3)}"/>`;
+        if (level < 2) s += `<path d="${hinge.shade}" fill="${pal.splinterShade}"/>`;
+        // moss on the rim
+        if (level < 2) s += `<path d="${mossRim + mossFoot}" fill="${pal.moss}" stroke="${INK}" stroke-width="${f(L * 0.7)}"/><path d="${mossLit}" fill="${pal.mossLit}"/>`;
+        // sprout
+        if (level < 2) {
+            s += `<path d="${taperStroke(sprout.stem, 0.03, (t) => 1 - t * 0.6)}" fill="#5d6b2e"/>`;
+            s += `<g stroke="${INK}" stroke-width="${f(0.012 / 0.15)}">` + sprout.leaves.map(l => ink.useAt("sl", l.p[0], l.p[1], l.ang, l.size, `fill="${l.sg < 0 ? pal.leafLit : pal.leaf}"`)).join("") + "</g>";
+        }
+        // mushrooms
+        for (const m of mush) {
+            s += `<path d="${m.stem}" fill="${pal.stem}" stroke="${INK}" stroke-width="${f(L)}"/>`;
+            s += `<path d="${m.cap}" fill="${pal.cap}" stroke="${INK}" stroke-width="${f(L)}"/>`;
+            if (level < 2) s += `<path d="${m.gill}" fill="${pal.gill}"/><path d="${m.lit}" fill="${pal.capLit}"/>`;
+        }
+        return doc(close ? cClose : c, s, defs);
+    }
+
+    // Cast shadow: the drum thrown by the sun (its top rim and its lobed foot joined).
+    function shadow() {
+        let d = "";
+        const hull = [];
+        for (let i = 0; i < 64; i++) { const a = i / 64 * TAU, R0 = rad(0, a); hull.push(SUN3(Math.cos(a) * RT, Math.sin(a) * RT, H), SUN3(Math.cos(a) * R0, Math.sin(a) * R0, 0)); }
+        // convex hull of the two rings
+        const pts = hull.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+        const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+        const lower = [], upper = [];
+        for (const p of pts) { while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop(); lower.push(p); }
+        for (const p of pts.slice().reverse()) { while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop(); upper.push(p); }
+        const h = [...lower.slice(0, -1), ...upper.slice(0, -1)];
+        h.forEach(p => track([p[0] + 0.15, p[1] + 0.15]));
+        d += polyD(clockwise(h));
+        return doc(c, softShadow(d, 0.42, [0.2, 0.15, 0.1, 0.06, 0.03], 0.08) + contactShadow(0.75, 0.32, 0.05, 0.02), AG_DEFS);
+    }
+
+    const files = { "close.svg": lod(0, true), "lod0.svg": lod(0), "lod1.svg": lod(1), "lod2.svg": lod(2), "shadow.svg": shadow() };
+    canvasCheck("stump", c, track.b);
+    writeTree(dir, c, CLOSE, files, {
+        displayName: "Stump",
+        description: "Tree stump in ink and wash: a short flared drum of furrowed bark with an axe notch, growth rings and cracks on its cut top, a torn splinter, buttress roots, mushrooms, a sprout and moss.",
+        size: { width: 1.9, depth: 1.9, height: 0.75 }
+    }, [100, 48, 16]);
+}
 // ---------------------------------------------------------------- CLI
 const ASSETS = {
     "oak-ink": { key: "tree/oak/default", draw: oakInk },
@@ -3144,7 +5507,14 @@ const ASSETS = {
     "palm-ink": { key: "tree/palm/default", draw: palmInk },
     palm: { key: "tree/palm/default", draw: palm },
     "jungle-ink": { key: "tree/jungle/default", draw: jungleInk },
-    jungle: { key: "tree/jungle/default", draw: jungle }
+    jungle: { key: "tree/jungle/default", draw: jungle },
+    pine: { key: "tree/pine/default", draw: pineInk },
+    birch: { key: "tree/birch/default", draw: birchInk },
+    willow: { key: "tree/willow/default", draw: willowInk },
+    cherry: { key: "tree/cherry-blossom/default", draw: (dir) => cherryInk(dir) },
+    dead: { key: "tree/dead/default", draw: (dir) => deadInk(dir) },
+    gnarled: { key: "tree/gnarled/default", draw: (dir) => gnarledInk(dir) },
+    stump: { key: "tree/stump/default", draw: (dir) => stumpInk(dir) }
 };
 
 // The newest version folder of an asset (v1, v2, ...), with its asset.json.

@@ -1,0 +1,42 @@
+{
+  "description": "Tall conifer in ink and wash: 18 m, a narrow cone of drooping needle whorls over a short, plated red-brown trunk.",
+  "displayName": "Pine",
+  "generator": null,
+  "image": {
+    "anchor": [
+      180,
+      744
+    ],
+    "height": 960,
+    "unitsPerMeter": 40,
+    "width": 640
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 3
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 7,
+    "height": 18,
+    "width": 7
+  },
+  "status": "approved"
+}

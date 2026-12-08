@@ -64,6 +64,39 @@ export function scallopRing(r, { cx, cy, R, sy = 1, size = 0.7, height = 0.24, i
     }
     return { cx, cy, R, sy, segs };
 }
+// A scalloped ring whose lower lobes hang: on the lower half the bulges lean downward and grow longer (by up
+// to `drip` times, varied per lobe), so the outline reads as leaves drooping from a clump (birch, weeping
+// sprays). Same shape object as scallopRing, so ringD, ringPoly and shadedArc work on it.
+export function dripRing(r, { cx, cy, R, sy = 1, size = 0.7, height = 0.24, irregular = 0.1, soft = 0.14, drip = 1, lean = 0.6 }) {
+    const noise = ringNoise(r);
+    const perim = Math.PI * R * (1 + sy);
+    const N = Math.max(5, Math.round(perim / size));
+    const w = Array.from({ length: N }, () => 0.55 + r() * 0.9);
+    const total = w.reduce((a, b) => a + b, 0);
+    const angles = [];
+    let acc = r() * Math.PI * 2;
+    for (const wi of w) { angles.push(acc); acc += (wi / total) * Math.PI * 2; }
+    const at = (th) => { const rad = R * (1 + irregular * noise(th)); return [cx + Math.cos(th) * rad, cy + Math.sin(th) * rad * sy]; };
+    const notches = angles.map(at);
+    const segs = [];
+    for (let i = 0; i < N; i++) {
+        const A = notches[i], B = notches[(i + 1) % N];
+        const thA = angles[i], thB = i + 1 < N ? angles[i + 1] : angles[0] + Math.PI * 2;
+        const tm = (thA + thB) / 2;
+        const down = Math.max(0, Math.sin(tm)) ** 1.5;
+        const d = norm([Math.cos(tm) * (1 - lean * down), Math.sin(tm) * sy + lean * down]);
+        const chord = Math.hypot(B[0] - A[0], B[1] - A[1]);
+        const t = norm([B[0] - A[0], B[1] - A[1]]);
+        const k = 1.33 * chord * height * (0.75 + r() * 0.55) * (1 + drip * down * (0.4 + r() * 0.9));
+        const sft = soft * (1 - 0.6 * down);
+        segs.push({
+            A, B,
+            C1: [A[0] + d[0] * k + t[0] * chord * sft, A[1] + d[1] * k + t[1] * chord * sft],
+            C2: [B[0] + d[0] * k - t[0] * chord * sft, B[1] + d[1] * k - t[1] * chord * sft]
+        });
+    }
+    return { cx, cy, R, sy, segs };
+}
 export const ringD = (ring) => "M" + P(ring.segs[0].A) + ring.segs.map(s => `C${P(s.C1)} ${P(s.C2)} ${P(s.B)}`).join("") + "Z";
 
 const cubic = (s, t) => {

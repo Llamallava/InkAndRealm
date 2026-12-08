@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="248" height="176" viewBox="0 0 248 176">
+<defs>
+<radialGradient id="ag"><stop offset="0" stop-color="#000" stop-opacity="0.85"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+</defs>
+<g transform="translate(112 104) scale(64)" stroke-linejoin="round" stroke-linecap="round">
+<defs><path id="sd" d="M-1.03 .1L-.96 .05L-.45 -.23L-.41 -.25L-.36 -.27L-.3 -.28L-.24 -.3L-.19 -.31L-.12 -.31L-.06 -.32L0 -.32L.06 -.32L.12 -.31L.19 -.31L.24 -.3L.3 -.28L.36 -.27L.41 -.25L.45 -.23L.49 -.2L.94 .05L1.01 .1L.73 .29L.7 .31L.66 .33L.63 .35L.59 .36L.55 .38L.5 .39L.46 .39L.41 .4L.36 .4L-.26 .43Z"/></defs><g fill="#000" stroke="#000"><use href="#sd" opacity="0.08" stroke-width=".2"/><use href="#sd" opacity="0.08" stroke-width=".15"/><use href="#sd" opacity="0.08" stroke-width=".1"/><use href="#sd" opacity="0.08" stroke-width=".06"/><use href="#sd" opacity="0.08" stroke-width=".03"/><use href="#sd" opacity="0.42" stroke="none"/></g>
+<ellipse cx=".05" cy=".02" rx=".75" ry=".32" fill="url(#ag)"/>
+
+</g>
+</svg>

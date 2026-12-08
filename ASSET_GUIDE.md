@@ -382,6 +382,10 @@ Add an entry whenever the owner approves something that sets a rule (a palette v
 - Elevation as one type with many styles or several types (section 7a); tree clumps as styles or a type (section 8).
 
 **Entries:**
+- *2026-12-08: Seven new trees approved: `tree/pine`, `birch`, `willow`, `cherry-blossom`, `dead`, `gnarled` and `stump` (`default/v1` each).* Drawing functions `pineInk`, `birchInk`, `willowInk`, `cherryInk`, `deadInk`, `gnarledInk` and `stumpInk` in `generate.mjs`.
+  - **Each species gets its own shape.** No tree is a reskin of another: each has its own build (trunk, limbs and crown), not the oak's with new colors.
+  - **Roots and forks must join the trunk.** A root grows out of the trunk's foot and shares its outline (its ink goes under the trunk's fills), and a fork shares one lower trunk. A root that can't be joined properly is left out rather than drawn as a separate shape or traded for detail on the main piece.
+  - **Small objects switch levels sooner.** The stump (under 2 m) uses LOD thresholds of 100/48/16 px instead of a tree's 360/96/24.
 - *2026-12-07: Ink and wash is the house style.* The owner asked for "a style that code excels at", reviewed an ink-and-wash oak, cottage and plains texture, and approved the style. It applies to every new asset; section 5a is the recipe.
   - **Style references:** `tree/oak/default/v3` (`oakInk`), `house/cottage/default/v3` (`cottageInk`) and `land/plains/default/v2` (`plainsInk`) in `tools/assets/art/generate.mjs`. Match them.
   - **Ink:** one sepia ink, `#34281c`, the terrain's ink, for every line. It replaces the 2026-12-01 outline rule (darkened fill color) for new assets. Approved v1s keep their outlines (they are frozen).

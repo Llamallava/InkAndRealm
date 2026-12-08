@@ -670,14 +670,19 @@
         "pine",
         "birch",
         "palm",
-        "jungle"
+        "cherry-blossom",
+        "dead",
+        "gnarled",
+        "jungle",
+        "stump",
+        "willow"
       ],
       "styles": {
         "birch": {
           "displayName": "Birch",
           "variants": {
             "default": {
-              "latest": 0,
+              "latest": 1,
               "versions": {
                 "0": {
                   "displayName": "Birch",
@@ -706,6 +711,196 @@
                   },
                   "status": "placeholder",
                   "version": 0
+                },
+                "1": {
+                  "displayName": "Birch",
+                  "generator": null,
+                  "id": "tree/birch/default/v1",
+                  "image": {
+                    "anchor": [
+                      232,
+                      760
+                    ],
+                    "height": 1008,
+                    "unitsPerMeter": 48,
+                    "width": 792
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/tree/birch/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/tree/birch/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/tree/birch/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/tree/birch/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/tree/birch/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 7,
+                    "height": 15,
+                    "width": 7
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "cherry-blossom": {
+          "displayName": "Cherry Blossom",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Cherry Blossom",
+                  "generator": null,
+                  "id": "tree/cherry-blossom/default/v1",
+                  "image": {
+                    "anchor": [
+                      312,
+                      480
+                    ],
+                    "height": 704,
+                    "unitsPerMeter": 48,
+                    "width": 816
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/tree/cherry-blossom/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/tree/cherry-blossom/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/tree/cherry-blossom/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/tree/cherry-blossom/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/tree/cherry-blossom/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 10,
+                    "height": 8,
+                    "width": 11
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "dead": {
+          "displayName": "Dead Tree",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Dead Tree",
+                  "generator": null,
+                  "id": "tree/dead/default/v1",
+                  "image": {
+                    "anchor": [
+                      252,
+                      500
+                    ],
+                    "height": 660,
+                    "unitsPerMeter": 40,
+                    "width": 660
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/tree/dead/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/tree/dead/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/tree/dead/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/tree/dead/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/tree/dead/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 7,
+                    "height": 11,
+                    "width": 7
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "gnarled": {
+          "displayName": "Gnarled Tree",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Gnarled Tree",
+                  "generator": null,
+                  "id": "tree/gnarled/default/v1",
+                  "image": {
+                    "anchor": [
+                      344,
+                      504
+                    ],
+                    "height": 672,
+                    "unitsPerMeter": 48,
+                    "width": 880
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/tree/gnarled/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/tree/gnarled/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/tree/gnarled/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/tree/gnarled/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/tree/gnarled/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 8,
+                    "height": 9,
+                    "width": 11
+                  },
+                  "status": "approved",
+                  "version": 1
                 }
               }
             }
@@ -957,7 +1152,7 @@
           "displayName": "Pine",
           "variants": {
             "default": {
-              "latest": 0,
+              "latest": 1,
               "versions": {
                 "0": {
                   "displayName": "Pine",
@@ -986,6 +1181,146 @@
                   },
                   "status": "placeholder",
                   "version": 0
+                },
+                "1": {
+                  "displayName": "Pine",
+                  "generator": null,
+                  "id": "tree/pine/default/v1",
+                  "image": {
+                    "anchor": [
+                      180,
+                      744
+                    ],
+                    "height": 960,
+                    "unitsPerMeter": 40,
+                    "width": 640
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/tree/pine/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/tree/pine/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/tree/pine/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/tree/pine/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/tree/pine/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 7,
+                    "height": 18,
+                    "width": 7
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "stump": {
+          "displayName": "Stump",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Stump",
+                  "generator": null,
+                  "id": "tree/stump/default/v1",
+                  "image": {
+                    "anchor": [
+                      112,
+                      104
+                    ],
+                    "height": 176,
+                    "unitsPerMeter": 64,
+                    "width": 248
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 100,
+                      "url": "/assets/map/tree/stump/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 48,
+                      "url": "/assets/map/tree/stump/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 16,
+                      "url": "/assets/map/tree/stump/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/tree/stump/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/tree/stump/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 1.9,
+                    "height": 0.75,
+                    "width": 1.9
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "willow": {
+          "displayName": "Willow",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Willow",
+                  "generator": null,
+                  "id": "tree/willow/default/v1",
+                  "image": {
+                    "anchor": [
+                      360,
+                      648
+                    ],
+                    "height": 960,
+                    "unitsPerMeter": 48,
+                    "width": 1032
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/tree/willow/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/tree/willow/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/tree/willow/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/tree/willow/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/tree/willow/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 13,
+                    "height": 12,
+                    "width": 13
+                  },
+                  "status": "approved",
+                  "version": 1
                 }
               }
             }

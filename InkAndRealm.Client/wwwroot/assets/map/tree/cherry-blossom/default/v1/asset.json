@@ -1,0 +1,42 @@
+{
+  "description": "Flowering cherry in ink and wash: 8 m, crooked dark limbs spreading wide under flat-bottomed tiers of pink blossom, banded bark and fallen petals on the ground.",
+  "displayName": "Cherry Blossom",
+  "generator": null,
+  "image": {
+    "anchor": [
+      312,
+      480
+    ],
+    "height": 704,
+    "unitsPerMeter": 48,
+    "width": 816
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 2.5
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 10,
+    "height": 8,
+    "width": 11
+  },
+  "status": "approved"
+}
