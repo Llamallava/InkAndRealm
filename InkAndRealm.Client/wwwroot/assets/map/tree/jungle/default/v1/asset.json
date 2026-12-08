@@ -1,0 +1,42 @@
+{
+  "description": "Tall rainforest tree in ink and wash: 23 m with a broad, layered umbrella crown, pale buttressed trunk and hanging lianas.",
+  "displayName": "Jungle",
+  "generator": null,
+  "image": {
+    "anchor": [
+      370,
+      960
+    ],
+    "height": 1340,
+    "unitsPerMeter": 40,
+    "width": 1080
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 3
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 17,
+    "height": 23.5,
+    "width": 17
+  },
+  "status": "approved"
+}

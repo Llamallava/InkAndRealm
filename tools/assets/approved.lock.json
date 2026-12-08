@@ -21,6 +21,10 @@
     "lod2.svg": "e1525b6c64827b4d4e85f2f554f39e76706927cea71bdfc4ad469df3cf6a2f2c",
     "shadow.svg": "dfc4eefc6f9ccfccf11d0a83d1d4b73cede4b1bc58d327172cd28047bcb5e5ef"
   },
+  "land/desert/default/v1": {
+    "asset.json": "ad7630ffc891eeb54824f07c2af582da308ca133e5126490ec0513d546f415bb",
+    "texture.svg": "cd59d2f7d2986d049f7338c682505cd26065d268b9c1b81da1451aed5c60e50d"
+  },
   "land/plains/default/v1": {
     "asset.json": "dcc80dc3ca4d0d490944a040b916d436b283a7d961daa2e2ea224561887a88c1",
     "texture.svg": "463472c10381a418c732246fbbe61749dceb98fc41309e6717842ccfead3365e"
@@ -28,6 +32,18 @@
   "land/plains/default/v2": {
     "asset.json": "b93672f10100f0460eb27a7fa49776a336e18908c35dd6279a3043ab3c0796ac",
     "texture.svg": "cbb5485018033aec53f9df15d680d29a1d39ce8fca5dfb4dd17817e8ed1a554e"
+  },
+  "land/rocky/default/v1": {
+    "asset.json": "612723168d408a10c08b56df6d18bb4355bb3e916e38f7037a8b36850bacb76c",
+    "texture.svg": "39184ef7df72665a5e4c56bb7b9cef0d6ae8fbc31b51c5ad7254a77b0da5d0c7"
+  },
+  "tree/jungle/default/v1": {
+    "asset.json": "fe3643efb651f9572485fd8c2b401acb8fa5956fcdb6fb3ef369aaea2d9179b2",
+    "close.svg": "f72792346fb36671b241b157576f58bcaafb1931688e063eff8cd5d419d65c2f",
+    "lod0.svg": "beaa1e90aa0e2f7f5d639144fc1168b0ebe2c0f3b98bafb736fccc4aac6aec1a",
+    "lod1.svg": "3c9ecdd66db71a8ca926f02328198d16faeab90b5d1f1ca9110f97daef997053",
+    "lod2.svg": "73f964382000649d0d261be9a5d8163285b2aef4e3db8a0bcbb2eeefa62c59c2",
+    "shadow.svg": "4b124b72d8a5c3a3b75c049e346b2deede04e790c2d2e718adff5128e266c6c9"
   },
   "tree/oak/default/v1": {
     "asset.json": "14df6e320616f015df670b363a5061339a407fac6de30149fdf5266ae7e4da44",
@@ -43,5 +59,13 @@
     "lod1.svg": "53cdf65bd57acf667ecc62df9a33b9f7b95159973540237c868affcd4006144a",
     "lod2.svg": "aeb759f60c661b31fdd2f131d1a22a44143d507267658dcfc87ff96e9ce173da",
     "shadow.svg": "71d273e1a9922bdb40fdadef900527f86cb34856b66ecb28c19d3c8e862fc72f"
+  },
+  "tree/palm/default/v1": {
+    "asset.json": "382e973448d62c6c0a916e74334272f9767f0fdb14acdd75a23d86d6dd96b469",
+    "close.svg": "7085268f89a4563a2e647b4cdad9374c064d63ab2e4518fb9c11d4ad67626d8f",
+    "lod0.svg": "06eec92f6056875c93fdc729ca3302cc3cf176177d3fed6638927e23f336bb4d",
+    "lod1.svg": "da7fd66ff5d31e99d3c5c3ebbc225307b8fac83f2c924d981d0431daefe1079d",
+    "lod2.svg": "974ce727938896e3560672aa82e4d0842453df020793c112fd7b034a098c8337",
+    "shadow.svg": "662f4c62aa8859f6a5c9ed6150c7eafd7f24cc91e7666f2cbffcee845c81b3b8"
   }
 }

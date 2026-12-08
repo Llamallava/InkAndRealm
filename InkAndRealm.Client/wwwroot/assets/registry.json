@@ -543,14 +543,15 @@
       "styleOrder": [
         "plains",
         "forest",
-        "desert"
+        "desert",
+        "rocky"
       ],
       "styles": {
         "desert": {
           "displayName": "Desert",
           "variants": {
             "default": {
-              "latest": 0,
+              "latest": 1,
               "versions": {
                 "0": {
                   "displayName": "Desert",
@@ -561,6 +562,16 @@
                     "url": "/assets/vendor/summer-set/road_18.png"
                   },
                   "version": 0
+                },
+                "1": {
+                  "displayName": "Desert",
+                  "id": "land/desert/default/v1",
+                  "status": "approved",
+                  "texture": {
+                    "tileMeters": 24,
+                    "url": "/assets/map/land/desert/default/v1/texture.svg"
+                  },
+                  "version": 1
                 }
               }
             }
@@ -625,6 +636,26 @@
               }
             }
           }
+        },
+        "rocky": {
+          "displayName": "Rocky",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Rocky",
+                  "id": "land/rocky/default/v1",
+                  "status": "approved",
+                  "texture": {
+                    "tileMeters": 24,
+                    "url": "/assets/map/land/rocky/default/v1/texture.svg"
+                  },
+                  "version": 1
+                }
+              }
+            }
+          }
         }
       },
       "tools": []
@@ -638,7 +669,8 @@
         "oak",
         "pine",
         "birch",
-        "palm"
+        "palm",
+        "jungle"
       ],
       "styles": {
         "birch": {
@@ -674,6 +706,56 @@
                   },
                   "status": "placeholder",
                   "version": 0
+                }
+              }
+            }
+          }
+        },
+        "jungle": {
+          "displayName": "Jungle",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Jungle",
+                  "generator": null,
+                  "id": "tree/jungle/default/v1",
+                  "image": {
+                    "anchor": [
+                      370,
+                      960
+                    ],
+                    "height": 1340,
+                    "unitsPerMeter": 40,
+                    "width": 1080
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/tree/jungle/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/tree/jungle/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/tree/jungle/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/tree/jungle/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/tree/jungle/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 17,
+                    "height": 23.5,
+                    "width": 17
+                  },
+                  "status": "approved",
+                  "version": 1
                 }
               }
             }
@@ -797,7 +879,7 @@
           "displayName": "Palm",
           "variants": {
             "default": {
-              "latest": 0,
+              "latest": 1,
               "versions": {
                 "0": {
                   "displayName": "Palm",
@@ -826,6 +908,46 @@
                   },
                   "status": "placeholder",
                   "version": 0
+                },
+                "1": {
+                  "displayName": "Palm",
+                  "generator": null,
+                  "id": "tree/palm/default/v1",
+                  "image": {
+                    "anchor": [
+                      216,
+                      732
+                    ],
+                    "height": 1020,
+                    "unitsPerMeter": 48,
+                    "width": 828
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/tree/palm/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/tree/palm/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/tree/palm/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/tree/palm/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/tree/palm/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 9,
+                    "height": 11.5,
+                    "width": 9
+                  },
+                  "status": "approved",
+                  "version": 1
                 }
               }
             }

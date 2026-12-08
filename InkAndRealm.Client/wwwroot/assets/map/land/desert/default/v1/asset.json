@@ -1,0 +1,11 @@
+{
+  "description": "Sand desert seen from directly above, in ink and wash: long swells, inked wind ripples with pale crests, stipple and a few pebbles.",
+  "displayName": "Desert",
+  "kind": "texture",
+  "schema": 1,
+  "status": "approved",
+  "texture": {
+    "file": "texture.svg",
+    "tileMeters": 24
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "description": "Stony ground seen from directly above, in ink and wash: grey-brown earth, pale bedrock slabs, cracks, gravel and stones in drifts.",
+  "displayName": "Rocky",
+  "kind": "texture",
+  "schema": 1,
+  "status": "approved",
+  "texture": {
+    "file": "texture.svg",
+    "tileMeters": 24
+  }
+}

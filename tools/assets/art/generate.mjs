@@ -2255,6 +2255,876 @@ function plainsInk(dir) {
     });
 }
 
+// ---------------------------------------------------------------- INK-AND-WASH GROUND HELPERS
+// Shared by the ink-and-wash ground textures (plainsInk keeps its own copy, frozen with plains v2).
+// A seamless, slow field in about [-1, 1]: whole numbers of waves across the tile, so marks gather in drifts.
+function inkField(r, TILE) {
+    const waves = [[1, 0], [0, 1], [1, 1], [1, -1], [2, 1], [1, 2], [2, -1]].map(([kx, ky]) => ({ kx, ky, ph: r() * Math.PI * 2, a: 0.4 + r() * 0.6 }));
+    const amp = waves.reduce((s, w) => s + w.a, 0) * 0.55;
+    return (x, y) => Math.max(-1, Math.min(1, waves.reduce((s, w) => s + w.a * Math.sin(Math.PI * 2 * (w.kx * x + w.ky * y) / TILE + w.ph), 0) / amp));
+}
+// Watercolour washes: loose, lumpy, rotated shapes with a slightly darker pooled edge. `layers` items:
+// { col, edge, cell, R, op, sy: [min, max], rot: [min, max] degrees, want(fieldValue) }.
+function inkWashes(r, { scatter, offsets }, field, layers) {
+    const { f, scallopRing, ringD } = ink;
+    let s = "";
+    for (const w of layers) {
+        let group = "";
+        for (const [x, y] of scatter(w.cell)) {
+            if (!w.want(field(x, y))) continue;
+            const R = w.R * (0.7 + r() * 0.6), rot = Math.round(w.rot[0] + r() * (w.rot[1] - w.rot[0]));
+            const d = ringD(scallopRing(r, { cx: 0, cy: 0, R, sy: w.sy[0] + r() * (w.sy[1] - w.sy[0]), size: R * 0.28, height: 0.07, irregular: 0.5, soft: 0.25 }));
+            for (const [ox, oy] of offsets(x, y, R * 1.6)) group += `<path transform="translate(${f(x + ox)} ${f(y + oy)}) rotate(${rot})" d="${d}"/>`;
+        }
+        s += `<g fill="${w.col}" fill-opacity="${w.op}" stroke="${w.edge}" stroke-opacity="${f(w.op * 0.6)}" stroke-width=".06">${group}</g>\n`;
+    }
+    return s;
+}
+// A small dot as a path fragment (stipple, pebbles, seeds).
+const inkDot = (x, y, rx, ry = rx) => {
+    const { f, P } = ink;
+    return `M${P([x - rx, y])}a${f(rx)} ${f(ry)} 0 1 0 ${f(rx * 2)} 0a${f(rx)} ${f(ry)} 0 1 0 ${f(-rx * 2)} 0`;
+};
+const texDoc = (TILE, UPM, defs, s) => `<svg xmlns="http://www.w3.org/2000/svg" width="${TILE * UPM}" height="${TILE * UPM}" viewBox="0 0 ${TILE * UPM} ${TILE * UPM}">\n`
+    + (defs ? `<defs>\n${defs}\n</defs>\n` : "")
+    + `<g transform="scale(${UPM})" stroke-linecap="round" stroke-linejoin="round">\n${s}</g>\n</svg>\n`;
+
+// ---------------------------------------------------------------- DESERT, INK AND WASH
+// Warm sand from directly above: long sideways washes like low swells, inked wind ripples with pale crests
+// gathered in fields, fine stipple in the hollows, and a few pebbles and dry tufts. Same base and tile as v1.
+function desertInk(dir) {
+    const { INK, f, P, taperStroke, bezier } = ink;
+    const TILE = 24, UPM = 64;
+    const r = rng(7741);
+    const pal = {
+        base: "#c9ad7a", light: "#d8c290", dark: "#b49564", warm: "#c39c69",
+        pool: "#a8895a", poolLight: "#c2a573", crest: "#eedfb4", trough: "#9e8257", pebble: "#8a7350", dry: "#d9c48f"
+    };
+    const kit = tileKit(TILE, r);
+    const { offsets, scatter } = kit;
+    const field = inkField(r, TILE);
+    const shift = (pts, ox, oy) => pts.map(p => [p[0] + ox, p[1] + oy]);
+    let s = `<rect x="0" y="0" width="${TILE}" height="${TILE}" fill="${pal.base}"/>\n`;
+
+    // 1. Washes: long, low swells lying across the wind.
+    s += inkWashes(r, kit, field, [
+        { col: pal.dark, edge: pal.pool, cell: 7, R: 3.6, op: 0.17, sy: [0.28, 0.45], rot: [-12, 12], want: (v) => v > -0.2 },
+        { col: pal.light, edge: pal.poolLight, cell: 7, R: 3.4, op: 0.2, sy: [0.28, 0.45], rot: [-12, 12], want: (v) => v < 0.3 },
+        { col: pal.warm, edge: pal.pool, cell: 6, R: 2.4, op: 0.14, sy: [0.3, 0.5], rot: [-15, 15], want: () => true },
+        { col: pal.light, edge: pal.poolLight, cell: 4, R: 1.4, op: 0.14, sy: [0.3, 0.5], rot: [-15, 15], want: (v) => v < 0 }
+    ]);
+
+    // 2. Wind ripples: rows 0.5 m apart following one slow, tile-periodic undulation, so neighbouring rows
+    //    stay parallel. Each ripple is a tapered ink stroke with a pale crest just above it and a soft shade
+    //    just below. Ripples gather where the field is high; elsewhere the sand lies smooth.
+    const TAU = Math.PI * 2;
+    const ph = [r() * TAU, r() * TAU, r() * TAU];
+    const u = (x, y) => 0.45 * Math.sin(TAU * (x + y) / 24 + ph[0]) + 0.2 * Math.sin(TAU * (2 * x - y) / 24 + ph[1])
+        + 0.08 * Math.sin(TAU * (3 * x + 2 * y) / 24 + ph[2]);
+    const SP = 0.5;
+    let dInk = "", dInkFaint = "", dCrest = "", dTrough = "";
+    for (let j = 0; j < TILE / SP; j++) {
+        const y0 = j * SP + (r() - 0.5) * 0.08;
+        const wk = [5, 7, 9, 11][Math.floor(r() * 4)], wp = r() * TAU, wa = 0.05 + r() * 0.05;
+        const row = (px) => u(px, y0) + wa * Math.sin(TAU * wk * px / TILE + wp);
+        const first = r();
+        let x = first;
+        while (x < TILE) {
+            let L = 0.7 + r() * 2.0;
+            const gap = 0.2 + r() * 0.7;
+            L = Math.min(L, TILE + first - 0.2 - x); // the last segment stops short of the row's first one
+            const v = field(x + L / 2, y0);
+            const keep = r() < 0.35 + 0.55 * (v + 1) / 2;
+            if (L > 0.3 && keep) {
+                const wob = (r() - 0.5) * 0.06, n = Math.max(3, Math.ceil(L / 0.35));
+                const pts = Array.from({ length: n + 1 }, (_, k) => { const px = x + L * k / n; return [px, y0 + row(px) + wob]; });
+                const strong = v > 0 && r() < 0.6;
+                const w = strong ? 0.04 + r() * 0.015 : 0.028 + r() * 0.01;
+                for (const [ox, oy] of offsets(x + L / 2, y0, L / 2 + 1)) {
+                    const p = shift(pts, ox, oy);
+                    const d = taperStroke(p, w);
+                    if (strong) dInk += d; else dInkFaint += d;
+                    dCrest += "M" + shift(p, -0.02, -0.05).map(P).join("L");
+                    dTrough += "M" + shift(p, 0.03, 0.1).map(P).join("L");
+                }
+            }
+            x += L + gap;
+        }
+    }
+    s += `<path d="${dTrough}" fill="none" stroke="${pal.trough}" stroke-width=".13" opacity=".16"/>\n`;
+    s += `<path d="${dCrest}" fill="none" stroke="${pal.crest}" stroke-width=".022" opacity=".6"/>\n`;
+    s += `<path d="${dInkFaint}" fill="${INK}" opacity=".22"/>\n`;
+    s += `<path d="${dInk}" fill="${INK}" opacity=".36"/>\n`;
+
+    // 3. Stipple: fine ink grains, thick in the hollows (low field), sparse elsewhere.
+    let dDot = "";
+    for (const [x, y] of scatter(0.4)) {
+        if (r() > 0.18 - 0.14 * field(x, y)) continue;
+        const rad = 0.01 + r() * 0.008;
+        for (const [ox, oy] of offsets(x, y, 0.05)) dDot += inkDot(x + ox, y + oy, rad);
+    }
+    s += `<path d="${dDot}" fill="${INK}" opacity=".3"/>\n`;
+
+    // 4. Pebbles (inked, lit on the top-left) and a few dry tufts where the sand is firmer.
+    let dPeb = "", dPebLit = "", dPebInk = "";
+    for (const [x, y] of scatter(2.4)) {
+        if (r() < 0.45) continue;
+        const R = 0.03 + r() * 0.03;
+        for (const [ox, oy] of offsets(x, y, 0.12)) {
+            dPebInk += inkDot(x + ox + 0.012, y + oy + 0.012, R + 0.012, (R + 0.012) * 0.8);
+            dPeb += inkDot(x + ox, y + oy, R, R * 0.8);
+            dPebLit += inkDot(x + ox - R * 0.3, y + oy - R * 0.3, R * 0.4, R * 0.3);
+        }
+    }
+    s += `<path d="${dPebInk}" fill="${INK}" opacity=".5"/><path d="${dPeb}" fill="${pal.pebble}"/><path d="${dPebLit}" fill="${pal.crest}" opacity=".7"/>\n`;
+    const blade = (x, ang, len) => {
+        const tip = [x + Math.sin(ang) * len, -Math.cos(ang) * len];
+        return bezier([x, 0], [x + Math.sin(ang) * len * 0.35, -Math.cos(ang) * len * 0.35], [tip[0] - Math.cos(ang) * 0.02, tip[1] - len * 0.1], tip, 4);
+    };
+    const bladeW = (q) => (1 - q) ** 0.6 * Math.min(1, q * 6 + 0.35);
+    let defs = "";
+    for (let v = 0; v < 6; v++) {
+        const n = 3 + Math.floor(r() * 3), h = 0.12 + r() * 0.08;
+        let dI = "", dL = "";
+        for (let b = 0; b < n; b++) {
+            const t = b / (n - 1) - 0.5;
+            const d = taperStroke(blade(t * 0.05, t * 1.1 + (r() - 0.5) * 0.25, h * (1 - Math.abs(t) * 0.5) * (0.8 + r() * 0.4)), 0.02, bladeW);
+            if (t < -0.2) dL += d; else dI += d;
+        }
+        defs += `<g id="d${v}"><path d="${dL}" fill="${pal.dry}"/><path d="${dI}" fill="${INK}" opacity=".45"/></g>`;
+    }
+    let tufts = "";
+    for (const [x, y] of scatter(2.6)) {
+        if (r() > 0.18 + 0.15 * field(x, y)) continue;
+        const id = Math.floor(r() * 6);
+        for (const [ox, oy] of offsets(x, y, 0.3)) tufts += `<use href="#d${id}" x="${f(x + ox)}" y="${f(y + oy)}"/>`;
+    }
+    s += tufts + "\n";
+
+    write(dir, { "texture.svg": texDoc(TILE, UPM, defs, s) });
+    writeJson(dir, {
+        displayName: "Desert",
+        description: "Sand desert seen from directly above, in ink and wash: long swells, inked wind ripples with pale crests, stipple and a few pebbles.",
+        texture: { file: "texture.svg", tileMeters: TILE }
+    });
+}
+
+// ---------------------------------------------------------------- ROCKY, INK AND WASH
+// Stony ground from directly above: grey-brown washes, pale bedrock slabs with broken inked edges and
+// cracks, gravel, and stones gathered in drifts. Each stone is inked heavier on its lower-right, with a lit
+// facet toward the light, a shaded one away from it and, on the larger ones, hatching. Same base and tile as v1.
+function rockyInk(dir) {
+    const { INK, f, P, taperStroke, hatch, segsD, polyD, mix } = ink;
+    const TILE = 24, UPM = 64;
+    const r = rng(8851);
+    const pal = {
+        base: "#877f70", light: "#9a9282", dark: "#706a5e", earth: "#8b7964", moss: "#7a7f61",
+        pool: "#655f54", poolLight: "#8c8475", slab: "#a39b8b", slabLit: "#b7b0a1", gravelLight: "#aba394"
+    };
+    const stoneCols = ["#9c9586", "#aaa393", "#8d877a", "#a39684"];
+    const kit = tileKit(TILE, r);
+    const { offsets, scatter } = kit;
+    const field = inkField(r, TILE);
+    const TAU = Math.PI * 2;
+    const shift = (pts, ox, oy) => pts.map(p => [p[0] + ox, p[1] + oy]);
+    let s = `<rect x="0" y="0" width="${TILE}" height="${TILE}" fill="${pal.base}"/>\n`;
+
+    // 1. Washes.
+    s += inkWashes(r, kit, field, [
+        { col: pal.dark, edge: pal.pool, cell: 6, R: 2.8, op: 0.22, sy: [0.5, 0.85], rot: [-40, 40], want: (v) => v > -0.2 },
+        { col: pal.light, edge: pal.poolLight, cell: 6, R: 2.6, op: 0.22, sy: [0.5, 0.85], rot: [-40, 40], want: (v) => v < 0.3 },
+        { col: pal.earth, edge: pal.pool, cell: 7, R: 2.2, op: 0.2, sy: [0.5, 0.85], rot: [-40, 40], want: () => true },
+        { col: pal.moss, edge: pal.pool, cell: 9, R: 1.8, op: 0.14, sy: [0.5, 0.85], rot: [-40, 40], want: (v) => v < -0.2 },
+        { col: pal.dark, edge: pal.pool, cell: 4, R: 1.2, op: 0.14, sy: [0.5, 0.85], rot: [-40, 40], want: (v) => v > 0.2 }
+    ]);
+
+    // An irregular stone outline: 5-8 corners round an ellipse.
+    const stonePts = (cx, cy, R) => {
+        const k = 5 + Math.floor(r() * 4), a0 = r() * TAU, pts = [];
+        for (let i = 0; i < k; i++) {
+            const a = a0 + (i + (r() - 0.5) * 0.5) * TAU / k, rad = R * (0.72 + r() * 0.33);
+            pts.push([cx + Math.cos(a) * rad, cy + Math.sin(a) * rad * 0.86]);
+        }
+        return pts;
+    };
+    // Broken ink along a closed outline: tapered strokes along each edge, some edges skipped, heavier on the
+    // edges that face away from the light (lower-right).
+    // Returns the strokes as [points, width] so every tile copy gets the same ones.
+    const brokenEdge = (pts, w, skip) => {
+        const out = [];
+        for (let i = 0; i < pts.length; i++) {
+            const a = pts[i], b = pts[(i + 1) % pts.length];
+            if (r() < skip) continue;
+            const nrm = ink.norm([b[1] - a[1], -(b[0] - a[0])]); // outward: the corners run by increasing angle
+            const away = Math.max(0, -ink.dot(nrm, ink.LIGHT));
+            out.push([[a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], b], w * (0.6 + away * 0.9)]);
+        }
+        return out;
+    };
+
+    // 2. Bedrock: low, pale slabs with a broken inked edge, a lit upper-left edge and a few cracks across.
+    let dSlab = "", dSlabInk = "", dSlabLit = "", dCrack = "";
+    for (const [x, y] of scatter(7)) {
+        if (r() < 0.3) continue;
+        const R = 1.0 + r() * 0.8, pts = stonePts(x, y, R);
+        const edge = brokenEdge(pts, 0.035, 0.3);
+        const lit = pts.filter(p => (p[0] - x) * ink.LIGHT[0] + (p[1] - y) * ink.LIGHT[1] > 0);
+        const cracks = [];
+        for (let k = 0; k < 2; k++) {
+            let a = r() * TAU, px = x + (r() - 0.5) * R * 0.6, py = y + (r() - 0.5) * R * 0.5;
+            const c = [[px, py]];
+            for (let i = 0; i < 4; i++) { a += (r() - 0.5) * 1.0; px += Math.cos(a) * 0.25; py += Math.sin(a) * 0.25; c.push([px, py]); }
+            cracks.push(c);
+        }
+        for (const [ox, oy] of offsets(x, y, 2.2)) {
+            dSlab += polyD(shift(pts, ox, oy));
+            for (const [e, w] of edge) dSlabInk += taperStroke(shift(e, ox, oy), w);
+            if (lit.length > 1) dSlabLit += "M" + shift(lit, ox - 0.03, oy - 0.03).map(P).join("L");
+            for (const c of cracks) dCrack += taperStroke(shift(c, ox, oy), 0.03);
+        }
+    }
+    s += `<path d="${dSlab}" fill="${pal.slab}" opacity=".35"/><path d="${dSlabLit}" fill="none" stroke="${pal.slabLit}" stroke-width=".05" opacity=".6"/>`;
+    s += `<path d="${dSlabInk}" fill="${INK}" opacity=".45"/>\n`;
+
+    // 3. Hairline cracks in the ground: short random walks, tapered.
+    for (const [x, y] of scatter(3.2)) {
+        const steps = 4 + Math.floor(r() * 4);
+        let a = r() * TAU, px = x, py = y;
+        const pts = [[px, py]];
+        for (let i = 0; i < steps; i++) { a += (r() - 0.5) * 1.1; const L = 0.22 + r() * 0.25; px += Math.cos(a) * L; py += Math.sin(a) * L; pts.push([px, py]); }
+        for (const [ox, oy] of offsets(x, y, 2.6)) dCrack += taperStroke(shift(pts, ox, oy), 0.035);
+    }
+    s += `<path d="${dCrack}" fill="${INK}" opacity=".38"/>\n`;
+
+    // 4. Gravel: ink stipple and pale chips, thicker where the ground is stonier.
+    let dGd = "", dGl = "";
+    for (const [x, y] of scatter(0.45)) {
+        const v = field(x, y);
+        if (r() > 0.4 + 0.3 * v) continue;
+        const R = 0.012 + r() * 0.02, light = r() < 0.35;
+        const pts = stonePts(x, y, R).slice(0, 4);
+        for (const [ox, oy] of offsets(x, y, 0.06)) { if (light) dGl += polyD(shift(pts, ox, oy)); else dGd += polyD(shift(pts, ox, oy)); }
+    }
+    s += `<path d="${dGd}" fill="${INK}" opacity=".4"/><path d="${dGl}" fill="${pal.gravelLight}" opacity=".8"/>\n`;
+
+    // 5. Stones: 30 shapes drawn once and placed many times, in three sizes, gathered in drifts.
+    let defs = "";
+    const sizes = [[0.08, 0.16], [0.18, 0.34], [0.38, 0.62]];
+    const variants = [[], [], []];
+    sizes.forEach(([R0, R1], si) => {
+        const count = [12, 10, 8][si];
+        for (let v = 0; v < count; v++) {
+            const R = R0 + r() * (R1 - R0), col = stoneCols[Math.floor(r() * stoneCols.length)];
+            const pts = stonePts(0, 0, R);
+            const q = [-0.3 * R, -0.3 * R];
+            const facet = pts.map(p => [q[0] + (p[0] - q[0]) * 0.58, q[1] + (p[1] - q[1]) * 0.58]);
+            const lw = [0.016, 0.022, 0.03][si], sh = [[0.02, 0.025], [0.035, 0.045], [0.05, 0.065]][si];
+            const id = `s${si}_${v}`;
+            let g = `<path d="${polyD(shift(pts, R * 0.18, R * 0.15))}" fill="#2f2b25" opacity=".3"/>`;            // cast shadow
+            g += `<path d="${polyD(pts)}" fill="${INK}" stroke="${INK}" stroke-width="${f(lw * 2)}"/><path d="${polyD(shift(pts, sh[0], sh[1]))}" fill="${INK}"/>`;
+            g += `<path d="${polyD(pts)}" fill="${mix(col, "#4a453d", 0.28)}"/>`;                                // shade tone
+            g += `<path d="${polyD(pts.map(p => [p[0] * 0.86 - R * 0.06, p[1] * 0.86 - R * 0.06]))}" fill="${col}"/>`; // mid
+            g += `<path d="${polyD(facet)}" fill="${mix(col, "#ece7da", si === 0 ? 0.15 : 0.35)}"/>`;              // lit facet
+            if (si > 0) {
+                const hs = hatch(r, { inside: [pts], outside: [pts.map(p => [p[0] * 0.8 - R * 0.12, p[1] * 0.8 - R * 0.12])], angle: -0.95, spacing: si === 2 ? 0.05 : 0.045, drop: 0.15, minLen: 0.03, inset: 0.01 });
+                if (hs.length) g += `<path d="${segsD(hs)}" fill="none" stroke="${INK}" stroke-width=".012" opacity=".6"/>`;
+            }
+            defs += `<g id="${id}">${g}</g>`;
+            variants[si].push(id);
+        }
+    });
+    let uses = "";
+    for (const [cell, si, keep, spread, maxN] of [[1.0, 0, 0.55, 0.5, 4], [2.0, 1, 0.55, 0.7, 3], [4.2, 2, 0.6, 0.9, 2]]) {
+        for (const [cx, cy] of scatter(cell)) {
+            const v = field(cx, cy);
+            if (r() > keep * (0.55 + 0.45 * (v + 1) / 2)) continue;
+            const count = 1 + Math.floor(r() * maxN * (0.5 + 0.5 * (v + 1) / 2));
+            for (let k = 0; k < count; k++) {
+                const a = r() * TAU, d = k === 0 ? 0 : spread * (0.3 + r() * 0.7);
+                const x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d * 0.8, id = variants[si][Math.floor(r() * variants[si].length)];
+                for (const [ox, oy] of offsets(x, y, sizes[si][1] * 1.5)) uses += `<use href="#${id}" x="${f(x + ox)}" y="${f(y + oy)}"/>`;
+            }
+        }
+    }
+    s += uses + "\n";
+
+    write(dir, { "texture.svg": texDoc(TILE, UPM, defs, s) });
+    writeJson(dir, {
+        displayName: "Rocky",
+        description: "Stony ground seen from directly above, in ink and wash: grey-brown earth, pale bedrock slabs, cracks, gravel and stones in drifts.",
+        texture: { file: "texture.svg", tileMeters: TILE }
+    });
+}
+
+// ---------------------------------------------------------------- PALM, INK AND WASH
+// The coconut palm's 3D design (same seed, trunk and fronds as the v1 draft) drawn in ink and wash: every
+// frond inked heavier on its lower-right, flat washes in three tones plus the underside, inked leaflet
+// separations and midribs, a ringed trunk with lit and shaded bands and hatching. Close-up level at 2.5x.
+function palmInk(dir) {
+    const { INK, f, P, polyD, mix, band, bezier, taperStroke, hatch, segsD, lineD } = ink;
+    const c = { upm: 48, w: 828, h: 1020, ax: 216, ay: 732 }; // x -4.5..12.75 m, y -15.25..6 m
+    const CLOSE_SCALE = 2.5;
+    const cClose = { upm: c.upm * CLOSE_SCALE, w: c.w * CLOSE_SCALE, h: c.h * CLOSE_SCALE, ax: c.ax * CLOSE_SCALE, ay: c.ay * CLOSE_SCALE };
+    const r = rng(9103);
+    const pal = {
+        frondLit: "#a9bb62", frondMid: "#6f8e3e", frondShade: "#405d2d", frondUnder: "#58733c", frondGlint: "#d0d88f",
+        rib: "#bcc07a", ribShade: "#73823f",
+        trunkLit: "#b59c77", trunkMid: "#86704f", trunkShade: "#55462f", ring: "#3e3326",
+        boot: "#6f5b3a", bootLit: "#94794c", nut: "#7d6a33", nutLit: "#a99552", nutShade: "#544620"
+    };
+    const tr = (v) => `translate(${f(v[0])} ${f(v[1])})`;
+    const bounds = [Infinity, Infinity, -Infinity, -Infinity];
+    const track = (p) => { bounds[0] = Math.min(bounds[0], p[0]); bounds[1] = Math.min(bounds[1], p[1]); bounds[2] = Math.max(bounds[2], p[0]); bounds[3] = Math.max(bounds[3], p[1]); return p; };
+    const proj = (p) => track(P3(...p));
+
+    // ---- Geometry (as the v1 draft)
+    const TH = 10.8, LEAN = 1.3;
+    const tX = (s) => LEAN * (2 * s - s * s);
+    const tR = (s) => 0.2 + 0.06 * (1 - s) + 0.16 * Math.pow(Math.max(0, 1 - s * 14), 2);
+    const C = [tX(1), 0, TH + 0.25];
+    const NF = 12, a0 = r() * TAU;
+    const fronds = Array.from({ length: NF }, (_, i) => ({
+        th: a0 + i * TAU / NF + (r() - 0.5) * 0.35, L: 4.0 + r() * 1.1, e: 0.2 + r() * 0.65, droop: 0.6 + r() * 0.3, w: 0.95 + r() * 0.2
+    }));
+    const spine = (fr, t) => {
+        const d = 0.15 + fr.L * t * (1 - 0.1 * t), z = fr.L * (fr.e * t - 0.85 * t * t);
+        return [C[0] + Math.cos(fr.th) * d, C[1] + Math.sin(fr.th) * d, C[2] + z];
+    };
+    const tangent = (fr, t) => v3.norm([Math.cos(fr.th) * (1 - 0.2 * t), Math.sin(fr.th) * (1 - 0.2 * t), fr.e - 1.7 * t]);
+    const sideOf = (fr) => [-Math.sin(fr.th), Math.cos(fr.th), 0];
+    const wl = (t) => 0.9 * Math.pow(Math.sin(Math.PI * clamp(0.06 + 0.97 * t, 0, 1)), 0.65) * clamp((t - 0.06) / 0.12, 0, 1);
+    const leaf = (fr, t, sg) => v3.mul(v3.norm(v3.add(v3.mul(sideOf(fr), sg * 0.8), v3.mul(tangent(fr, t), 0.6), [0, 0, -fr.droop])), wl(t) * fr.w);
+    // One side of a frond: out along the serrated leaflet edge, back along the rachis. Returns screen points,
+    // each leaflet's midrib (rachis to tip), its lighting and whether the viewer sees its underside.
+    function half(fr, sg, N) {
+        const edge = [], ribs = [];
+        for (let k = 0; k <= 2 * N; k++) {
+            const t = 0.08 + 0.92 * k / (2 * N);
+            const tip = k % 2 === 0;
+            const p = v3.add(spine(fr, t), v3.mul(leaf(fr, t, sg), tip ? 1 : (N > 10 ? 0.16 : 0.45)));
+            edge.push(p);
+            if (tip && k > 0 && k < 2 * N) ribs.push([spine(fr, t), p]);
+        }
+        const back = [];
+        for (let k = 16; k >= 0; k--) back.push(spine(fr, k / 16));
+        const pts3 = [spine(fr, 0), ...edge, ...back];
+        const n0 = v3.cross(tangent(fr, 0.5), leaf(fr, 0.5, sg));
+        const nn = v3.norm(n0[2] < 0 ? v3.mul(n0, -1) : n0);
+        const b = v3.dot(nn, SUN_DIR), under = v3.dot(nn, CAM_DIR) < 0;
+        const depth = pts3.reduce((a, p) => a + v3.dot(p, CAM_DIR), 0) / pts3.length;
+        return { pts: pts3.map(proj), ribs: ribs.map(([a, q]) => [proj(a), proj(q)]), b, under, depth };
+    }
+    const toneOf = (h) => h.under ? pal.frondUnder : h.b > 0.55 ? pal.frondLit : h.b > 0.22 ? pal.frondMid : pal.frondShade;
+    const nuts = [[-0.3, -0.3, -0.55], [0.25, -0.35, -0.6], [-0.02, -0.55, -0.85], [0.45, -0.05, -0.45], [-0.45, 0.0, -0.45]]
+        .map(o => { const p = v3.add(C, o); return { p, depth: v3.dot(p, CAM_DIR) + 2.2 }; });
+
+    // ---- Trunk: a ribbon along the leaning centerline.
+    const K = 40;
+    const tPts = Array.from({ length: K + 1 }, (_, k) => [tX(k / K), -TH * k / K]);
+    const tWs = tPts.map((_, k) => 2 * tR(k / K));
+    const side = [1, 0];
+    const tOutline = polyD(band(tPts, tWs, -0.5, 0.5, side)) ;
+    const tShade = polyD(band(tPts, tWs, 0.12, 0.5, side));
+    const tLit = polyD(band(tPts, tWs, -0.42, -0.12, side));
+    const ringsAt = (step, rr) => {
+        const out = [];
+        for (let z = 0.45; z < TH - 0.35; z += step * (0.85 + rr() * 0.3)) {
+            const sv = z / TH, x = tX(sv), rad = tR(sv) * 0.98;
+            out.push(taperStroke(bezier([x - rad, -z], [x - rad * 0.3, -z + 0.07], [x + rad * 0.3, -z + 0.07], [x + rad, -z], 6), 0.035 + rr() * 0.02, (q) => Math.sin(Math.PI * q) ** 0.5 * (0.5 + q * 0.8)));
+        }
+        return out;
+    };
+    const rings0 = ringsAt(0.3, r);
+    const rings1 = ringsAt(0.6, r);
+    const trunkHatch = hatch(r, { inside: [band(tPts, tWs, 0.15, 0.5, side)], angle: -0.95, spacing: 0.1, drop: 0.2, minLen: 0.05 });
+    // Old frond bases (boots) under the crown and the crown's heart.
+    const bootsAt = [[-0.2, TH - 0.35], [0.12, TH - 0.2], [-0.05, TH - 0.6], [0.2, TH - 0.5], [-0.28, TH - 0.15]].map(([dx, z]) => {
+        const p = P3(C[0] + dx, 0, z);
+        return [[p[0] - 0.15, p[1]], [p[0] + 0.02, p[1] + 0.42], [p[0] + 0.17, p[1] - 0.02]];
+    });
+    const heart = P3(C[0], 0, C[2] - 0.25);
+
+    // ---- Close-up extras (own stream): fibres between the rings, a few cracks in the boots.
+    const r3 = rng(9131);
+    const rings3 = ringsAt(0.15, r3);
+    const fibres = [];
+    for (let k = 0; k < 160; k++) {
+        const z = 0.4 + r3() * (TH - 0.9), sv = z / TH, x = tX(sv), rad = tR(sv);
+        const u = -0.85 + r3() * 1.7, len = 0.05 + r3() * 0.06;
+        fibres.push(taperStroke([[x + u * rad, -z], [x + u * rad + 0.005, -z - len / 2], [x + u * rad, -z - len]], 0.014));
+    }
+
+    function trunkSvg(level, close) {
+        const lw = [0.04, 0.09, 0.18][level], sh = [[0.05, 0.05], [0.1, 0.1], [0.18, 0.18]][level];
+        let s = `<path d="${tOutline}" fill="${INK}" stroke="${INK}" stroke-width="${f(lw * 2)}"/><path d="${tOutline}" transform="${tr(sh)}" fill="${INK}"/>`;
+        s += `<path d="${tOutline}" fill="${pal.trunkMid}"/><path d="${tShade}" fill="${pal.trunkShade}"/>`;
+        if (level < 2) s += `<path d="${tLit}" fill="${pal.trunkLit}"/>`;
+        if (level < 2) s += `<path d="${(close ? rings3 : level === 0 ? rings0 : rings1).join("")}" fill="${pal.ring}" opacity="${level === 0 ? 0.75 : 0.6}"/>`;
+        if (level === 0) s += `<path d="${segsD(trunkHatch)}" fill="none" stroke="${INK}" stroke-width=".022" opacity=".55"/>`;
+        if (close) s += `<path d="${fibres.join("")}" fill="${INK}" opacity=".4"/>`;
+        s += "\n";
+        if (level < 2) {
+            const bootD = bootsAt.map(polyD).join("");
+            s += `<path d="${bootD}" fill="${pal.boot}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+            if (level === 0) s += `<path d="${bootsAt.map(b => lineD([b[0], [(b[0][0] + b[1][0]) / 2 + 0.02, (b[0][1] + b[1][1]) / 2]])).join("")}" fill="none" stroke="${pal.bootLit}" stroke-width=".03"/>`;
+            s += "\n";
+        }
+        s += `<ellipse cx="${f(heart[0] + sh[0] * 0.6)}" cy="${f(heart[1] + sh[1] * 0.6)}" rx=".36" ry=".42" fill="${INK}"/>`;
+        s += `<ellipse cx="${f(heart[0])}" cy="${f(heart[1])}" rx=".34" ry=".4" fill="${pal.boot}" stroke="${INK}" stroke-width="${f(lw)}"/>\n`;
+        return s;
+    }
+
+    function lod(level, close = false) {
+        const N = close ? 46 : [30, 14, 8][level];
+        const lw = [0.02, 0.05, 0.11][level], sh = [[0.015, 0.02], [0.04, 0.05], [0.1, 0.12]][level];
+        let s = trunkSvg(level, close), defs = "";
+        const items = [];
+        for (const fr of fronds) {
+            const halves = [half(fr, 1, N), half(fr, -1, N)].sort((a, b) => a.depth - b.depth);
+            items.push({ depth: v3.dot(spine(fr, 0.6), CAM_DIR), fr, halves });
+        }
+        for (const nut of nuts) items.push({ depth: nut.depth, nut });
+        items.sort((a, b) => a.depth - b.depth);
+        let hid = 0;
+        for (const it of items) {
+            if (it.nut) {
+                const p = proj(it.nut.p), R = 0.2;
+                s += `<circle cx="${f(p[0] + sh[0])}" cy="${f(p[1] + sh[1])}" r="${f(R)}" fill="${INK}"/>`;
+                s += `<circle cx="${f(p[0])}" cy="${f(p[1])}" r="${f(R)}" fill="${pal.nut}" stroke="${INK}" stroke-width="${f(lw * 1.4)}"/>`;
+                if (level < 2) {
+                    s += `<path d="M${P([p[0] + R * 0.95, p[1] - R * 0.2])}A${f(R)} ${f(R)} 0 0 1 ${P([p[0] - R * 0.3, p[1] + R * 0.95])}Q${P([p[0] + R * 0.5, p[1] + R * 0.4])} ${P([p[0] + R * 0.95, p[1] - R * 0.2])}Z" fill="${pal.nutShade}"/>`;
+                    s += `<ellipse cx="${f(p[0] - 0.07)}" cy="${f(p[1] - 0.08)}" rx=".07" ry=".05" fill="${pal.nutLit}"/>`;
+                }
+                s += "\n";
+                continue;
+            }
+            for (const h of it.halves) {
+                const id = `h${hid++}`;
+                defs += `<path id="${id}" d="${polyD(h.pts)}"/>`;
+                // ink round the half (heavier toward the lower-right), then its wash
+                s += `<use href="#${id}" fill="${INK}" stroke="${INK}" stroke-width="${f(lw * 2)}"/><use href="#${id}" transform="${tr(sh)}" fill="${INK}"/>`;
+                s += `<use href="#${id}" fill="${toneOf(h)}"/>`;
+                if (level === 0) {
+                    // leaflet midribs: inked on the shaded and under sides, pale on the lit side
+                    const lit = !h.under && h.b > 0.55;
+                    const d = h.ribs.map(([a, q]) => close ? taperStroke([a, [(a[0] + q[0]) / 2, (a[1] + q[1]) / 2], q], 0.022) : `M${P(a)}L${P(q)}`).join("");
+                    if (close) s += `<path d="${d}" fill="${lit ? pal.frondGlint : INK}" opacity="${lit ? 0.7 : 0.45}"/>`;
+                    else s += `<path d="${d}" fill="none" stroke="${lit ? pal.frondGlint : INK}" stroke-width="${lit ? 0.022 : 0.018}" opacity="${lit ? 0.6 : 0.4}"/>`;
+                }
+            }
+            if (level < 2) {
+                const rib = Array.from({ length: 17 }, (_, k) => proj(spine(it.fr, k / 16)));
+                const under = it.halves[1].under;
+                s += `<path d="${taperStroke(rib, level === 0 ? 0.085 : 0.11, (q) => 1 - q * 0.75)}" fill="${under ? pal.ribShade : pal.rib}" stroke="${INK}" stroke-width="${f(level === 0 ? 0.012 : 0.02)}" stroke-opacity=".6"/>`;
+            }
+            s += "\n";
+        }
+        return close ? doc(cClose, s, defs) : doc(c, s, defs);
+    }
+
+    // Cast shadow (as the v1 draft): each frond's outline and the trunk's band thrown by the shared sun.
+    function shadow() {
+        const defs = `<radialGradient id="ag"><stop offset="0" stop-color="#000" stop-opacity="1"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>`;
+        const perp = [0.707, -0.354];
+        const A = [], B = [];
+        for (let k = 0; k <= 20; k++) {
+            const sv = k / 20, rad = tR(sv) * 0.9, p = SUN3(tX(sv), 0, TH * sv);
+            A.push([p[0] + perp[0] * rad, p[1] + perp[1] * rad]); B.push([p[0] - perp[0] * rad, p[1] - perp[1] * rad]);
+        }
+        const bandD = polyD([...A, ...B.reverse()]);
+        const sideD = (fr, sg) => {
+            const out = [];
+            for (let k = 0; k <= 16; k++) { const t = 0.08 + 0.92 * k / 16; out.push(v3.add(spine(fr, t), v3.mul(leaf(fr, t, sg), k % 2 ? 0.45 : 1))); }
+            return out;
+        };
+        let fd = "";
+        for (const fr of fronds) fd += polyD([spine(fr, 0), ...sideD(fr, 1), ...sideD(fr, -1).reverse()].map(p => track(SUN3(...p))));
+        let s = `<g fill="#000" stroke="#000">`
+            + [0.8, 0.68, 0.56, 0.45, 0.35, 0.25, 0.16, 0.08].map(w => `<path d="${fd}" opacity="0.07" stroke-width="${f(w)}"/>`).join("")
+            + `<path d="${fd}" opacity="0.45" stroke="none"/>`
+            + [0.3, 0.18, 0.08].map(w => `<path d="${bandD}" opacity="0.15" stroke-width="${f(w)}"/>`).join("")
+            + `<path d="${bandD}" opacity="0.4" stroke="none"/></g>\n`;
+        s += `<ellipse cx="0.1" cy="0.06" rx="0.65" ry="0.24" fill="url(#ag)"/>\n`;
+        return doc(c, s, defs);
+    }
+
+    write(dir, { "close.svg": lod(0, true), "lod0.svg": lod(0), "lod1.svg": lod(1), "lod2.svg": lod(2), "shadow.svg": shadow() });
+    const ext = [-c.ax / c.upm, -c.ay / c.upm, (c.w - c.ax) / c.upm, (c.h - c.ay) / c.upm];
+    if (bounds[0] < ext[0] || bounds[1] < ext[1] || bounds[2] > ext[2] || bounds[3] > ext[3]) {
+        console.warn(`palm-ink: drawing ${bounds.map(v => v.toFixed(2))} exceeds canvas ${ext.map(v => v.toFixed(2))}`);
+    }
+    writeJson(dir, {
+        displayName: "Palm",
+        description: "Coconut palm in ink and wash: 11 m tall with a slender, curving ringed trunk and a 9 m crown of arching fronds over a cluster of coconuts.",
+        size: { width: 9, depth: 9, height: 11.5 },
+        image: { width: c.w, height: c.h, unitsPerMeter: c.upm, anchor: [c.ax, c.ay] },
+        lods: [{ file: "close.svg", minScreenPx: 360, scale: CLOSE_SCALE },
+            { file: "lod0.svg", minScreenPx: 96 }, { file: "lod1.svg", minScreenPx: 24 }, { file: "lod2.svg", minScreenPx: 0 }],
+        shadow: "shadow.svg",
+        generator: null
+    });
+}
+
+// ---------------------------------------------------------------- JUNGLE TREE, INK AND WASH
+// The rainforest tree's design (23.5 m, broad layered umbrella crown, pale buttressed trunk, hanging lianas;
+// same canvas and anchor as the v1 draft) built on the oak's ink-and-wash recipe: leaf masses with
+// sub-clusters, light-dependent ink, three flat tones, hatching in the shade. Close-up level at 3x.
+function jungleInk(dir) {
+    const { INK, LIGHT, f, P, polyD, mix, clamp: cl, dot, scallopRing, ringD, ringPoly, hatch, segsD,
+        bezier, band, alongLine, taperStroke, ellipseD, shadedArc } = ink;
+    const c = { upm: 40, w: 1080, h: 1340, ax: 370, ay: 960 }; // x -9.25..17.75 m, y -24..9.5 m
+    const CLOSE_SCALE = 3; // 120 px per meter
+    const cClose = { upm: c.upm * CLOSE_SCALE, w: c.w * CLOSE_SCALE, h: c.h * CLOSE_SCALE, ax: c.ax * CLOSE_SCALE, ay: c.ay * CLOSE_SCALE };
+    const r = rng(10457);
+    // Deeper and cooler greens than the oak, and pale, smooth rainforest bark.
+    const pal = {
+        deep: "#122016", shade: "#26422b", mid: "#456b37", lit: "#6e9448", glint: "#b3c985",
+        castWash: "#0b150d",
+        barkLit: "#c6b99b", barkMid: "#988c73", barkShade: "#635847", lichen: "#7f8c58",
+        vine: "#2c4428", vineLeaf: "#5a7f3e", vineLeafLit: "#7c9f51"
+    };
+    const tr = (v) => `translate(${f(v[0])} ${f(v[1])})`;
+    const SY = 0.66; // an umbrella crown: masses flatter than the oak's
+
+    // Leaf masses [x, y, R]: a broad, flattened umbrella in layers, plus two lower side clumps on their own limbs.
+    // Painted top (back) to bottom (front), so each layer laps over the one behind it.
+    const crownC = [0, -17], crownR = [8.5, 5];
+    const spec = [
+        [-3.6, -20.0, 3.0], [0.9, -20.8, 3.3], [4.9, -19.4, 2.8],
+        [-6.2, -17.6, 2.5], [-2.0, -17.9, 3.2], [2.6, -17.6, 3.2], [6.4, -16.6, 2.4],
+        [-4.2, -15.4, 2.6], [0.3, -15.0, 3.0], [4.4, -14.6, 2.5],
+        [-5.0, -12.3, 1.9], [4.4, -11.8, 1.7]
+    ];
+    const masses = spec.map(([x, y, R]) => {
+        R *= 0.96 + r() * 0.08;
+        const p = [(x - crownC[0]) / crownR[0], (y - crownC[1]) / crownR[1]];
+        return { x, y, R, light: cl(0.5 + 0.6 * dot(p, LIGHT), 0, 1) };
+    }).sort((a, b) => a.y - b.y);
+
+    masses.forEach((m, i) => {
+        m.id = `m${i}`;
+        m.ring = scallopRing(r, { cx: m.x, cy: m.y, R: m.R, sy: SY, size: 0.6 + m.R * 0.07, height: 0.26, irregular: 0.08 });
+        m.poly = ringPoly(m.ring);
+        const shift = [LIGHT[0] * m.R * 0.14, LIGHT[1] * m.R * 0.14];
+        const step = 1.25;
+        m.subs = [];
+        for (let gy = -m.R; gy <= m.R; gy += step * 0.87) {
+            for (let gx = -m.R + (Math.round(gy / step) % 2 ? step / 2 : 0); gx <= m.R; gx += step) {
+                const x = gx + (r() - 0.5) * 0.5, y = gy + (r() - 0.5) * 0.45;
+                if (Math.hypot(x, y) > m.R * 0.82) continue;
+                const rel = [x / m.R, y * SY / m.R];
+                const v = 0.5 + 0.55 * dot(rel, LIGHT) + 0.95 * (m.light - 0.5) + (r() - 0.5) * 0.16;
+                const tone = v > 0.64 ? "lit" : v > 0.3 ? "mid" : "shade";
+                const R = 0.62 + r() * 0.35;
+                const ring = scallopRing(r, { cx: m.x + shift[0] + x, cy: m.y + shift[1] + y * SY, R, sy: SY + 0.1, size: 0.42, height: 0.3, irregular: 0.15 });
+                m.subs.push({ ring, tone, x, y, R, poly: ringPoly(ring, 4) });
+            }
+        }
+        const face = [LIGHT[0] * m.R * 0.25, LIGHT[1] * m.R * 0.25];
+        m.subs.sort((a, b) => Math.hypot(b.x - face[0], b.y - face[1]) - Math.hypot(a.x - face[0], a.y - face[1]));
+        for (const s of m.subs) {
+            const arc = shadedArc(s.ring, -0.15);
+            s.mark = arc && r() < 0.85 ? taperStroke(arc, s.tone === "lit" ? 0.055 : 0.065) : "";
+        }
+        // Hatching on the shaded rim of each mass and the underside of the umbrella.
+        const q = [m.x + LIGHT[0] * m.R * 0.24, m.y + LIGHT[1] * m.R * 0.24];
+        const core = ringPoly(scallopRing(r, { cx: q[0], cy: q[1], R: m.R * 0.78, sy: SY, size: 0.6 }));
+        const bright = m.subs.filter(s => s.tone !== "shade").map(s => s.poly);
+        m.hatch = m.light < 0.66 ? hatch(r, { inside: [m.poly], outside: [core, ...bright], angle: -0.95, spacing: 0.18, drop: 0.1 + m.light * 0.5 }) : [];
+        const edge = ringPoly(scallopRing(r, { cx: m.x + LIGHT[0] * m.R * 0.1, cy: m.y + LIGHT[1] * m.R * 0.1, R: m.R * 0.92, sy: SY, size: 0.6 }));
+        m.cross = m.light < 0.36 ? hatch(r, { inside: [m.poly], outside: [edge, ...bright], angle: 0.42, spacing: 0.2, drop: 0.25 }) : [];
+        m.glints = [];
+        for (const s of m.subs.filter(s => s.tone === "lit")) {
+            if (r() < 0.45) continue;
+            const p = [s.ring.cx + (r() - 0.6) * s.R * 0.8, s.ring.cy - r() * s.R * 0.35], k = 0.11 + r() * 0.06;
+            m.glints.push(`M${P([p[0] - k, p[1] + k * 0.2])}Q${P([p[0], p[1] - k * 0.6])} ${P([p[0] + k, p[1] + k * 0.2])}`);
+        }
+    });
+    const interior = scallopRing(r, { cx: 0, cy: -16.8, R: 6.6, sy: 0.45, size: 0.9 });
+    const r2 = rng(1063);
+    for (const m of masses) {
+        const at = (amt) => [m.x + LIGHT[0] * m.R * amt, m.y + LIGHT[1] * m.R * amt];
+        m.farMid = ringD(scallopRing(r2, { cx: at(0.2)[0], cy: at(0.2)[1], R: m.R * 0.76, sy: SY, size: 0.8, height: 0.3, irregular: 0.12 }));
+        m.farLit = m.light > 0.3 ? ringD(scallopRing(r2, { cx: at(0.45)[0], cy: at(0.45)[1], R: m.R * (0.25 + m.light * 0.25), sy: SY, size: 0.7, height: 0.3 })) : "";
+    }
+
+    // Trunk, limbs and buttress fins: ribbons along curves, widths in meters. Painted in this order, so each
+    // piece covers the base of the ones it grows from; the trunk last. The trunk ends where the middle limb
+    // starts, at the same width and heading.
+    const W = (w0, w1, flare = 0) => (t) => w0 + (w1 - w0) * t + flare * (1 - t) ** 5;
+    const quad = (p0, q, p1, n) => bezier(p0, [p0[0] + (q[0] - p0[0]) * 2 / 3, p0[1] + (q[1] - p0[1]) * 2 / 3], [p1[0] + (q[0] - p1[0]) * 2 / 3, p1[1] + (q[1] - p1[1]) * 2 / 3], p1, n);
+    const trunk = { pts: bezier([0, 0.2], [0.05, -3.5], [-0.05, -7.5], [0, -10.6], 18), w: W(1.6, 1.05), main: true };
+    const limbs = [
+        { pts: quad([-0.3, -10.2], [-2.3, -10.5], [-4.7, -12.0], 10), w: W(0.8, 0.28), main: true },
+        { pts: quad([0.3, -10.4], [2.3, -10.4], [4.2, -11.5], 10), w: W(0.76, 0.26), main: true },
+        { pts: quad([-0.32, -10.4], [-1.2, -12.8], [-2.6, -15.2], 12), w: W(0.9, 0.38), main: true },
+        { pts: quad([0.32, -10.4], [1.3, -13.0], [2.6, -15.4], 12), w: W(0.9, 0.38), main: true },
+        { pts: quad([0, -10.6], [0.05, -12.8], [0.3, -15.2], 12), w: W(1.05, 0.34), main: true },
+        trunk
+    ];
+    // Buttress fins: thin planks of wood flaring from the trunk to the ground. West and east fins show their
+    // south face with a narrow top edge (lit on the west fin, shaded on the east); the front fin comes toward
+    // the viewer, showing a lit west face and a shaded east face. Inked together with the trunk as one outline.
+    const fins = (() => {
+        const west ="M-0.6 -3.7C-0.95 -1.4 -1.5 -0.1 -2.6 0.12Q-1.5 0.32 -0.5 0.26Z";
+        const westTop = "M-0.6 -3.7C-0.95 -1.4 -1.5 -0.1 -2.6 0.12C-1.6 -0.12 -1.0 -1.1 -0.7 -3.3Z";
+        const east = "M0.6 -3.5C0.98 -1.4 1.5 -0.3 2.45 0.14Q1.3 0.32 0.5 0.24Z";
+        const eastTop = "M0.6 -3.5C0.98 -1.4 1.5 -0.3 2.45 0.14C1.45 -0.02 1.08 -1.2 0.72 -3.1Z";
+        const front = "M-0.32 -2.7C-0.47 -1.5 -0.85 -0.45 -0.72 0.3L0.08 0.8L0.72 0.26C0.8 -0.45 0.47 -1.5 0.32 -2.7Z";
+        const frontLit = "M-0.32 -2.7C-0.47 -1.5 -0.85 -0.45 -0.72 0.3L0.08 0.8L0.02 -2.7Z";
+        const frontEdge = "M0.02 -2.7C0.02 -1.4 0.05 -0.2 0.08 0.8";
+        const westPoly = [[-0.6, -3.7], ...bezier([-0.6, -3.7], [-0.95, -1.4], [-1.5, -0.1], [-2.6, 0.12], 10), [-0.5, 0.26]];
+        const eastPoly = [[0.6, -3.5], ...bezier([0.6, -3.5], [0.98, -1.4], [1.5, -0.3], [2.45, 0.14], 10), [0.5, 0.24]];
+        return { west, westTop, east, eastTop, front, frontLit, frontEdge, westPoly, eastPoly };
+    })();
+    const finHatch = hatch(r, { inside: [fins.eastPoly], angle: -0.95, spacing: 0.12, drop: 0.15, minLen: 0.06 });
+    for (const L of limbs) {
+        L.ws = L.pts.map((_, i) => L.w(i / (L.pts.length - 1)));
+        L.side = [1, 0.15];
+        L.outline = polyD(band(L.pts, L.ws, -0.5, 0.5, L.side));
+        L.shade = polyD(band(L.pts, L.ws, 0.1, 0.5, L.side));
+        L.litBand = polyD(band(L.pts, L.ws, -0.44, -0.16, L.side));
+    }
+    // Smooth bark: only a few long, faint furrows, and small moss patches (pal.lichen).
+    for (const L of limbs) {
+        const furrows = L.furrows = [];
+        if (!L.main) continue;
+        const frs = L === trunk ? [-0.28, 0.05, 0.3] : [0.2];
+        for (const fr of frs) {
+            let i = 1 + Math.floor(r() * 3);
+            while (i < L.pts.length - 2) {
+                const i1 = Math.min(L.pts.length - 1, i + 3 + Math.floor(r() * 5));
+                const ph = r() * 6;
+                furrows.push(taperStroke(alongLine(L.pts, L.ws, fr, i, i1, L.side, (j) => Math.sin(j * 0.9 + ph) * 0.03), fr > 0 ? 0.055 : 0.04));
+                i = i1 + 2 + Math.floor(r() * 3);
+            }
+        }
+    }
+    const tn = ink.normals(trunk.pts, trunk.side);
+    const lichen = [];
+    for (let k = 0; k < 9; k++) {
+        const i = 3 + Math.floor(r() * (trunk.pts.length - 5)), fr = -0.38 + r() * 0.45;
+        const p = [trunk.pts[i][0] + tn[i][0] * trunk.ws[i] * fr, trunk.pts[i][1] + tn[i][1] * trunk.ws[i] * fr];
+        lichen.push(ringD(scallopRing(r, { cx: p[0], cy: p[1], R: 0.09 + r() * 0.1, sy: 1.2, size: 0.08, height: 0.35, irregular: 0.3 })));
+    }
+    const trunkHatch = hatch(r, { inside: [band(trunk.pts, trunk.ws, 0.18, 0.5, trunk.side)], angle: -0.95, spacing: 0.13, drop: 0.15, minLen: 0.06 });
+
+    // Lianas hanging from the crown: tapered stems with small pointed leaves, painted behind the masses so
+    // their tops start hidden inside the crown.
+    const vines = [[-2.8, -14.5, -2.5, -8.8, 0.3], [1.8, -14.4, 2.2, -7.4, -0.25], [5.6, -14.0, 5.9, -10.2, 0.2], [-5.6, -12.0, -5.4, -8.2, -0.2], [-1.0, -14.4, -1.1, -11.4, 0.15]];
+    const leafDefs = `<path id="vl" d="${ink.leafD(r, { lobes: 0, width: 0.32 })}"/>`;
+    const vinePaths = vines.map(([x0, y0, x1, y1, b]) => {
+        const pts = quad([x0, y0], [(x0 + x1) / 2 + b, (y0 + y1) / 2], [x1, y1], 14);
+        const leaves = { lit: [], dark: [] };
+        for (let k = 2; k < pts.length; k++) {
+            const sideSign = k % 2 ? -1 : 1, ang = Math.PI / 2 + sideSign * (0.7 + r() * 0.4);
+            (sideSign < 0 ? leaves.lit : leaves.dark).push(ink.useAt("vl", pts[k][0], pts[k][1], ang, 0.26 + r() * 0.08));
+        }
+        return { stem: taperStroke(pts, 0.085, (q) => 0.4 + 0.6 * Math.sin(Math.PI * Math.min(1, q * 0.9 + 0.1))), leaves };
+    });
+
+    // ---- Close-up detail (own stream): big smooth glossy leaves on every cluster edge and the crown's rim,
+    // finer hatching, and lichen and furrow detail on the bark.
+    const r3 = rng(7351);
+    const leafIds = ["jla", "jlb", "jlc"];
+    const closeDefs = `<path id="jla" d="${ink.leafD(r3, { lobes: 0, width: 0.3 })}"/>`
+        + `<path id="jlb" d="${ink.leafD(r3, { lobes: 0, width: 0.24 })}"/>`
+        + `<path id="jlc" d="${ink.leafD(r3, { lobes: 0, width: 0.36 })}"/>`
+        + `<path id="jvn" d="M0 0L0.85 0"/>`;
+    const pickLeaf = () => leafIds[Math.floor(r3() * leafIds.length)];
+    const leafTone = {
+        lit: ["#93b65c", "#7a9d4b", "#5f8340", "#678a42"],
+        mid: ["#61873f", "#4b6f36", "#3b5b2f", "#3e5f31"],
+        shade: ["#3e6034", "#2f4c2c", "#233c23", "#1d331e"]
+    };
+    for (const m of masses) for (const s of m.subs) {
+        const groups = [[], [], [], []], veins = [];
+        for (const p of ringPoly(s.ring, 2)) {
+            if (r3() < 0.5) continue;
+            const nrm = ink.norm([p[0] - s.ring.cx, (p[1] - s.ring.cy) / (SY + 0.1)]);
+            const facing = dot(nrm, LIGHT);
+            const ang = Math.atan2(nrm[1], nrm[0]) + (r3() - 0.5) * 1.0, size = 0.34 + r3() * 0.14;
+            const base = [p[0] - Math.cos(ang) * size * 0.55, p[1] - Math.sin(ang) * size * 0.55];
+            groups[facing > 0.2 ? 0 : facing > -0.3 ? 1 : 2].push(ink.useAt(pickLeaf(), base[0], base[1], ang, size));
+            if (facing > -0.1 && r3() < 0.5) veins.push(ink.useAt("jvn", base[0], base[1], ang, size));
+        }
+        for (let k = 0; k < 3; k++) {
+            const a = r3() * Math.PI * 2, d = s.R * (0.1 + r3() * 0.45);
+            const ang = 0.9 + (r3() - 0.5) * 2.0, size = 0.3 + r3() * 0.1; // hanging, turned toward the lower-right
+            groups[3].push(ink.useAt(pickLeaf(), s.ring.cx + Math.cos(a) * d, s.ring.cy + Math.sin(a) * d, ang, size));
+        }
+        const tones = leafTone[s.tone];
+        s.leafSvg = `<g stroke="${INK}" stroke-width="0.06" stroke-opacity="0.55">`
+            + [3, 2, 1, 0].filter(g => groups[g].length).map(g => `<g fill="${tones[g]}">${groups[g].join("")}</g>`).join("") + "</g>"
+            + (veins.length ? `<g fill="none" stroke="${s.tone === "lit" ? pal.glint : INK}" stroke-width="0.05" opacity="0.5">${veins.join("")}</g>` : "");
+    }
+    for (const m of masses) {
+        const q = [m.x + LIGHT[0] * m.R * 0.24, m.y + LIGHT[1] * m.R * 0.24];
+        const core = ringPoly(scallopRing(r3, { cx: q[0], cy: q[1], R: m.R * 0.78, sy: SY, size: 0.6 }));
+        m.hatchClose = m.light < 0.66 ? hatch(r3, { inside: [m.poly], outside: [core], angle: -0.95, spacing: 0.1, drop: 0.2 + m.light * 0.5, minLen: 0.08 }) : [];
+    }
+    const fringe = { lit: [], mid: [], shade: [] };
+    const blockers = masses.map(m => m.poly);
+    masses.forEach((m, mi) => {
+        for (const p of ringPoly(m.ring, 3)) {
+            if (blockers.some((poly, j) => j !== mi && ink.inPoly(p, poly)) || r3() < 0.45) continue;
+            const nrm = ink.norm([p[0] - m.x, (p[1] - m.y) / SY]);
+            const facing = dot(nrm, LIGHT);
+            const ang = Math.atan2(nrm[1], nrm[0]) + (r3() - 0.5) * 1.2, size = 0.34 + r3() * 0.12;
+            const base = [p[0] - Math.cos(ang) * size * 0.4, p[1] - Math.sin(ang) * size * 0.4];
+            fringe[facing > 0.25 ? "lit" : facing > -0.35 ? "mid" : "shade"].push(ink.useAt(pickLeaf(), base[0], base[1], ang, size));
+        }
+    });
+    const fringeFill = { lit: "#85a852", mid: "#4b6f36", shade: "#24402a" };
+    for (const m of masses) {
+        const g = { lit: [], mid: [], shade: [] };
+        for (const p of ringPoly(m.ring, 3)) {
+            if (r3() < 0.35) continue;
+            const nrm = ink.norm([p[0] - m.x, (p[1] - m.y) / SY]);
+            const facing = dot(nrm, LIGHT);
+            const ang = Math.atan2(nrm[1], nrm[0]) + (r3() - 0.5) * 1.1, size = 0.36 + r3() * 0.12;
+            const base = [p[0] - Math.cos(ang) * size * 0.55, p[1] - Math.sin(ang) * size * 0.55];
+            g[facing > 0.3 ? "lit" : facing > -0.25 ? "mid" : "shade"].push(ink.useAt(pickLeaf(), base[0], base[1], ang, size));
+        }
+        const fills = { lit: mix(pal.shade, pal.mid, 0.4 + m.light * 0.6), mid: mix(pal.deep, pal.shade, 0.5 + m.light), shade: mix(pal.deep, pal.shade, 0.25 + m.light * 0.6) };
+        m.rimLeaves = `<g stroke="${INK}" stroke-width="0.06" stroke-opacity="0.6">`
+            + Object.entries(g).filter(([, u]) => u.length).map(([t, u]) => `<g fill="${fills[t]}">${u.join("")}</g>`).join("") + "</g>";
+    }
+    const fine = [];
+    for (const L of limbs.filter(l => l.main)) {
+        const frs = L === trunk ? [-0.4, -0.15, 0.15, 0.4] : [-0.25, 0.3];
+        for (const fr of frs) {
+            let i = Math.floor(r3() * 3);
+            while (i < L.pts.length - 2) {
+                const i1 = Math.min(L.pts.length - 1, i + 1 + Math.floor(r3() * 3));
+                const ph = r3() * 6;
+                fine.push(taperStroke(alongLine(L.pts, L.ws, fr, i, i1, L.side, (j) => Math.sin(j * 1.7 + ph) * 0.02), fr > 0.1 ? 0.03 : 0.022));
+                i = i1 + 2 + Math.floor(r3() * 3);
+            }
+        }
+    }
+    const lichenDots = [];
+    for (let k = 0; k < 60; k++) {
+        const i = 2 + Math.floor(r3() * (trunk.pts.length - 4)), fr = -0.42 + r3() * 0.55;
+        const p = [trunk.pts[i][0] + tn[i][0] * trunk.ws[i] * fr, trunk.pts[i][1] + tn[i][1] * trunk.ws[i] * fr];
+        lichenDots.push(ellipseD(p[0], p[1], 0.015 + r3() * 0.02, 0.015 + r3() * 0.02));
+    }
+
+    const useAll = `<use href="#ci"/>` + masses.map(m => `<use href="#${m.id}"/>`).join("");
+    const defs = `<path id="ci" d="${ringD(interior)}"/>\n`
+        + masses.map(m => `<path id="${m.id}" d="${ringD(m.ring)}"/><clipPath id="k${m.id}"><use href="#${m.id}"/></clipPath>`).join("\n")
+        + `\n<clipPath id="crown">${useAll}</clipPath>\n` + leafDefs;
+    const toneFill = { shade: pal.shade, mid: pal.mid, lit: pal.lit };
+
+    function lod(level, close = false) {
+        const lw = [0.06, 0.15, 0.34][level];
+        const sh = [[0.08, 0.1], [0.17, 0.2], [0.3, 0.36]][level];
+        let s = "";
+        s += `<g fill="none" stroke="${INK}" stroke-width="${f(lw * 2)}">${useAll}</g>\n`;
+        if (close) {
+            s += `<g stroke="${INK}" stroke-width="0.08">`
+                + Object.entries(fringe).map(([t, uses]) => `<g fill="${fringeFill[t]}">${uses.join("")}</g>`).join("") + "</g>\n";
+        }
+        s += `<use href="#ci" fill="${pal.deep}"/>\n`;
+        const finD = [fins.west, fins.east, fins.front];
+        s += `<g fill="${INK}" stroke="${INK}" stroke-width="${f(lw * 2)}">`
+            + limbs.map(L => `<path d="${L.outline}"/><path transform="${tr([sh[0] * 0.8, sh[1] * 0.3])}" d="${L.outline}"/>`).join("")
+            + finD.map(d => `<path d="${d}"/><path transform="${tr([sh[0] * 0.8, sh[1] * 0.3])}" d="${d}"/>`).join("") + "</g>\n";
+        for (const L of limbs) {
+            s += `<path d="${L.outline}" fill="${pal.barkMid}"/><path d="${L.shade}" fill="${pal.barkShade}"/>`;
+            if (level < 2) s += `<path d="${L.litBand}" fill="${pal.barkLit}"/>`;
+            if (level === 0 && L.furrows.length) s += `<path d="${L.furrows.join("")}" fill="${INK}" opacity="0.6"/>`;
+            s += "\n";
+        }
+        if (level === 0) {
+            s += `<path d="${segsD(trunkHatch)}" fill="none" stroke="${INK}" stroke-width="0.035" opacity="0.6"/>\n`;
+            s += `<path d="${lichen.join("")}" fill="${pal.lichen}" opacity=".75" stroke="${INK}" stroke-width=".015" stroke-opacity=".45"/>\n`;
+        }
+        // buttress fins, in front of the trunk's foot
+        s += `<path d="${fins.west}" fill="${pal.barkMid}"/><path d="${fins.east}" fill="${pal.barkShade}"/>`;
+        if (level < 2) s += `<path d="${fins.westTop}" fill="${pal.barkLit}"/><path d="${fins.eastTop}" fill="${pal.barkMid}"/>`;
+        if (level === 0) s += `<path d="${segsD(finHatch)}" fill="none" stroke="${INK}" stroke-width="0.03" opacity="0.5"/>`;
+        s += `<path d="${fins.front}" fill="${pal.barkShade}"/><path d="${fins.frontLit}" fill="${level < 2 ? pal.barkLit : pal.barkMid}"/>`;
+        s += `<path d="${fins.frontEdge}" fill="none" stroke="${INK}" stroke-width="${f(lw * 0.8)}" opacity=".7"/>\n`;
+        if (close) s += `<path d="${fine.join("")}" fill="${INK}" opacity="0.45"/><path d="${lichenDots.join("")}" fill="${pal.lichen}" opacity=".7"/>\n`;
+        // lianas, behind the crown
+        if (level < 2) {
+            s += `<path d="${vinePaths.map(v => v.stem).join("")}" fill="${pal.vine}" stroke="${INK}" stroke-width="${f(level === 0 ? 0.02 : 0.04)}"/>`;
+            if (level === 0) {
+                s += `<g stroke="${INK}" stroke-width=".06" stroke-opacity=".6"><g fill="${pal.vineLeaf}">${vinePaths.map(v => v.leaves.dark.join("")).join("")}</g>`
+                    + `<g fill="${pal.vineLeafLit}">${vinePaths.map(v => v.leaves.lit.join("")).join("")}</g></g>`;
+            }
+            s += "\n";
+        }
+        s += `<use href="#ci" fill="${pal.deep}" opacity="0.55"/>\n`;
+        for (const m of masses) {
+            if (level < 2) s += `<g clip-path="url(#crown)"><use href="#${m.id}" transform="${tr([0.3, 0.42])}" fill="${pal.castWash}" opacity="0.45"/></g>`;
+            s += `<use href="#${m.id}" transform="${tr(sh)}" fill="${INK}"/>`;
+            s += `<use href="#${m.id}" fill="${mix(pal.deep, pal.shade, 0.4 + m.light)}"/>`;
+            if (close) s += m.rimLeaves;
+            if (level < 2) {
+                s += `<g clip-path="url(#k${m.id})">`;
+                let run = null, d = "";
+                const flush = () => { if (run) s += `<path d="${d}" fill="${toneFill[run]}"/>`; d = ""; };
+                for (const sub of m.subs) {
+                    if (close) {
+                        s += `<path d="${ringD(sub.ring)}" fill="${toneFill[sub.tone]}"/>${sub.leafSvg}`;
+                        if (sub.mark) s += `<path d="${sub.mark}" fill="${INK}" opacity="0.85"/>`;
+                        continue;
+                    }
+                    if (sub.tone !== run) { flush(); run = sub.tone; }
+                    d += ringD(sub.ring);
+                    if (level === 0 && sub.mark) { flush(); s += `<path d="${sub.mark}" fill="${INK}" opacity="0.85"/>`; run = null; }
+                }
+                flush();
+                s += "</g>";
+            } else {
+                s += `<g clip-path="url(#k${m.id})"><path d="${m.farMid}" fill="${pal.mid}"/>`
+                    + (m.farLit ? `<path d="${m.farLit}" fill="${pal.lit}"/>` : "") + "</g>";
+            }
+            if (close) {
+                if (m.hatchClose.length) s += `<path d="${segsD(m.hatchClose)}" fill="none" stroke="${INK}" stroke-width="0.022" opacity="0.6"/>`;
+                if (m.cross.length) s += `<path d="${segsD(m.cross)}" fill="none" stroke="${INK}" stroke-width="0.02" opacity="0.5"/>`;
+            } else if (level === 0) {
+                if (m.hatch.length) s += `<path d="${segsD(m.hatch)}" fill="none" stroke="${INK}" stroke-width="0.036" opacity="0.7"/>`;
+                if (m.cross.length) s += `<path d="${segsD(m.cross)}" fill="none" stroke="${INK}" stroke-width="0.032" opacity="0.6"/>`;
+                if (m.glints.length) s += `<path d="${m.glints.join("")}" fill="none" stroke="${pal.glint}" stroke-width="0.06"/>`;
+            }
+            s += "\n";
+        }
+        return close ? doc(cClose, s, defs + "\n" + closeDefs) : doc(c, s, defs);
+    }
+
+    // Cast shadow: each leaf mass projected by the shared sun (0.5 h right, 0.25 h down), plus the trunk as a
+    // chain of ellipses, in many faint growing layers for a soft edge without banding.
+    function shadow() {
+        const blobs = masses.map(m => ({ x: m.x - 0.5 * m.y, y: -0.25 * m.y, rx: m.R * 0.92, ry: m.R * 0.5 }));
+        for (let h = 0.3; h <= 11; h += 0.5) blobs.push({ x: 0.5 * h, y: 0.25 * h, rx: 0.8, ry: 0.5 });
+        const layers = 20;
+        let s = "";
+        for (let i = 0; i < layers; i++) {
+            const g = -0.45 + (i / (layers - 1)) * 1.0;
+            const d = blobs.map(e => ellipseD(e.x, e.y, Math.max(0.08, e.rx + g * (e.rx < 1 ? 0.5 : 1)), Math.max(0.06, e.ry + g * (e.rx < 1 ? 0.35 : 0.6)))).join("");
+            s += `<path d="${d}" fill="#000" fill-opacity="0.085"/>\n`;
+        }
+        s += `<ellipse cx="0.2" cy="0.15" rx="2.8" ry="0.85" fill="url(#ag)"/>\n`;
+        const defs2 = `<radialGradient id="ag"><stop offset="0" stop-color="#000" stop-opacity="0.9"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>`;
+        return doc(c, s, defs2);
+    }
+
+    write(dir, { "close.svg": lod(0, true), "lod0.svg": lod(0), "lod1.svg": lod(1), "lod2.svg": lod(2), "shadow.svg": shadow() });
+    writeJson(dir, {
+        displayName: "Jungle",
+        description: "Tall rainforest tree in ink and wash: 23 m with a broad, layered umbrella crown, pale buttressed trunk and hanging lianas.",
+        size: { width: 17, depth: 17, height: 23.5 },
+        image: { width: c.w, height: c.h, unitsPerMeter: c.upm, anchor: [c.ax, c.ay] },
+        lods: [{ file: "close.svg", minScreenPx: 360, scale: CLOSE_SCALE },
+            { file: "lod0.svg", minScreenPx: 96 }, { file: "lod1.svg", minScreenPx: 24 }, { file: "lod2.svg", minScreenPx: 0 }],
+        shadow: "shadow.svg",
+        generator: null
+    });
+}
+
 // ---------------------------------------------------------------- CLI
 const ASSETS = {
     "oak-ink": { key: "tree/oak/default", draw: oakInk },
@@ -2267,9 +3137,13 @@ const ASSETS = {
     lake: { key: "water/lake/default", draw: lake },
     swamp: { key: "water/swamp/default", draw: swamp },
     "deep-ocean": { key: "water/deep-ocean/default", draw: deepOcean },
+    "desert-ink": { key: "land/desert/default", draw: desertInk },
     desert: { key: "land/desert/default", draw: desert },
+    "rocky-ink": { key: "land/rocky/default", draw: rockyInk },
     rocky: { key: "land/rocky/default", draw: rocky },
+    "palm-ink": { key: "tree/palm/default", draw: palmInk },
     palm: { key: "tree/palm/default", draw: palm },
+    "jungle-ink": { key: "tree/jungle/default", draw: jungleInk },
     jungle: { key: "tree/jungle/default", draw: jungle }
 };
 

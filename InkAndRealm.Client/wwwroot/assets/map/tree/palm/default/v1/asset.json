@@ -1,0 +1,42 @@
+{
+  "description": "Coconut palm in ink and wash: 11 m tall with a slender, curving ringed trunk and a 9 m crown of arching fronds over a cluster of coconuts.",
+  "displayName": "Palm",
+  "generator": null,
+  "image": {
+    "anchor": [
+      216,
+      732
+    ],
+    "height": 1020,
+    "unitsPerMeter": 48,
+    "width": 828
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 2.5
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 9,
+    "height": 11.5,
+    "width": 9
+  },
+  "status": "approved"
+}
