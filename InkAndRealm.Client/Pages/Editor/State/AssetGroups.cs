@@ -13,7 +13,11 @@ public static class AssetGroups
     public const string BiomeGroup = "biome";
     public const string WallGroup = "cliff";
 
-    private static readonly string[] PreferredOrder = { "tree", "house", "character" };
+    // Object types shown first, in this order (the rest follow by name). Shared with the Library panel.
+    public static readonly string[] PreferredOrder = { "tree", "vegetation", "house", "character" };
+
+    // Placeable types whose natural tool is the scatter brush (trees, shrubs, grass...).
+    public static bool PrefersScatter(string typeId) => typeId is "tree" or "vegetation";
 
     // Every group with at least one asset, in tab order: objects (built-in types first), then
     // biomes, then cliff walls.
@@ -75,6 +79,7 @@ public static class AssetGroups
     public static string ObjectIcon(string typeId) => typeId switch
     {
         "tree" => "tree",
+        "vegetation" => "sprout",
         "house" => "home",
         "character" => "user",
         _ => "mountain"

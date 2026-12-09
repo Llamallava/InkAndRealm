@@ -1,0 +1,42 @@
+{
+  "description": "Leafy shrub in ink and wash: a low, rounded bush about 1.5 m tall, small leaf masses over a dark interior, woody stems at its foot.",
+  "displayName": "Shrub",
+  "generator": null,
+  "image": {
+    "anchor": [
+      92,
+      132
+    ],
+    "height": 192,
+    "unitsPerMeter": 64,
+    "width": 216
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 100,
+      "scale": 2
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 48
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 16
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 1.6,
+    "height": 1.5,
+    "width": 2.2
+  },
+  "status": "approved"
+}

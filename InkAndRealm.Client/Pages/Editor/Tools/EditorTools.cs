@@ -144,7 +144,7 @@ public static class Placement
     public static string Noun(IMapEntity? entity) => entity switch
     {
         Character => "character",
-        PlacedObject o => o.AssetType switch { "tree" => "tree", "house" => "building", _ => "object" },
+        PlacedObject o => o.AssetType switch { "tree" => "tree", "vegetation" => "plant", "house" => "building", _ => "object" },
         Title => "title",
         ElevationSource => "elevation region",
         River => "river",

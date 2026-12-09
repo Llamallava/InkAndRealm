@@ -1,0 +1,42 @@
+{
+  "description": "Saguaro cactus in ink and wash: 4.6 m, a ribbed column with two arms turning up at the elbow, rows of pale spines along the ribs, white blooms on the crowns and stones at its foot.",
+  "displayName": "Cactus",
+  "generator": null,
+  "image": {
+    "anchor": [
+      72,
+      240
+    ],
+    "height": 320,
+    "unitsPerMeter": 48,
+    "width": 256
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 240,
+      "scale": 2.5
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 80
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 0.8,
+    "height": 4.6,
+    "width": 2.3
+  },
+  "status": "approved"
+}

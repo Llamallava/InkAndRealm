@@ -1,0 +1,42 @@
+{
+  "description": "Giant toadstool in ink and wash: 7 m, a pale fibrous stem on a swollen bulb with a hanging skirt, a broad red dome of a cap scattered with raised white warts, a dark line of gills under its curled rim, baby toadstools and grass at its foot.",
+  "displayName": "Giant Mushroom",
+  "generator": null,
+  "image": {
+    "anchor": [
+      184,
+      368
+    ],
+    "height": 528,
+    "unitsPerMeter": 48,
+    "width": 528
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 2.5
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 6.2,
+    "height": 7,
+    "width": 6.2
+  },
+  "status": "approved"
+}

@@ -1,0 +1,42 @@
+{
+  "description": "Enchanted glowing tree in ink and wash: 12 m, a pale silvery twisting trunk with luminous veins running up into a broad crown of deep teal leaves, glowing star-blossoms and sparkles over its top, glowing fruit nestled in it and hanging from it, beaded vines of light under it, drifting motes of light, glowing mushrooms among its roots and a faint pool of light on the ground.",
+  "displayName": "Enchanted Tree",
+  "generator": null,
+  "image": {
+    "anchor": [
+      336,
+      648
+    ],
+    "height": 848,
+    "unitsPerMeter": 48,
+    "width": 848
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 2.5
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 9,
+    "height": 12,
+    "width": 12
+  },
+  "status": "approved"
+}

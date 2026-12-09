@@ -1,0 +1,16 @@
+{
+  "displayName": "Vegetation",
+  "kind": "object",
+  "tools": [
+    "point",
+    "brush",
+    "polygon"
+  ],
+  "styleOrder": [
+    "shrub",
+    "hedge",
+    "bramble",
+    "tall-grass",
+    "cactus"
+  ]
+}

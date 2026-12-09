@@ -672,6 +672,8 @@
         "palm",
         "cherry-blossom",
         "dead",
+        "enchanted",
+        "giant-mushroom",
         "gnarled",
         "jungle",
         "stump",
@@ -848,6 +850,106 @@
                     "depth": 7,
                     "height": 11,
                     "width": 7
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "enchanted": {
+          "displayName": "Enchanted Tree",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Enchanted Tree",
+                  "generator": null,
+                  "id": "tree/enchanted/default/v1",
+                  "image": {
+                    "anchor": [
+                      336,
+                      648
+                    ],
+                    "height": 848,
+                    "unitsPerMeter": 48,
+                    "width": 848
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/tree/enchanted/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/tree/enchanted/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/tree/enchanted/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/tree/enchanted/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/tree/enchanted/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 9,
+                    "height": 12,
+                    "width": 12
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "giant-mushroom": {
+          "displayName": "Giant Mushroom",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Giant Mushroom",
+                  "generator": null,
+                  "id": "tree/giant-mushroom/default/v1",
+                  "image": {
+                    "anchor": [
+                      184,
+                      368
+                    ],
+                    "height": 528,
+                    "unitsPerMeter": 48,
+                    "width": 528
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/tree/giant-mushroom/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/tree/giant-mushroom/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/tree/giant-mushroom/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/tree/giant-mushroom/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/tree/giant-mushroom/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 6.2,
+                    "height": 7,
+                    "width": 6.2
                   },
                   "status": "approved",
                   "version": 1
@@ -1318,6 +1420,276 @@
                     "depth": 13,
                     "height": 12,
                     "width": 13
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        }
+      },
+      "tools": [
+        "point",
+        "brush",
+        "polygon"
+      ]
+    },
+    "vegetation": {
+      "displayName": "Vegetation",
+      "fixedSize": false,
+      "kind": "object",
+      "legacyFeature": null,
+      "styleOrder": [
+        "shrub",
+        "hedge",
+        "bramble",
+        "tall-grass",
+        "cactus"
+      ],
+      "styles": {
+        "bramble": {
+          "displayName": "Bramble Thicket",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Bramble Thicket",
+                  "generator": null,
+                  "id": "vegetation/bramble/default/v1",
+                  "image": {
+                    "anchor": [
+                      160,
+                      120
+                    ],
+                    "height": 208,
+                    "unitsPerMeter": 64,
+                    "width": 336
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 160,
+                      "url": "/assets/map/vegetation/bramble/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 64,
+                      "url": "/assets/map/vegetation/bramble/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 20,
+                      "url": "/assets/map/vegetation/bramble/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/vegetation/bramble/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/vegetation/bramble/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 2.6,
+                    "height": 1.9,
+                    "width": 3.6
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "cactus": {
+          "displayName": "Cactus",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Cactus",
+                  "generator": null,
+                  "id": "vegetation/cactus/default/v1",
+                  "image": {
+                    "anchor": [
+                      72,
+                      240
+                    ],
+                    "height": 320,
+                    "unitsPerMeter": 48,
+                    "width": 256
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 240,
+                      "url": "/assets/map/vegetation/cactus/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 80,
+                      "url": "/assets/map/vegetation/cactus/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/vegetation/cactus/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/vegetation/cactus/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/vegetation/cactus/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 0.8,
+                    "height": 4.6,
+                    "width": 2.3
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "hedge": {
+          "displayName": "Hedge",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Hedge",
+                  "generator": null,
+                  "id": "vegetation/hedge/default/v1",
+                  "image": {
+                    "anchor": [
+                      112,
+                      124
+                    ],
+                    "height": 176,
+                    "unitsPerMeter": 64,
+                    "width": 288
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 150,
+                      "url": "/assets/map/vegetation/hedge/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 64,
+                      "url": "/assets/map/vegetation/hedge/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 20,
+                      "url": "/assets/map/vegetation/hedge/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/vegetation/hedge/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/vegetation/hedge/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 0.9,
+                    "height": 1.5,
+                    "width": 3
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "shrub": {
+          "displayName": "Shrub",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Shrub",
+                  "generator": null,
+                  "id": "vegetation/shrub/default/v1",
+                  "image": {
+                    "anchor": [
+                      92,
+                      132
+                    ],
+                    "height": 192,
+                    "unitsPerMeter": 64,
+                    "width": 216
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 100,
+                      "url": "/assets/map/vegetation/shrub/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 48,
+                      "url": "/assets/map/vegetation/shrub/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 16,
+                      "url": "/assets/map/vegetation/shrub/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/vegetation/shrub/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/vegetation/shrub/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 1.6,
+                    "height": 1.5,
+                    "width": 2.2
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "tall-grass": {
+          "displayName": "Tall Grass",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Tall Grass",
+                  "generator": null,
+                  "id": "vegetation/tall-grass/default/v1",
+                  "image": {
+                    "anchor": [
+                      80,
+                      112
+                    ],
+                    "height": 168,
+                    "unitsPerMeter": 64,
+                    "width": 192
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 80,
+                      "url": "/assets/map/vegetation/tall-grass/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 40,
+                      "url": "/assets/map/vegetation/tall-grass/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 14,
+                      "url": "/assets/map/vegetation/tall-grass/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/vegetation/tall-grass/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/vegetation/tall-grass/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 1.2,
+                    "height": 1.4,
+                    "width": 1.6
                   },
                   "status": "approved",
                   "version": 1

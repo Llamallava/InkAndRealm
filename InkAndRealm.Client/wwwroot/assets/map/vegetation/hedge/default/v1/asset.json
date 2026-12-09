@@ -1,0 +1,42 @@
+{
+  "description": "Clipped hedge in ink and wash: a 3 m length of box-cut leaves, 1.5 m tall, lit on top, shade gathering low and at the right-hand end, bare twigs at its foot. Place end to end for a hedgerow.",
+  "displayName": "Hedge",
+  "generator": null,
+  "image": {
+    "anchor": [
+      112,
+      124
+    ],
+    "height": 176,
+    "unitsPerMeter": 64,
+    "width": 288
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 150,
+      "scale": 2
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 64
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 20
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 0.9,
+    "height": 1.5,
+    "width": 3
+  },
+  "status": "approved"
+}

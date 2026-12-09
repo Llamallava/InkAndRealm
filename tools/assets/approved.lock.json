@@ -61,6 +61,22 @@
     "lod2.svg": "5a0f284b838ab78bda7b91c0b0107fa97566ac6273dad02bece349b05b175840",
     "shadow.svg": "bc807ac5dc20c5d4c09fbf988e298b9498ee6d30a863a20a2f0b7a648116799a"
   },
+  "tree/enchanted/default/v1": {
+    "asset.json": "271b54a24bad7414ce0a8a48601da9dce8360553b4c7f6870c5d82266acda9da",
+    "close.svg": "ae8a7ce9d6c421a6cb8ed682935254fe3c402eb6e66af99f78f6ca4abd3a02e0",
+    "lod0.svg": "0854718b9e7a2e550903eac1587258a176ca718a2891cd493695f2d4298d738b",
+    "lod1.svg": "8088308114893d706b3f4b016326d4b1ee3009c9260932e3a099d4e3b86a73d1",
+    "lod2.svg": "d8fd123f55370b8aa4f4e83f75f325b5771b9163db7ddd0afe91a1f4194ea528",
+    "shadow.svg": "9766e9e238563114d85d7f6da0ccab115fa86ac63762efde2a030255f42af9d4"
+  },
+  "tree/giant-mushroom/default/v1": {
+    "asset.json": "c3b1db26a5c32631eee23fcef4c9f225e09cb5c8ef19c23bf3bef46bdd403c35",
+    "close.svg": "f468a8821db884c0922d7141d8aba904c170766e80f7d889a8c8e9f31853b219",
+    "lod0.svg": "96c5e94dbcfb2d692cf01798c412ef406fef1e34aaa37a07499c3f23a45d54cc",
+    "lod1.svg": "87ef5ba8659a6822061e60dc9d94a480948a6a1a73cfcc4e0f6790905061d650",
+    "lod2.svg": "706ffc5540e35278e8b3c3924e0efd174c4bc92f1f9a5ce1ca709f8bff34438c",
+    "shadow.svg": "95c53e495bbfc2aeee87a105bb2a2e85be3044aa0843b3d46979df906b1ff3e7"
+  },
   "tree/gnarled/default/v1": {
     "asset.json": "cab900bcf6c29bb919dd340990b7e80d88f54dfc4bdfa3f9fabc772bf252ce58",
     "close.svg": "951e358f5bdfc8157198376874f3e6eb2f963b062b0e6909debe4ea5862ca124",
@@ -123,5 +139,45 @@
     "lod1.svg": "96f5a6cd41770983f7261d1b970d3a5f27915a4e35a00d776dc1efd7dcd2e689",
     "lod2.svg": "d22581420d54c92fc714a348e13ea96c7966fda8c947c5c71dbb41ac41b68758",
     "shadow.svg": "12d927ac6f2e16837a369c2803beb3738b378200cfe463f2a940c4105cff15e5"
+  },
+  "vegetation/bramble/default/v1": {
+    "asset.json": "011b04b30a883c7626c2f271d2bab9dc480a9d8203d306afde039436c4198549",
+    "close.svg": "b30988306585dac5616bcf2e5820b8b5b0790c583ca1c5ee91252053d6dd9e8c",
+    "lod0.svg": "b338c9519f54e9e72dfbed17fe9eb0ce79bb8a047eb1dbdbd1a71482caaf9bab",
+    "lod1.svg": "f04f98f54055dba60980067e0b810cf7b579f8c408a5a3dac9975a7cd4ce2d3c",
+    "lod2.svg": "472a3e19a30d138fbd113fe4225bc2fec5f71bea1f38830c7cc372652d7df601",
+    "shadow.svg": "10575235f6001733047759b0eb0106c32446eff37e0811fc2096f302744bc961"
+  },
+  "vegetation/cactus/default/v1": {
+    "asset.json": "25b0b296c18b73cf90c925cbe7ff20c885736cbc6543b365367d412e3ced3707",
+    "close.svg": "7de1990ea282b4f6f06904c3f2a1eb3d4aa17b1fe9e1f9a9372d8d916912f1d1",
+    "lod0.svg": "82a592e5c20626e69df30bca951e8d65c9512a64c9fde95c223aa32112ae3e0a",
+    "lod1.svg": "04a2bb59ccd3e69af29f2fea1d696825c6f869b35f7ab61cfe26bdbafb4a5388",
+    "lod2.svg": "cc92b79ca6f31c9aec4574e825777960c6f44897fbf67b745a4fe916c85631a2",
+    "shadow.svg": "85ec7e401e061b9d2840b119fb313870f4e1e142c73de8f7ad7a6781e3bc635c"
+  },
+  "vegetation/hedge/default/v1": {
+    "asset.json": "1b00e3b90ea6a81b92301c90fde58ae943e9c811591d6119ab95fbb15a4a0c93",
+    "close.svg": "5982124396f377ac020ea40116646b4f311a8df75002a947f58df1f353c8fe52",
+    "lod0.svg": "bf74b36947f6b51dc3d9f86ed5603b660e14e0dbe82646e92bdd9ace3d5e58d5",
+    "lod1.svg": "d2b149fdd5c4fc86a2dffa540736cf67450197e63a71315562ef1872bad19b09",
+    "lod2.svg": "73a6ad6f24d21f759b82deb72e116c85f50d775f56f3a0bc83a598fea2ec4834",
+    "shadow.svg": "1ce900013e76f9288f830dec849fb55125cbacfe5ae698a08e12651488a0a549"
+  },
+  "vegetation/shrub/default/v1": {
+    "asset.json": "ed392bdc8549a8f93ac4d805dc10fe063996b0ff71a7168c9ff5b4a4e29b3660",
+    "close.svg": "02f3caeb96edbed86cd0cb259a235e2ae96f15c019780ee4ce1e42199f96ad38",
+    "lod0.svg": "6b3c3973b3e55054c80c1bd00c953cd52f0fd4bd4f44126663e96acb24013ddd",
+    "lod1.svg": "d95ac423a3943a9f47e5888efead70060994bac664cf7ccdae315a07eade102f",
+    "lod2.svg": "1347443e1c26349297cad994261bf73e3408943d39dd94b8bc8aef8ca01ffafb",
+    "shadow.svg": "de4041e9c925ac387180edde8d401e009be46bd3c6a72271e6b6c9fd4aecbbb1"
+  },
+  "vegetation/tall-grass/default/v1": {
+    "asset.json": "2c6e37d3d601c45ea290779c34cca25ad9ccc5506d462fc780667fe40ba2a0f0",
+    "close.svg": "6607e544d7f768ab8200e0c7a9d3818c11fadacb4e3aa9434e11cedd4502e5e1",
+    "lod0.svg": "6b111abb3f6439585d432f45dff14aa5ed7276958a7615edd854f536fe56a2a3",
+    "lod1.svg": "3dd2fe94ecd4601cbadb5a27b9917353296b889ad1aaf7726f6ca99cfbb77a98",
+    "lod2.svg": "39c57247166969685cdef34b78408eb5b92ea8047d66b9df649b49cba52f0c06",
+    "shadow.svg": "f327760d97730d92fb8a7b8f935ed2dec3ad3e39dea16b4f2bd6b6a33f2ccac8"
   }
 }

@@ -208,7 +208,7 @@ public partial class EditorPage : IAsyncDisposable
         {
             ToolKind.Place => ToolKind.Place,
             ToolKind.Scatter when supportsScatter => ToolKind.Scatter,
-            _ => supportsScatter && session.PlaceType == "tree" ? ToolKind.Scatter : ToolKind.Place
+            _ => supportsScatter && AssetGroups.PrefersScatter(session.PlaceType) ? ToolKind.Scatter : ToolKind.Place
         };
         SetTool(kind);
     }
