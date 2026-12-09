@@ -9,6 +9,10 @@
   "legacyFeature": "House",
   "styleOrder": [
     "cottage",
+    "hovel",
+    "tavern",
+    "inn",
+    "smithy",
     "cabin",
     "manor"
   ]

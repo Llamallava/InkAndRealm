@@ -334,6 +334,10 @@
       "legacyFeature": "House",
       "styleOrder": [
         "cottage",
+        "hovel",
+        "tavern",
+        "inn",
+        "smithy",
         "cabin",
         "manor"
       ],
@@ -490,6 +494,106 @@
             }
           }
         },
+        "hovel": {
+          "displayName": "Hovel",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Hovel",
+                  "generator": null,
+                  "id": "house/hovel/default/v1",
+                  "image": {
+                    "anchor": [
+                      224,
+                      384
+                    ],
+                    "height": 480,
+                    "unitsPerMeter": 64,
+                    "width": 544
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/house/hovel/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/house/hovel/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/house/hovel/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/house/hovel/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/house/hovel/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 4.4,
+                    "height": 5.2,
+                    "width": 5.4
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "inn": {
+          "displayName": "Inn",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Inn",
+                  "generator": null,
+                  "id": "house/inn/default/v1",
+                  "image": {
+                    "anchor": [
+                      576,
+                      784
+                    ],
+                    "height": 928,
+                    "unitsPerMeter": 48,
+                    "width": 1404
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/house/inn/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/house/inn/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/house/inn/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/house/inn/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/house/inn/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 10,
+                    "height": 13.2,
+                    "width": 20
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
         "manor": {
           "displayName": "Manor",
           "variants": {
@@ -523,6 +627,106 @@
                   },
                   "status": "placeholder",
                   "version": 0
+                }
+              }
+            }
+          }
+        },
+        "smithy": {
+          "displayName": "Smithy",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Smithy",
+                  "generator": null,
+                  "id": "house/smithy/default/v1",
+                  "image": {
+                    "anchor": [
+                      416,
+                      570
+                    ],
+                    "height": 688,
+                    "unitsPerMeter": 64,
+                    "width": 968
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/house/smithy/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/house/smithy/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/house/smithy/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/house/smithy/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/house/smithy/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 6,
+                    "height": 7.2,
+                    "width": 10.7
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "tavern": {
+          "displayName": "Tavern",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Tavern",
+                  "generator": null,
+                  "id": "house/tavern/default/v1",
+                  "image": {
+                    "anchor": [
+                      500,
+                      840
+                    ],
+                    "height": 1000,
+                    "unitsPerMeter": 64,
+                    "width": 1168
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/house/tavern/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/house/tavern/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/house/tavern/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/house/tavern/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/house/tavern/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 8,
+                    "height": 10.8,
+                    "width": 12
+                  },
+                  "status": "approved",
+                  "version": 1
                 }
               }
             }
@@ -1445,7 +1649,9 @@
         "hedge",
         "bramble",
         "tall-grass",
-        "cactus"
+        "cactus",
+        "wheat",
+        "pumpkin-patch"
       ],
       "styles": {
         "bramble": {
@@ -1598,6 +1804,56 @@
             }
           }
         },
+        "pumpkin-patch": {
+          "displayName": "Pumpkin Patch",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Pumpkin Patch",
+                  "generator": null,
+                  "id": "vegetation/pumpkin-patch/default/v1",
+                  "image": {
+                    "anchor": [
+                      128,
+                      64
+                    ],
+                    "height": 136,
+                    "unitsPerMeter": 64,
+                    "width": 288
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 160,
+                      "url": "/assets/map/vegetation/pumpkin-patch/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 64,
+                      "url": "/assets/map/vegetation/pumpkin-patch/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 20,
+                      "url": "/assets/map/vegetation/pumpkin-patch/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/vegetation/pumpkin-patch/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/vegetation/pumpkin-patch/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 2.5,
+                    "height": 0.6,
+                    "width": 3.5
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
         "shrub": {
           "displayName": "Shrub",
           "variants": {
@@ -1690,6 +1946,56 @@
                     "depth": 1.2,
                     "height": 1.4,
                     "width": 1.6
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "wheat": {
+          "displayName": "Wheat",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Wheat",
+                  "generator": null,
+                  "id": "vegetation/wheat/default/v1",
+                  "image": {
+                    "anchor": [
+                      148,
+                      124
+                    ],
+                    "height": 204,
+                    "unitsPerMeter": 64,
+                    "width": 324
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 200,
+                      "url": "/assets/map/vegetation/wheat/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 80,
+                      "url": "/assets/map/vegetation/wheat/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/vegetation/wheat/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/vegetation/wheat/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/vegetation/wheat/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 3,
+                    "height": 1.1,
+                    "width": 4
                   },
                   "status": "approved",
                   "version": 1

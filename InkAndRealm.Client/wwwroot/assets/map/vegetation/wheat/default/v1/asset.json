@@ -1,0 +1,42 @@
+{
+  "description": "Patch of ripe standing wheat in ink and wash: about 4 x 3 m and 1 m tall, loose clumps of straw-gold stalks fanning from the ground, each stalk ending in an ear leaning a little in the wind, thinning out to separate clumps at the edge. Brush or fill side by side for a field.",
+  "displayName": "Wheat",
+  "generator": null,
+  "image": {
+    "anchor": [
+      148,
+      124
+    ],
+    "height": 204,
+    "unitsPerMeter": 64,
+    "width": 324
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 200,
+      "scale": 2
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 80
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 3,
+    "height": 1.1,
+    "width": 4
+  },
+  "status": "approved"
+}

@@ -1,0 +1,42 @@
+{
+  "description": "Village tavern in ink and wash: a two-storey timber-framed house, 12 x 8 m, on a stone plinth under a hipped clay-tile roof with a gable over the door, many-paned windows, a hanging sign with a painted tankard, a lantern, ale barrels and a bench.",
+  "displayName": "Tavern",
+  "generator": null,
+  "image": {
+    "anchor": [
+      500,
+      840
+    ],
+    "height": 1000,
+    "unitsPerMeter": 64,
+    "width": 1168
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 2
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 8,
+    "height": 10.8,
+    "width": 12
+  },
+  "status": "approved"
+}

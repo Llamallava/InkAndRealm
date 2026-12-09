@@ -6561,6 +6561,1450 @@ function enchantedInk(dir) {
     });
 }
 
+// ---------------------------------------------------------------- BUILDING KIT (2026-12-08)
+// Shared parts for ink-and-wash buildings (the cottage's recipe, made reusable). Everything is in meters: X east,
+// Y north, Z up, projected with P3 (or a building's own warped projection, for a sagging hovel). Roof slopes are
+// planar 3D polygons; their courses (tiles, slates, shingles, thatch) run at constant height, so they wrap
+// round the hips as on the cottage. Walls, windows and doors sit in the front plane, so they are drawn in 2D.
+const BLD_LW = [0.035, 0.09, 0.2], BLD_SH = [[0.05, 0.06], [0.1, 0.12], [0.18, 0.2]];
+const BPAL = {
+    plaster: { lit: "#ebe2ca", mid: "#d9ccac", shade: "#b1a283", deep: "#8f8165" },
+    daub: { lit: "#c8b48e", mid: "#ad9872", shade: "#857254", deep: "#5f503b" },
+    stone: { lit: "#bdb7a8", mid: "#9b9586", shade: "#757062", mortar: "#5f5a50" },
+    thatch: { lit: "#d6b471", mid: "#b8914f", shade: "#86663a", deep: "#5a4423", pale: "#ecd394" },
+    oldThatch: { lit: "#b5a273", mid: "#917f55", shade: "#675a3c", deep: "#463c28", pale: "#cfbf8c" },
+    slate: { lit: "#9aa1a8", mid: "#737b84", shade: "#51585f", deep: "#363b41", pale: "#c0c5c9" },
+    clay: { lit: "#c98a62", mid: "#a86545", shade: "#7b462f", deep: "#522e1f", pale: "#dcab88" },
+    shingle: { lit: "#a68c68", mid: "#826a4b", shade: "#5b4935", deep: "#3c3024", pale: "#c4ad87" },
+    wood: { lit: "#93693f", mid: "#6f4e30", shade: "#4a3320", deep: "#33241a" },
+    timber: { lit: "#6e5236", mid: "#523c29", shade: "#38291c" },
+    oldWood: { lit: "#9c8c74", mid: "#786950", shade: "#534737", deep: "#3a3227" },
+    shutter: { lit: "#83a07b", mid: "#5f7b59", shade: "#435a40" },
+    iron: "#2d2925", ironLit: "#5d5852", glass: "#2c3742", glassLit: "#7d93a6", flue: "#231d18",
+    leaf: "#4f6e35", leafLit: "#6d8f46", flowers: ["#c8553d", "#e0a23c", "#d4789a", "#f0e2c0"],
+    moss: "#5a6233", mossLit: "#727a42", weed: "#5b6a37", weedLit: "#7e8c48",
+    ember: "#e0843a", emberHot: "#f6c75e", emberDeep: "#a3442a", water: "#56707e", waterLit: "#8ea6b2"
+};
+const lerp3 = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const add3 = (a, b, k = 1) => a.map((v, i) => v + b[i] * k);
+const bTr = (v) => `translate(${ink.f(v[0])} ${ink.f(v[1])})`;
+const rectD = (x0, y0, x1, y1) => `M${ink.f(x0)} ${ink.f(y0)}H${ink.f(x1)}V${ink.f(y1)}H${ink.f(x0)}Z`;
+// A form inked under its fill: stroked all round at the lit-side width, plus a filled copy shifted to the lower-right.
+const bInk = (d, lw, sh, k = 2) => `<path d="${d}" fill="${ink.INK}" stroke="${ink.INK}" stroke-width="${ink.f(lw * k)}"/><path d="${d}" transform="${bTr(sh)}" fill="${ink.INK}"/>`;
+
+// A planar roof slope from its 3D corners. tone: "lit" (faces west), "mid" (faces south), "shade" (faces east).
+function bSlope(pts3, tone, pj = P3) {
+    const e1 = pts3[1].map((v, i) => v - pts3[0][i]), e2 = pts3[2].map((v, i) => v - pts3[0][i]);
+    let nrm = v3.norm(v3.cross(e1, e2));
+    if (nrm[2] < 0) nrm = nrm.map(v => -v);
+    const u = v3.norm([-nrm[0] * nrm[2], -nrm[1] * nrm[2], 1 - nrm[2] * nrm[2]]); // straight up the slope
+    const zs = pts3.map(p => p[2]);
+    // a warped projection bends straight edges, so its outline is sampled along each edge
+    const n = pj === P3 ? 1 : 10, outline = [];
+    pts3.forEach((a, i) => { const b = pts3[(i + 1) % pts3.length]; for (let k = 0; k < n; k++) outline.push(pj(...lerp3(a, b, k / n))); });
+    return { pts3, u, tone, pj, poly: ink.clockwise(outline), z0: Math.min(...zs), z1: Math.max(...zs) };
+}
+// Where the level plane Z = z cuts a slope: its two 3D end points, or null.
+function slopeCut(s, z) {
+    const out = [];
+    for (let i = 0; i < s.pts3.length; i++) {
+        const a = s.pts3[i], b = s.pts3[(i + 1) % s.pts3.length];
+        if ((a[2] < z) !== (b[2] < z)) out.push(lerp3(a, b, (z - a[2]) / (b[2] - a[2])));
+    }
+    if (out.length < 2) return null;
+    out.sort((p, q) => p[0] - q[0] || q[1] - p[1]);
+    return [out[0], out[out.length - 1]];
+}
+// Stones in courses, as rounded rectangles (the cottage's plinth stones). Returns [{ d, tone, box }].
+function stoneCourses(rr, x0, x1, y0, y1, rows, wMin = 0.32, wRand = 0.32, gap = 0.025) {
+    const { f, P } = ink, out = [], rowH = (y1 - y0) / rows;
+    for (let row = 0; row < rows; row++) {
+        const yb = y1 - row * rowH, yt = yb - rowH;
+        for (let x = x0 - (row % 2 ? wMin * 0.6 : 0); x < x1;) {
+            const w = wMin + rr() * wRand, xa = Math.max(x0, x + gap), xb = Math.min(x1, x + w - gap);
+            if (xb - xa > 0.08) {
+                const j = () => (rr() - 0.5) * 0.02, rad = Math.min(0.05, (yb - yt) * 0.3), t = yt + gap, b = yb - gap;
+                out.push({
+                    d: `M${P([xa + rad, t + j()])}H${f(xb - rad)}Q${P([xb, t])} ${P([xb + j(), t + rad])}V${f(b - rad)}Q${P([xb, b])} ${P([xb - rad, b + j()])}H${f(xa + rad)}Q${P([xa, b])} ${P([xa + j(), b - rad])}V${f(t + rad)}Q${P([xa, t])} ${P([xa + rad, t])}Z`,
+                    tone: rr(), box: [xa, yt, xb, yb]
+                });
+            }
+            x += w;
+        }
+    }
+    return out;
+}
+// Stones toned randomly between shade and lit, merged into five fills to keep files small.
+function stonesSvg(list, pal, level, k = 1, lit = 0) {
+    const buckets = [[], [], [], [], []];
+    for (const st of list) buckets[Math.min(4, Math.floor(ink.clamp(st.tone * k + lit, 0, 0.999) * 5))].push(st.d);
+    return `<g${level === 0 ? ` stroke="${ink.INK}" stroke-width=".018"` : ""}>` + buckets.map((b, i) => b.length ? `<path d="${b.join("")}" fill="${mix(pal.shade, pal.lit, (i + 0.5) / 5)}"/>` : "").join("") + "</g>";
+}
+
+// A roof: slopes laid with courses of one material. o = { id, kind: "thatch"|"clay"|"slate"|"shingle", gauge (course
+// height along the slope, m), tileW, zBase (height of the first course), pj, hatchSpacing, moss (count, close-up),
+// holes: [{ ring }] (rotten thatch, screen space), lwK }.
+function bRoof(rr, rr3, slopes, mat, o) {
+    const { INK, f, P, polyD, hatch, segsD, taperStroke, scallopRing, ringD, inPoly, norm, shadedArc } = ink;
+    const pj = o.pj || P3, gauge = o.gauge, thatch = o.kind === "thatch";
+    const front = slopes.find(s => s.tone === "mid") || slopes[0];
+    const dz = gauge * front.u[2];
+    const zs = [];
+    for (let z = o.zBase + 0.004; z < Math.max(...slopes.map(s => s.z1)) - 0.03; z += dz) zs.push(z);
+    const roofD = slopes.map(s => polyD(s.poly)).join("");
+    const downAt = (s, p3) => { const a = pj(...p3), b = pj(...add3(p3, s.u, -0.1)); return norm([b[0] - a[0], b[1] - a[1]]); };
+    for (const s of slopes) {
+        s.courses = [];
+        for (const z of zs) {
+            const cut = slopeCut(s, z);
+            if (!cut) continue;
+            const top = Math.min(z + dz, s.z1), rise = (top - z) / s.u[2];
+            const [p, q] = cut, L = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]);
+            const c = { z, p, q, L, rise, line: [pj(...p), pj(...q)], tiles: [] };
+            c.down = downAt(s, lerp3(p, q, 0.5));
+            // the shadow under the course's lower edge, on the course below
+            const h = Math.min(gauge * 0.3, rise);
+            c.strip = polyD([pj(...p), pj(...q), pj(...add3(q, s.u, -h)), pj(...add3(p, s.u, -h))]);
+            if (!thatch) {
+                const stag = (s.courses.length % 2) * 0.5;
+                for (let x = -stag * o.tileW; x < L;) {
+                    const w = o.tileW * (0.8 + rr() * 0.4), a = Math.max(0, x), b = Math.min(L, x + w);
+                    if (b - a > 0.04) {
+                        const A = lerp3(p, q, a / L), B = lerp3(p, q, b / L), off = o.kind === "shingle" ? (rr() - 0.5) * 0.05 : o.kind === "slate" ? (rr() - 0.5) * 0.02 : 0;
+                        const A1 = add3(A, s.u, off), B1 = add3(B, s.u, off);
+                        c.tiles.push({ tone: rr(), pts: [pj(...A1), pj(...B1), pj(...add3(B, s.u, rise)), pj(...add3(A, s.u, rise))], A: pj(...A1), B: pj(...B1), chip: rr() });
+                    }
+                    x += w;
+                }
+            }
+            s.courses.push(c);
+        }
+        // a course's lower edge at full detail: scallops (thatch, round clay tiles) or a slightly broken line
+        for (const c of s.courses) {
+            const dn = c.down;
+            if (thatch) {
+                let d = "", pen = false;
+                const n = Math.max(2, Math.round(Math.hypot(c.line[1][0] - c.line[0][0], c.line[1][1] - c.line[0][1]) / 0.34));
+                for (let i = 0; i < n; i++) {
+                    const a = lerp3(c.p, c.q, i / n), b = lerp3(c.p, c.q, (i + 1) / n), A = pj(...a), B = pj(...b);
+                    if (rr() < 0.12) { pen = false; continue; }
+                    if (!pen) { d += `M${P(A)}`; pen = true; }
+                    const m = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2], dd = 0.045 * (0.7 + rr() * 0.6) * 2;
+                    d += `Q${P([m[0] + dn[0] * dd, m[1] + dn[1] * dd])} ${P(B)}`;
+                }
+                c.edge = d;
+            } else if (o.kind === "clay") {
+                c.edge = c.tiles.map(t => { const m = [(t.A[0] + t.B[0]) / 2, (t.A[1] + t.B[1]) / 2], dd = gauge * 0.22; return `M${P(t.A)}Q${P([m[0] + dn[0] * dd, m[1] + dn[1] * dd])} ${P(t.B)}`; }).join("");
+            } else c.edge = c.tiles.map(t => `M${P(t.A)}L${P(t.B)}`).join("");
+            c.joints = c.tiles.slice(1).map(t => `M${P(t.pts[0])}L${P(t.pts[3])}`).join("");
+        }
+        // hatching in the shade (LOD0, and finer close up)
+        s.hatch = s.tone === "shade" ? hatch(rr, { inside: [s.poly], angle: -0.95, spacing: o.hatchSpacing ?? 0.15, drop: 0.2 }) : [];
+        s.hatchClose = s.tone === "shade" ? hatch(rr3, { inside: [s.poly], angle: -0.95, spacing: (o.hatchSpacing ?? 0.15) * 0.55, drop: 0.25, minLen: 0.06 }) : [];
+        // a broad second wash: lighter toward the light on lit and mid slopes, darker low on the shade slope
+        const xs = s.poly.map(p => p[0]), ys = s.poly.map(p => p[1]);
+        const bx = [Math.min(...xs), Math.max(...xs)], by = [Math.min(...ys), Math.max(...ys)];
+        s.wash = ringD(scallopRing(rr, { cx: bx[0] + (bx[1] - bx[0]) * (s.tone === "shade" ? 0.65 : 0.3), cy: by[0] + (by[1] - by[0]) * (s.tone === "shade" ? 0.7 : 0.35), R: Math.max(bx[1] - bx[0], by[1] - by[0]) * 0.4, sy: 0.6, size: 0.9, height: 0.2, irregular: 0.35 }));
+    }
+    // Thatch: combed reed strands running up the slope from just above every course edge.
+    function straw(r0, spacing, width) {
+        const out = { lit: [], mid: [], shade: [], pale: [] };
+        const shape = (t) => Math.sin(Math.PI * Math.min(1, 0.08 + t)) ** 0.4;
+        for (const s of slopes) for (const c of s.courses) {
+            const n = Math.max(1, Math.round(c.L / spacing));
+            for (let j = 0; j < n; j++) {
+                const base = lerp3(c.p, c.q, (j + 0.2 + r0() * 0.6) / n), lift = 0.02 + r0() * 0.05;
+                let len = c.rise * (0.35 + r0() * 0.7);
+                const end = pj(...add3(base, s.u, lift));
+                let start = pj(...add3(base, s.u, lift + len));
+                if (!inPoly(end, s.poly)) continue;
+                if (!inPoly(start, s.poly)) { len *= 0.5; start = pj(...add3(base, s.u, lift + len)); if (!inPoly(start, s.poly)) continue; }
+                if (o.skip && (o.skip(end) || o.skip(start))) continue;
+                const side = [c.down[1], -c.down[0]], bend = (r0() - 0.5) * 0.05;
+                const mid = [(start[0] + end[0]) / 2 + side[0] * bend, (start[1] + end[1]) / 2 + side[1] * bend];
+                const d = taperStroke([start, mid, end], width * (0.8 + r0() * 0.5), shape);
+                (r0() < (s.tone === "shade" ? 0.05 : 0.2) ? out.pale : out[s.tone]).push(d);
+            }
+        }
+        return out;
+    }
+    const st0 = thatch ? straw(rr, 0.13, 0.03) : null, stC = thatch ? straw(rr3, 0.045, 0.018) : null;
+    // close-up: moss and lichen where the roof stays damp (mostly the shade side and low courses)
+    const moss = [], lichen = [];
+    for (let k = 0, tries = 0; k < (o.moss ?? 8) && tries < 3000; tries++) {
+        const s = slopes[Math.floor(rr3() * slopes.length)], xs = s.poly.map(p => p[0]), ys = s.poly.map(p => p[1]);
+        const p = [Math.min(...xs) + rr3() * (Math.max(...xs) - Math.min(...xs)), Math.min(...ys) + rr3() * (Math.max(...ys) - Math.min(...ys))];
+        if (!inPoly(p, s.poly) || (o.skip && o.skip(p))) continue;
+        if (rr3() > (s.tone === "shade" ? 0.7 : s.tone === "mid" ? 0.18 : 0.06)) continue;
+        moss.push(ringD(scallopRing(rr3, { cx: p[0], cy: p[1], R: 0.07 + rr3() * 0.1 * (o.mossSize ?? 1), sy: 0.55, size: 0.06, height: 0.35 })));
+        k++;
+    }
+    if (!thatch) for (const s of slopes) for (const c of s.courses) for (const t of c.tiles) if (t.chip < 0.05) {
+        const m = [(t.pts[0][0] + t.pts[2][0]) / 2, (t.pts[0][1] + t.pts[2][1]) / 2];
+        lichen.push(`<circle cx="${f(m[0] + (rr3() - 0.5) * 0.1)}" cy="${f(m[1] + (rr3() - 0.5) * 0.05)}" r="${f(0.015 + rr3() * 0.02)}"/>`);
+    }
+    // rotten holes (thatch): dark gaps with rafters and battens showing, the straw's broken edge round them
+    const holes = (o.holes || []).map(h => {
+        const d = ringD(h.ring), poly = ink.ringPoly(h.ring), xs = poly.map(p => p[0]), ys = poly.map(p => p[1]);
+        let rafters = "", battens = "";
+        for (let x = Math.min(...xs) + 0.08 + rr() * 0.2; x < Math.max(...xs); x += 0.42 + rr() * 0.1) rafters += taperStroke([[x, Math.min(...ys) - 0.1], [x + 0.01, (Math.min(...ys) + Math.max(...ys)) / 2], [x - 0.01, Math.max(...ys) + 0.1]], 0.09, () => 1);
+        for (let y = Math.min(...ys) + 0.1 + rr() * 0.1; y < Math.max(...ys); y += 0.3) battens += taperStroke([[Math.min(...xs) - 0.1, y], [Math.max(...xs) + 0.1, y + (rr() - 0.5) * 0.04]], 0.045, () => 1);
+        const fringe = [];
+        for (const p of ink.ringPoly(h.ring, 3)) {
+            if (rr() < 0.35) continue;
+            const L = 0.1 + rr() * 0.16, a = Math.PI / 2 + (rr() - 0.5) * 0.7;
+            fringe.push(taperStroke([p, [p[0] + Math.cos(a) * L * 0.5, p[1] + Math.sin(a) * L * 0.5], [p[0] + Math.cos(a) * L, p[1] + Math.sin(a) * L]], 0.025));
+        }
+        return { d, rafters, battens, fringe: fringe.join(""), arc: shadedArc(h.ring, -0.2) };
+    });
+
+    const defs = slopes.map((s, i) => `<clipPath id="${o.id}${i}"><path d="${polyD(s.poly)}"/></clipPath>`).join("")
+        + `<clipPath id="${o.id}"><path d="${roofD}"/></clipPath>`;
+    function paint(level, close, lwk = 1) {
+        const lw = BLD_LW[level] * (o.lwK ?? 1) * lwk, sh = BLD_SH[level], detail = level === 0;
+        let s = bInk(roofD, lw * 2.4, sh, 1);
+        for (const sl of slopes) s += `<path d="${polyD(sl.poly)}" fill="${mat[sl.tone]}"/>`;
+        s += "\n";
+        slopes.forEach((sl, i) => {
+            if (level === 2) return;
+            s += `<g clip-path="url(#${o.id}${i})">`;
+            s += `<path d="${sl.wash}" fill="${sl.tone === "shade" ? mat.deep : mat.lit}" opacity="${sl.tone === "shade" ? 0.25 : sl.tone === "lit" ? 0.45 : 0.4}"/>`;
+            if (detail && !thatch) {
+                // tiles toned randomly round the slope's own tone: four fills per slope keep the file small
+                const darker = sl.tone === "lit" ? mat.mid : sl.tone === "mid" ? mat.shade : mat.deep;
+                const lighter = sl.tone === "lit" ? mat.pale : sl.tone === "mid" ? mat.lit : mat.mid;
+                const cols = [mix(mat[sl.tone], darker, 0.38), mix(mat[sl.tone], darker, 0.14), mix(mat[sl.tone], lighter, 0.12), mix(mat[sl.tone], lighter, 0.32)];
+                const buckets = [[], [], [], []];
+                for (const c of sl.courses) for (const t of c.tiles) buckets[Math.min(3, Math.floor(t.tone * 4))].push(polyD(t.pts));
+                buckets.forEach((b, k) => { if (b.length) s += `<path d="${b.join("")}" fill="${cols[k]}"/>`; });
+            }
+            if (detail && thatch) {
+                const st = close ? stC : st0;
+                if (st.lit.length) s += `<path d="${st.lit.join("")}" fill="${mat.shade}" opacity="${close ? 0.75 : 0.6}"/>`;
+                if (st.mid.length) s += `<path d="${st.mid.join("")}" fill="${mat.deep}" opacity="${close ? 0.65 : 0.5}"/>`;
+                if (st.shade.length) s += `<path d="${st.shade.join("")}" fill="${INK}" opacity="${close ? 0.5 : 0.4}"/>`;
+                if (st.pale.length) s += `<path d="${st.pale.join("")}" fill="${mat.pale}" opacity=".8"/>`;
+            }
+            s += `<path d="${sl.courses.map(c => c.strip).join("")}" fill="${mat.deep}" opacity="${detail ? (thatch ? 0.3 : 0.4) : 0.3}"/>`;
+            if (detail && !thatch) s += `<path d="${sl.courses.map(c => c.joints).join("")}" stroke="${INK}" stroke-width="${close ? ".012" : ".018"}" opacity=".55"/>`;
+            s += `<path d="${sl.courses.map(c => detail ? c.edge : `M${P(c.line[0])}L${P(c.line[1])}`).join("")}" fill="none" stroke="${INK}" stroke-width="${f(detail ? (close ? 0.022 : 0.028) : 0.06)}" opacity="${detail ? 0.75 : 0.6}"/>`;
+            if (detail) {
+                const hs = close ? sl.hatchClose : sl.hatch;
+                if (hs.length) s += `<path d="${segsD(hs)}" stroke="${INK}" stroke-width="${close ? ".016" : ".022"}" opacity=".55"/>`;
+            }
+            s += `</g>`;
+        });
+        if (level < 2) {
+            if (close && lichen.length) s += `<g clip-path="url(#${o.id})" fill="${mat.pale}" opacity=".4">${lichen.join("")}</g>`;
+            if ((close || (detail && o.mossLod0)) && moss.length) s += `<g clip-path="url(#${o.id})"><path d="${moss.join("")}" fill="${BPAL.moss}" stroke="${INK}" stroke-width=".012" stroke-opacity=".5" opacity=".75"/><path d="${moss.join("")}" transform="translate(-.012 -.016)" fill="${BPAL.mossLit}" opacity=".45"/></g>`;
+            for (const h of holes) {
+                s += `<g clip-path="url(#${o.id})"><path d="${h.d}" fill="#211a13"/>`;
+                s += `<g clip-path="url(#h${o.id}${holes.indexOf(h)})"><path d="${h.rafters}" fill="${mat.shade}"/>${detail ? `<path d="${h.battens}" fill="${mat.deep}"/>` : ""}`;
+                s += `<path d="${h.d}" transform="translate(.07 .09)" fill="none" stroke="#120e0a" stroke-width=".2" opacity=".75"/></g>`;
+                if (detail) s += `<path d="${h.fringe}" fill="${mat.shade}"/>`;
+                s += `<path d="${h.d}" fill="none" stroke="${INK}" stroke-width="${f(lw * 1.2)}"/></g>`;
+            }
+            // creases where slopes meet
+            s += `<path d="${slopes.map(sl => polyD(sl.poly)).join("")}" fill="none" stroke="${INK}" stroke-width="${f(lw * 0.8)}" opacity=".55"/>`;
+        }
+        return s + "\n";
+    }
+    const holeDefs = holes.map((h, i) => `<clipPath id="h${o.id}${i}"><path d="${h.d}"/></clipPath>`).join("");
+    return { defs: defs + holeDefs, paint, roofD, dz, zs };
+}
+
+// A window in the front wall (2D): frame, dark glass with the recess's shadow at its upper-left, glazing bars, a
+// reflection and a sill. o = { x, y0, w, h, cols, rows, frame: {lit, mid, shade}, shutters: pal, box (flowerBox),
+// id (for the close-up lead clip), arch, noSill }
+function bWindow(o, level, close, lw) {
+    const { INK, f } = ink, { x, y0, w, h } = o, y1 = y0 + h, detail = level === 0, fr = o.frame || BPAL.wood;
+    let s = "";
+    if (o.shutters && level < 2) {
+        const sw = Math.min(0.32, w * 0.42);
+        for (const sx of [x - sw - 0.06, x + w + 0.06]) {
+            s += `<rect x="${f(sx)}" y="${f(y0)}" width="${f(sw)}" height="${f(h)}" fill="${o.shutters.mid}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+            if (detail) {
+                s += `<path d="M${f(sx + 0.03)} ${f(y0 + 0.03)}V${f(y1 - 0.03)}" stroke="${o.shutters.lit}" stroke-width=".04"/>`;
+                s += `<path d="M${f(sx + sw / 2)} ${f(y0)}V${f(y1)}M${f(sx)} ${f(y0 + 0.15)}H${f(sx + sw)}M${f(sx)} ${f(y1 - 0.15)}H${f(sx + sw)}M${f(sx)} ${f(y1 - 0.15)}L${f(sx + sw)} ${f(y0 + 0.15)}" stroke="${INK}" stroke-width=".018" opacity=".8"/>`;
+            }
+        }
+    }
+    const top = o.arch ? `M${f(x - 0.05)} ${f(y1 + 0.05)}V${f(y0 + w * 0.35)}Q${f(x - 0.05)} ${f(y0 - 0.05)} ${f(x + w / 2)} ${f(y0 - 0.05)}Q${f(x + w + 0.05)} ${f(y0 - 0.05)} ${f(x + w + 0.05)} ${f(y0 + w * 0.35)}V${f(y1 + 0.05)}Z` : rectD(x - 0.05, y0 - 0.05, x + w + 0.05, y1 + 0.05);
+    const glass = o.arch ? `M${f(x + 0.03)} ${f(y1 - 0.03)}V${f(y0 + w * 0.35)}Q${f(x + 0.03)} ${f(y0 + 0.03)} ${f(x + w / 2)} ${f(y0 + 0.03)}Q${f(x + w - 0.03)} ${f(y0 + 0.03)} ${f(x + w - 0.03)} ${f(y0 + w * 0.35)}V${f(y1 - 0.03)}Z` : rectD(x + 0.03, y0 + 0.03, x + w - 0.03, y1 - 0.03);
+    s += `<path d="${top}" fill="${fr.mid}" stroke="${INK}" stroke-width="${f(lw * 1.2)}"/><path d="${glass}" fill="${o.glow || BPAL.glass}"/>`;
+    if (level < 2) {
+        s += `<path d="M${f(x + 0.03)} ${f(y1 - 0.03)}V${f(y0 + 0.03)}H${f(x + w - 0.03)}V${f(y0 + 0.11)}H${f(x + 0.11)}V${f(y1 - 0.03)}Z" fill="#000" opacity=".35"/>`;
+        let bars = "";
+        const cols = o.cols ?? 2, rows = o.rows ?? 2;
+        for (let i = 1; i < cols; i++) bars += `M${f(x + w * i / cols)} ${f(y0)}V${f(y1)}`;
+        for (let i = 1; i < rows; i++) bars += `M${f(x)} ${f(y0 + h * i / rows)}H${f(x + w)}`;
+        if (bars) s += `<path d="${bars}" stroke="${fr.mid}" stroke-width="${f(level === 0 ? 0.06 : 0.08)}"/>`;
+        s += `<path d="M${f(x + 0.1)} ${f(y0 + Math.min(0.32, h * 0.4))}L${f(x + Math.min(0.3, w * 0.4))} ${f(y0 + 0.1)}" stroke="${BPAL.glassLit}" stroke-width=".05" opacity=".8"/>`;
+    }
+    if (close && o.id) {
+        let lead = "";
+        for (let k = -Math.ceil(w / 0.14) - 6; k <= Math.ceil(w / 0.14) + 6; k++) {
+            const xx = x + w / 2 + k * 0.14;
+            lead += `M${f(xx - h * 0.7)} ${f(y1 + 0.1)}L${f(xx + h * 0.7)} ${f(y0 - 0.1)}M${f(xx - h * 0.7)} ${f(y0 - 0.1)}L${f(xx + h * 0.7)} ${f(y1 + 0.1)}`;
+        }
+        s += `<clipPath id="${o.id}"><path d="${glass}"/></clipPath><path d="${lead}" clip-path="url(#${o.id})" stroke="#555a5c" stroke-width=".012" opacity=".8"/>`;
+    }
+    if (!o.noSill) s += `<rect x="${f(x - 0.1)}" y="${f(y1 + 0.02)}" width="${f(w + 0.2)}" height=".09" fill="${BPAL.stone.lit}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+    if (o.box && level < 2) {
+        const by0 = y1 + 0.14, by1 = y1 + 0.36;
+        s += o.box.foliage + `<rect x="${f(x - 0.06)}" y="${f(by0)}" width="${f(w + 0.12)}" height="${f(by1 - by0)}" fill="${BPAL.wood.mid}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+        if (detail) s += `<path d="M${f(x - 0.04)} ${f(by0 + 0.03)}H${f(x + w + 0.04)}" stroke="${BPAL.wood.lit}" stroke-width=".03"/>`;
+        s += close ? o.box.petals : o.box.dots;
+    }
+    return s;
+}
+// The cottage's window box: two rows of leafy clumps, trailing stems and flowers (petals close up).
+function flowerBox(rr, rr3, x, w, by0) {
+    const { INK, f, ringD, scallopRing, bezier, taperStroke } = ink;
+    let foliage = "", trail = "", trailLeaves = "", dots = "", pet = "";
+    for (const [row, lift, col] of [[0, 0.1, BPAL.leaf], [1, 0.03, BPAL.leafLit]])
+        for (let xx = x - 0.03 + row * 0.06; xx < x + w + 0.05; xx += 0.12 + rr() * 0.05)
+            foliage += `<path d="${ringD(scallopRing(rr, { cx: xx, cy: by0 - lift - rr() * 0.04, R: 0.09 + rr() * 0.04, sy: 0.75, size: 0.055, height: 0.4, irregular: 0.2 }))}" fill="${col}" stroke="${INK}" stroke-width=".012"/>`;
+    for (let k = 0; k < Math.max(2, Math.round(w * 4)); k++) {
+        const xx = x + 0.05 + rr() * (w - 0.1), len = 0.14 + rr() * 0.18, sway = (rr() - 0.5) * 0.08;
+        const pts = bezier([xx, by0 - 0.01], [xx + sway * 0.3, by0 + len * 0.4], [xx + sway, by0 + len * 0.8], [xx + sway * 1.2, by0 + len], 6);
+        trail += taperStroke(pts, 0.014, (q) => 1 - q * 0.6);
+        for (let j = 1; j <= 6; j += 2) trailLeaves += ringD(scallopRing(rr, { cx: pts[j][0] + (j % 4 === 1 ? 0.025 : -0.025), cy: pts[j][1], R: 0.024, sy: 0.7, size: 0.03, height: 0.3 }));
+    }
+    const hang = `<path d="${trail}" fill="${BPAL.leaf}"/><path d="${trailLeaves}" fill="${BPAL.leafLit}" stroke="${INK}" stroke-width=".008"/>`;
+    for (let k = 0; k < Math.round(w * 13); k++) {
+        const xx = x + rr() * w, y = by0 - 0.1 - rr() * 0.12, col = BPAL.flowers[Math.floor(rr() * BPAL.flowers.length)];
+        dots += `<circle cx="${f(xx)}" cy="${f(y)}" r=".045" fill="${col}"/>`;
+        let p5 = "";
+        for (let q = 0; q < 5; q++) {
+            const a = q * Math.PI * 2 / 5 + rr3(), px = xx + Math.cos(a) * 0.032, py = y + Math.sin(a) * 0.032;
+            p5 += `<ellipse cx="${f(px)}" cy="${f(py)}" rx=".03" ry=".018" transform="rotate(${Math.round(a * 180 / Math.PI)} ${f(px)} ${f(py)})"/>`;
+        }
+        pet += `<g fill="${col}" stroke="${INK}" stroke-width=".007">${p5}</g><circle cx="${f(xx)}" cy="${f(y)}" r=".015" fill="#e8c85a" stroke="${INK}" stroke-width=".005"/>`;
+    }
+    return { foliage, dots: hang + dots, petals: hang + pet };
+}
+// A planked door in the front wall, square or arched, recessed (shadow along its top and left), iron strap
+// hinges and a ring pull. o = { x0, x1, top, bottom, arch, pal, planks, surround: stone pal | null, gap (a missing
+// bottom plank), noStep }
+function bDoor(rr3, o, level, close, lw) {
+    const { INK, f, taperStroke } = ink, { x0, x1, top } = o, bot = o.bottom ?? 0, pal = o.pal || BPAL.wood, detail = level === 0;
+    const shape = (a, b, t) => o.arch ? `M${f(a)} ${f(bot)}V${f(t + (b - a) * 0.32)}Q${f(a)} ${f(t)} ${f((a + b) / 2)} ${f(t)}Q${f(b)} ${f(t)} ${f(b)} ${f(t + (b - a) * 0.32)}V${f(bot)}Z` : rectD(a, t, b, bot);
+    let s = "";
+    if (o.surround) s += `<path d="${shape(x0 - 0.13, x1 + 0.13, top - 0.13)}" fill="${o.surround.mid}" stroke="${INK}" stroke-width="${f(lw * 1.3)}"/>`;
+    if (o.surround && level < 2 && o.arch) {
+        let v = "";
+        for (let i = 0; i <= 8; i++) {
+            const a = Math.PI * (1 - i / 8), cx = (x0 + x1) / 2, rx0 = (x1 - x0) / 2, ry0 = (x1 - x0) * 0.32, cy = top + ry0;
+            v += `M${f(cx + Math.cos(a) * rx0)} ${f(cy - Math.sin(a) * ry0)}L${f(cx + Math.cos(a) * (rx0 + 0.13))} ${f(cy - Math.sin(a) * (ry0 + 0.13))}`;
+        }
+        s += `<path d="${v}" stroke="${INK}" stroke-width="${f(level === 0 ? 0.02 : 0.035)}"/>`;
+    }
+    s += `<path d="${shape(x0, x1, top)}" fill="${level < 2 ? pal.mid : pal.shade}" stroke="${INK}" stroke-width="${f(lw * 1.3)}"/>`;
+    if (level < 2) {
+        // recess shadow: the top and the left jamb
+        s += `<path d="M${f(x0)} ${f(bot)}V${f(top + 0.05)}H${f(x1)}V${f(top + 0.16)}H${f(x0 + 0.12)}V${f(bot)}Z" fill="${pal.shade}" opacity=".75"/>`;
+        const n = o.planks ?? 4;
+        let pl = "";
+        for (let i = 1; i < n; i++) { const x = x0 + (x1 - x0) * i / n; pl += `M${f(x)} ${f(bot - 0.05)}V${f(top + (o.arch ? 0.12 : 0.04))}`; }
+        s += `<path d="${pl}" stroke="${INK}" stroke-width="${f(detail ? 0.02 : 0.035)}" opacity=".8"/>`;
+    }
+    if (o.gap && level < 2) s += `<path d="M${f(o.gap[0])} ${f(bot)}V${f(bot - o.gap[2])}L${f(o.gap[1])} ${f(bot - o.gap[2] - 0.05)}V${f(bot)}Z" fill="#1d1711"/>`;
+    if (detail) {
+        const h = bot - top, xs = x1 - x0;
+        s += `<g fill="${BPAL.iron}">${[0.25, 0.75].map(t => { const y = bot - h * t; return `<path d="M${f(x0)} ${f(y + 0.03)}H${f(x0 + xs * 0.55)}Q${f(x0 + xs * 0.6)} ${f(y)} ${f(x0 + xs * 0.55)} ${f(y - 0.03)}H${f(x0)}Z"/>`; }).join("")}</g>`;
+        if (!o.noRing) s += `<circle cx="${f(x1 - 0.16)}" cy="${f(bot - h * 0.52)}" r=".075" fill="none" stroke="${BPAL.iron}" stroke-width=".03"/><circle cx="${f(x1 - 0.16)}" cy="${f(bot - h * 0.56)}" r=".025" fill="${BPAL.iron}"/>`;
+        if (close) {
+            let g = "";
+            const n = o.planks ?? 4;
+            for (let i = 0; i < n; i++) for (let k = 0; k < 2; k++) {
+                const xs0 = x0 + (x1 - x0) * (i + 0.3 + rr3() * 0.4) / n, ya = bot - 0.08 - rr3() * 0.4, yb = ya - 0.5 - rr3() * 0.6, ph = rr3() * 6;
+                g += taperStroke(Array.from({ length: 7 }, (_, j) => [xs0 + Math.sin(j * 1.1 + ph) * 0.012, ya + (yb - ya) * j / 6]), 0.012);
+            }
+            s += `<path d="${g}" fill="${INK}" opacity=".45"/>`;
+        }
+    }
+    if (!o.noStep) {
+        s += `<path d="M${f(x0 - 0.22)} -.1H${f(x1 + 0.22)}V.2H${f(x0 - 0.22)}Z" fill="${BPAL.stone.lit}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+        if (level < 2) s += `<path d="M${f(x0 - 0.22)} .2H${f(x1 + 0.22)}V.26H${f(x0 - 0.22)}Z" fill="${INK}" opacity=".5"/>`;
+    }
+    return s;
+}
+// A stone chimney stack standing on a roof: front face of stones, lit top, dark flue, a pot. o = { x0, x1, y (north
+// position of its front face), zBase, zTop, depth, pot, ragged, pal }
+function bChimney(rr, o) {
+    const { INK, f, polyD } = ink, pal = o.pal || BPAL.stone;
+    const base = P3(0, o.y, o.zBase)[1] + 0.12, top = P3(0, o.y, o.zTop)[1], back = P3(0, o.y + o.depth, o.zTop)[1];
+    const stones = stoneCourses(rr, o.x0, o.x1, top, base, Math.max(2, Math.round((base - top) / 0.27)), 0.2, 0.24);
+    // a ragged top: some stones gone (a ruin's stack)
+    const kept = o.ragged ? stones.filter(st => st.box[1] > top + 0.3 || rr() > 0.5) : stones;
+    const h = o.zTop - o.zBase, w = 0.5 * h * 0.5;
+    const cast = polyD([[o.x1, base], [o.x1, top + h * 0.4], [o.x1 + w, top + h * 0.4 + w * 0.45], [o.x1 + w, base + w * 0.45]]);
+    function paint(level, close, clipId) {
+        const lw = BLD_LW[level], sh = BLD_SH[level], detail = level === 0;
+        let s = "";
+        if (level < 2 && clipId) s += `<g clip-path="url(#${clipId})"><path d="${cast}" fill="#000" opacity=".28"/></g>`;
+        const stack = rectD(o.x0, back, o.x1, base);
+        s += bInk(stack, lw, sh);
+        s += `<path d="${rectD(o.x0, top, o.x1, base)}" fill="${level < 2 ? pal.mortar : pal.mid}"/>`;
+        if (level < 2) s += kept.map(st => `<path d="${st.d}" fill="${mix(pal.shade, pal.lit, st.tone * 0.8 + (st.box[0] < o.x0 + 0.2 ? 0.25 : 0))}"${detail ? ` stroke="${INK}" stroke-width=".018"` : ""}/>`).join("");
+        s += `<path d="${rectD(o.x0, back, o.x1, top)}" fill="${pal.lit}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+        s += `<path d="${rectD(o.x0 + 0.12, back + 0.07, o.x1 - 0.12, top - 0.07)}" fill="${BPAL.flue}"/>`;
+        if (o.pot && level < 2) {
+            const cx = (o.x0 + o.x1) / 2 + 0.05, px0 = cx - 0.15, px1 = cx + 0.15, pTop = back - 0.38, pBot = top - 0.08;
+            s += `<path d="M${f(px0)} ${f(pBot)}V${f(pTop)}H${f(px1)}V${f(pBot)}Z" fill="#a8573a" stroke="${INK}" stroke-width="${f(lw)}"/><path d="M${f(px0 + 0.17)} ${f(pBot)}V${f(pTop)}H${f(px1)}V${f(pBot)}Z" fill="#7a3d28"/>`;
+            s += `<ellipse cx="${f(cx)}" cy="${f(pTop)}" rx=".17" ry=".06" fill="${BPAL.flue}" stroke="${INK}" stroke-width="${f(lw * 0.8)}"/>`;
+        }
+        // flashing where it meets the roof
+        s += `<path d="M${f(o.x0 - 0.12)} ${f(base + 0.03)}Q${f(o.x0)} ${f(base - 0.1)} ${f(o.x0)} ${f(base - 0.13)}H${f(o.x1)}Q${f(o.x1)} ${f(base - 0.1)} ${f(o.x1 + 0.12)} ${f(base + 0.03)}Z" fill="${o.collar || pal.shade}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+        return s;
+    }
+    return { paint, top3: [[o.x0, o.y, o.zTop], [o.x1, o.y, o.zTop], [o.x1, o.y + o.depth, o.zTop]] };
+}
+// Timber framing in the front plane: beams as thick strokes, inked a little wider underneath, with a lit edge.
+// beams = [[x0, y0, x1, y1, width], ...]
+function bBeams(beams, level, close, pal = BPAL.timber, lwk = 1) {
+    const { INK, f, P } = ink, lw = BLD_LW[level] * lwk;
+    const groups = {};
+    for (const b of beams) (groups[b[4]] ||= []).push(`M${P([b[0], b[1]])}L${P([b[2], b[3]])}`);
+    let s = "";
+    for (const [w, ds] of Object.entries(groups)) s += `<path d="${ds.join("")}" stroke="${INK}" stroke-width="${f(+w + lw * 2)}" stroke-linecap="square"/><path d="${ds.join("")}" transform="${bTr([BLD_SH[level][0] * 0.5, BLD_SH[level][1] * 0.5])}" stroke="${INK}" stroke-width="${f(+w)}" stroke-linecap="square"/>`;
+    for (const [w, ds] of Object.entries(groups)) s += `<path d="${ds.join("")}" stroke="${pal.mid}" stroke-width="${f(+w)}" stroke-linecap="square"/>`;
+    if (level < 2) for (const b of beams) {
+        // lit edge on the beam's upper-left side
+        const d = ink.norm([b[2] - b[0], b[3] - b[1]]), n = [-d[1], d[0]], side = n[0] + n[1] < 0 ? 1 : -1, o = b[4] * 0.3 * side;
+        s += `<path d="M${P([b[0] + n[0] * o, b[1] + n[1] * o])}L${P([b[2] + n[0] * o, b[3] + n[1] * o])}" stroke="${pal.lit}" stroke-width="${f(b[4] * 0.3)}"/>`;
+    }
+    return s;
+}
+// Weeds and nettles along a wall's foot: little fans of tapered blades, ink-edged.
+function bWeeds(rr, spots) {
+    const { taperStroke } = ink;
+    const out = { mid: "", lit: "" };
+    for (const [x, y, k] of spots) {
+        const n = 4 + Math.floor(rr() * 4);
+        for (let i = 0; i < n; i++) {
+            const a = -Math.PI / 2 + (i / (n - 1) - 0.5) * 1.6 + (rr() - 0.5) * 0.3, L = (0.18 + rr() * 0.22) * k;
+            const tip = [x + Math.cos(a) * L, y + Math.sin(a) * L];
+            out[i < n / 2 ? "lit" : "mid"] += taperStroke([[x, y], [x + Math.cos(a) * L * 0.5 + (rr() - 0.5) * 0.03, y + Math.sin(a) * L * 0.5], tip], 0.05 * k, (t) => (1 - t) ** 0.7);
+        }
+    }
+    return (level) => level === 2 ? "" : `<g stroke="${ink.INK}" stroke-width="${level === 0 ? ".012" : ".03"}"><path d="${out.mid}" fill="${BPAL.weed}"/><path d="${out.lit}" fill="${BPAL.weedLit}"/></g>`;
+}
+// A barrel standing on the ground, seen from the high front: bulging staves, iron hoops, its lid an ellipse.
+// (cx, by) = base center on screen; r = radius; h = height. Shaded lit-left, shade-right. id for its clip.
+function bBarrel(rr3, cx, by, r, h, id) {
+    const { INK, f, P } = ink, ry = r * 0.5, top = by - h, bulge = r * 0.12;
+    const body = `M${P([cx - r, by])}C${P([cx - r - bulge, by - h * 0.35])} ${P([cx - r - bulge, top + h * 0.35])} ${P([cx - r, top])}A${f(r)} ${f(ry)} 0 0 0 ${P([cx + r, top])}C${P([cx + r + bulge, top + h * 0.35])} ${P([cx + r + bulge, by - h * 0.35])} ${P([cx + r, by])}A${f(r)} ${f(ry)} 0 0 1 ${P([cx - r, by])}Z`;
+    const lid = ink.ellipseD(cx, top, r, ry);
+    const hoops = [0.14, 0.34, 0.66, 0.86].map(t => { const y = by - h * t, rx = r + bulge * Math.sin(Math.PI * t) * 1.3; return `M${P([cx - rx, y])}A${f(rx)} ${f(ry)} 0 0 0 ${P([cx + rx, y])}`; }).join("");
+    let staves = "";
+    for (let k = -3; k <= 3; k++) { const x = cx + r * Math.sin(k * 0.42); staves += `M${P([x, by + ry * Math.cos(k * 0.42) - 0.02])}L${P([x, top + ry * Math.cos(k * 0.42)])}`; }
+    return (level, close) => {
+        const lw = BLD_LW[level], sh = BLD_SH[level], wd = BPAL.wood;
+        let s = bInk(body, lw, [sh[0] * 0.7, sh[1] * 0.5]) + `<path d="${body}" fill="${wd.mid}"/>`;
+        if (level < 2) s += `<clipPath id="${id}"><path d="${body}"/></clipPath><g clip-path="url(#${id})"><path d="${rectD(cx - r * 2, top - r, cx - r * 0.35, by + r)}" fill="${wd.lit}" opacity=".8"/><path d="${rectD(cx + r * 0.4, top - r, cx + r * 2, by + r)}" fill="${wd.shade}"/>${level === 0 ? `<path d="${staves}" stroke="${INK}" stroke-width=".014" opacity=".5"/>` : ""}</g>`;
+        s += `<path d="${hoops}" fill="none" stroke="${BPAL.iron}" stroke-width="${f(level === 0 ? 0.045 : 0.07)}"/>`;
+        s += `<path d="${lid}" fill="${mix(wd.lit, "#b8945f", 0.5)}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+        if (level < 2) s += `<ellipse cx="${f(cx)}" cy="${f(top)}" rx="${f(r * 0.82)}" ry="${f(ry * 0.8)}" fill="none" stroke="${BPAL.iron}" stroke-width="${level === 0 ? ".03" : ".05"}"/>`;
+        if (close) s += `<path d="M${P([cx - r * 0.6, top - ry * 0.3])}L${P([cx + r * 0.6, top - ry * 0.3])}M${P([cx - r * 0.7, top + ry * 0.2])}L${P([cx + r * 0.7, top + ry * 0.2])}" stroke="${INK}" stroke-width=".012" opacity=".5"/>`;
+        return s;
+    };
+}
+// A building's cast shadow: the hull of its key points thrown by the shared sun, soft-edged, and a dark contact
+// strip along the front wall's foot.
+function bShadow(c, pts3, foot) {
+    const hull = hull2(pts3.map(p => SUN3(...p)));
+    let s = `<g fill="#000" stroke="#000" stroke-linejoin="round">`;
+    for (let i = 0; i < 10; i++) s += `<path d="${ink.polyD(hull)}" opacity=".08" stroke-width="${ink.f(0.6 - i * 0.06)}"/>`;
+    s += `<path d="${ink.polyD(hull)}" opacity=".45" stroke="none"/></g>\n`;
+    for (const [x0, x1] of foot) s += `<rect x="${ink.f(x0 - 0.05)}" y="-.12" width="${ink.f(x1 - x0 + 0.15)}" height=".3" rx=".14" fill="#000" opacity=".5"/>`;
+    return { svg: doc(c, s + "\n"), hull };
+}
+function writeBuilding(dir, c, closeScale, files, fields, px = [360, 96, 24]) { writeTree(dir, c, closeScale, files, fields, px); }
+
+// ---------------------------------------------------------------- HOVEL (2026-12-08)
+// A run-down peasant's hovel: a low wattle-and-daub hut whose walls lean, under a sagging, rotten thatch with
+// holes showing the rafters, moss and weeds on it; daub fallen away to the woven wattle, a crooked door with a
+// missing plank, a boarded-up window, a pole propping the eave and a crumbling chimney.
+function hovelInk(dir) {
+    const { INK, f, P, polyD, ringD, scallopRing, taperStroke, hatch, segsD } = ink;
+    const c = { upm: 64, w: 544, h: 480, ax: 224, ay: 384 };
+    const CLOSE = 2, cClose = closeOf(c, CLOSE);
+    const r = rng(71101), r3 = rng(71177), r4 = rng(71143);
+    const track = boundsOf();
+    const LEAN = 0.035;
+    // The walls lean right as they rise and the ridge sags in the middle.
+    const pj = (X, Y, Z) => {
+        const p = P3(X, Y, Z), sag = Z > eaveZ + 0.01 ? 0.32 * Math.min(1, (Z - eaveZ) / 2.1) * Math.cos(Math.min(1, Math.abs(X) / 2.6) * Math.PI / 2) ** 2 : 0;
+        return track([p[0] - LEAN * p[1], p[1] + sag]);
+    };
+    const skew = `matrix(1 0 ${-LEAN} 1 0 0)`;
+    // True scale: 5.4 x 4.4 m, eaves at 2.35 m, a low door 0.85 x 1.78 m, the window's sill at 0.95 m.
+    const HW = 2.7, D = 4.4, eaveZ = 2.35, ridgeZ = 4.5, ov = 0.4, LIP = 0.3;
+    const FL = [-HW - ov, -ov, eaveZ], FR = [HW + ov, -ov, eaveZ], BL = [-HW - ov, D + ov, eaveZ], BR = [HW + ov, D + ov, eaveZ];
+    const RL = [-1.0, D / 2, ridgeZ], RR = [1.0, D / 2, ridgeZ];
+    const slopes = [bSlope([BL, FL, RL], "lit", pj), bSlope([FR, BR, RR], "shade", pj), bSlope([FL, FR, RR, RL], "mid", pj)];
+    const mat = BPAL.oldThatch;
+    // chimney: a crude stack on the right, its top fallen in
+    const chY = 1.3, chZ = eaveZ + (chY + ov) / (D / 2 + ov) * (ridgeZ - eaveZ);
+    const ch = { x0: 0.75, x1: 1.4, y: chY, zBase: chZ, zTop: 5.2, depth: 0.6 };
+    const chimney = bChimney(r, { ...ch, ragged: true, collar: mat.shade });
+    const chBase = P3(0, chY, chZ)[1] + 0.12;
+    const nearCh = (p) => p[0] > ch.x0 - 0.25 + 0.15 && p[0] < ch.x1 + 0.35 && p[1] < chBase + 0.2;
+    // two rotten holes and a newer patch of paler straw
+    const holes = [
+        { ring: scallopRing(r, { cx: -1.25, cy: -3.75, R: 0.42, sy: 0.6, size: 0.14, height: 0.3, irregular: 0.35 }) },
+        { ring: scallopRing(r, { cx: 2.55, cy: -3.6, R: 0.26, sy: 0.75, size: 0.12, height: 0.3, irregular: 0.3 }) }
+    ];
+    const roof = bRoof(r, r3, slopes, mat, { id: "rf", kind: "thatch", gauge: 0.62, zBase: eaveZ, pj, moss: 18, mossSize: 1.3, mossLod0: true, skip: nearCh, holes });
+    const patch = ringD(scallopRing(r, { cx: -0.2, cy: -2.95, R: 0.75, sy: 0.45, size: 0.3, height: 0.25, irregular: 0.3 }));
+    // the eave roll: thin and ragged, straws hanging out of it
+    const lipY = (x) => pj(x, -ov, eaveZ)[1];
+    let lipBottom = "";
+    const lipPts = [];
+    for (let x = HW + ov - 0.25; x > -HW - ov + 0.25; x -= 0.18 + r() * 0.15) lipPts.push([x - LEAN * (lipY(x) + LIP), lipY(x) + LIP + (r() - 0.5) * 0.1]);
+    lipBottom = lipPts.map(p => `L${P(p)}`).join("");
+    const pFL = pj(...FL), pFR = pj(...FR);
+    const lip = `M${P(pFL)}L${P(pFR)}Q${P([pFR[0] + 0.12, pFR[1] + LIP * 0.6])} ${P([pFR[0] - 0.25, pFR[1] + LIP])}${lipBottom}Q${P([pFL[0] - 0.1, pFL[1] + LIP * 0.6])} ${P(pFL)}Z`;
+    const straggle = [];
+    for (let k = 0; k < 26; k++) {
+        const p = lipPts[Math.floor(r() * lipPts.length)], L = 0.1 + r() * 0.3;
+        straggle.push(taperStroke([[p[0], p[1] - 0.05], [p[0] + (r() - 0.5) * 0.05, p[1] + L * 0.5], [p[0] + (r() - 0.5) * 0.12, p[1] + L]], 0.03, (t) => 1 - t * 0.8));
+    }
+    const lipTicks = [];
+    for (const p of lipPts) for (let k = 0; k < 3; k++) { const x = p[0] + (r() - 0.5) * 0.2, len = 0.07 + r() * 0.12; lipTicks.push([[x, p[1] - len], [x + (r() - 0.5) * 0.03, p[1] - 0.01]]); }
+    // grass and a weed growing on the ridge, where dirt has gathered
+    const ridgeWeeds = bWeeds(r, [[-0.6, pj(-0.6, D / 2, ridgeZ)[1] + 0.12, 0.8], [0.1, pj(0.1, D / 2, ridgeZ)[1] + 0.12, 0.7], [0.55, pj(0.55, D / 2, ridgeZ)[1] + 0.1, 0.9], [-2.3, -2.55, 0.8], [2.35, -2.45, 0.7]]);
+
+    // ---- Walls (front plane; leaned by `skew`)
+    const wallTop = -eaveZ + 0.5 * ov + LIP - 0.12;
+    const wallRect = rectD(-HW, wallTop, HW, 0);
+    // daub fallen away, showing the woven wattle
+    const patches = [[-2.0, -0.75, 0.42], [1.85, -0.55, 0.36], [-0.95, -1.45, 0.25], [2.2, -1.5, 0.2]].map(([x, y, R]) => {
+        const ring = scallopRing(r, { cx: x, cy: y, R, sy: 0.75, size: 0.18, height: 0.22, irregular: 0.4 });
+        let stakes = "", withies = "";
+        for (let sx = x - R * 1.3; sx < x + R * 1.3; sx += 0.2) stakes += taperStroke([[sx, y - R], [sx + 0.01, y], [sx - 0.01, y + R]], 0.05, () => 1);
+        for (let k = 0, wy = y - R; wy < y + R; wy += 0.075, k++) {
+            const pts = [];
+            for (let sx = x - R * 1.3, i = 0; sx < x + R * 1.3 + 0.2; sx += 0.1, i++) pts.push([sx, wy + ((i + k) % 2 ? 0.018 : -0.018)]);
+            withies += taperStroke(pts, 0.055, () => 1);
+        }
+        return { d: ringD(ring), stakes, withies };
+    });
+    const stains = [[-2.2, -1.2, 0.6], [0.6, -0.6, 0.55], [2.0, -1.0, 0.5], [-0.6, -0.5, 0.45], [1.2, -1.45, 0.4]]
+        .map(([x, y, R]) => ringD(scallopRing(r4, { cx: x, cy: y, R, sy: 0.6, size: 0.3, height: 0.2, irregular: 0.45 })));
+    const cracks = [[[-1.5, -1.5], [-1.62, -1.2], [-1.55, -0.95], [-1.7, -0.7]], [[0.65, -1.6], [0.78, -1.35], [0.72, -1.15]], [[2.45, -0.9], [2.32, -0.6], [2.4, -0.35]], [[-2.5, -1.4], [-2.4, -1.2]]]
+        .map(pts => taperStroke(pts, 0.03)).join("");
+    // rough corner posts, a post by the door, a rotting sill beam, the wall plate under the eave
+    const post = (x0, x1, top) => polyD([[x0, 0], [x0 + 0.02, top], [x1 + 0.01, top], [x1 - 0.015, 0]]);
+    const posts = [post(-HW - 0.04, -HW + 0.2, wallTop), post(HW - 0.2, HW + 0.04, wallTop), post(0.42, 0.6, wallTop)].join("");
+    const sill = polyD([[-HW, -0.22], [HW, -0.2], [HW, 0], [-HW, 0]]);
+    const plate = polyD([[-HW, wallTop], [HW, wallTop], [HW, wallTop + 0.16], [-HW, wallTop + 0.17]]);
+    const grainW = [];
+    for (let k = 0; k < 40; k++) { const x = -HW + r3() * HW * 2, y = wallTop + 0.3 + r3() * (-wallTop - 0.6), a = r3() * Math.PI, l = 0.02 + r3() * 0.05; grainW.push(`M${P([x - Math.cos(a) * l, y - Math.sin(a) * l])}L${P([x + Math.cos(a) * l, y + Math.sin(a) * l])}`); }
+    // boarded window: an unglazed hole with two boards nailed across, a broken shutter hanging off one hinge
+    const win = { x0: 1.05, x1: 1.75, y0: -1.55, y1: -0.95 };
+    const boards = [[[win.x0 - 0.12, win.y0 + 0.12], [win.x1 + 0.12, win.y1 - 0.18]], [[win.x0 - 0.1, win.y1 - 0.08], [win.x1 + 0.1, win.y0 + 0.2]]]
+        .map(([a, b]) => { const d = ink.norm([b[0] - a[0], b[1] - a[1]]), n = [-d[1] * 0.07, d[0] * 0.07]; return polyD([[a[0] + n[0], a[1] + n[1]], [b[0] + n[0], b[1] + n[1]], [b[0] - n[0], b[1] - n[1]], [a[0] - n[0], a[1] - n[1]]]); });
+    const shutter = polyD([[win.x1 + 0.05, win.y0 + 0.02], [win.x1 + 0.36, win.y0 + 0.1], [win.x1 + 0.3, win.y1 + 0.12], [win.x1 + 0.0, win.y1 + 0.03]]);
+    // woodpile against the left wall: log ends facing out
+    const logs = [];
+    for (const [row, n, y] of [[0, 6, -0.14], [1, 5, -0.36], [2, 4, -0.57], [3, 3, -0.77], [4, 1, -0.96]])
+        for (let i = 0; i < n; i++) logs.push({ x: -2.42 + row * 0.11 + i * 0.22 + (r() - 0.5) * 0.03, y: y + 0.15 + (r() - 0.5) * 0.03, R: 0.1 + r() * 0.025 });
+    // a pole propping the sagging eave at the right
+    const pole = { pts: ink.bezier([3.05, 0.32], [3.0, -0.6], [2.95, -1.2], [2.75 - LEAN * 2.1, -2.1], 8), w: (t) => 0.13 - t * 0.03 };
+    woodRibbons([pole]);
+    const weeds = bWeeds(r, [[-2.75, 0.05, 1.3], [-0.85, 0.08, 0.9], [0.95, 0.05, 1.1], [2.0, 0.06, 1.4], [2.7, 0.1, 1.0], [-1.6, 0.12, 0.8], [3.2, 0.3, 1.2]]);
+    // ---- Drawing
+    function lod(level, close = false) {
+        const lw = BLD_LW[level], sh = BLD_SH[level], detail = level === 0, d = BPAL.daub;
+        let s = `<g transform="${skew}">`;
+        s += bInk(wallRect, lw, sh) + `<path d="${wallRect}" fill="${d.mid}"/>`;
+        if (level < 2) {
+            s += `<path d="M${f(-HW)} ${f(wallTop)}H.9Q-.9 -1.0 ${f(-HW)} -.75Z" fill="${d.lit}" opacity=".6"/>`;
+            s += `<path d="${stains.join("")}" fill="${d.shade}" opacity=".3"/>`;
+            s += `<path d="M${f(-HW)} -.55Q-1.2 -.85 .2 -.6Q1.6 -.4 ${f(HW)} -.75V0H${f(-HW)}Z" fill="${d.deep}" opacity=".35"/>`;
+        }
+        if (level === 1) s += `<path d="${patches.map(p => p.d).join("")}" fill="${BPAL.wood.shade}" opacity=".8"/>`;
+        if (detail) patches.forEach((p, i) => {
+            s += `<clipPath id="wp${i}"><path d="${p.d}"/></clipPath><g clip-path="url(#wp${i})"><path d="${p.d}" fill="#2a2018"/><path d="${p.stakes}" fill="${BPAL.oldWood.shade}"/><path d="${p.withies}" fill="${BPAL.oldWood.mid}" stroke="${INK}" stroke-width=".012"/>`;
+            s += `<path d="${p.d}" transform="translate(.05 .06)" fill="none" stroke="#21190f" stroke-width=".12" opacity=".7"/><path d="${p.d}" transform="translate(-.03 -.035)" fill="none" stroke="${d.lit}" stroke-width=".05"/></g>`;
+            s += `<path d="${p.d}" fill="none" stroke="${d.deep}" stroke-width=".02"/>`;
+        });
+        if (detail) s += `<path d="${cracks}" fill="${INK}" opacity=".7"/>`;
+        if (close) s += `<path d="${grainW.join("")}" stroke="${d.deep}" stroke-width=".014" opacity=".6"/>`;
+        // timber: posts, sill beam, wall plate (grey, weathered)
+        const ow = BPAL.oldWood;
+        s += `<path d="${posts}${sill}${plate}" fill="${level < 2 ? ow.mid : ow.shade}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+        if (level < 2) s += `<path d="M${f(-HW)} ${f(wallTop + 0.02)}H${f(HW)}M${f(-HW + 0.01)} -.2H${f(HW)}" stroke="${ow.lit}" stroke-width="${level === 0 ? ".04" : ".06"}" opacity=".8"/>`;
+        if (detail) s += `<path d="M${f(-HW + 0.05)} -.08L${f(-1.6)} -.12M-.4 -.1L.9 -.07M1.8 -.12L${f(HW - 0.1)} -.09M${f(-HW + 0.08)} ${f(wallTop + 0.4)}V-.5M${f(HW - 0.1)} ${f(wallTop + 0.3)}V-.6M.5 ${f(wallTop + 0.5)}V-.4" stroke="${INK}" stroke-width=".018" opacity=".6"/>`;
+        // the boarded window
+        s += `<path d="${rectD(win.x0, win.y0, win.x1, win.y1)}" fill="#1f1913" stroke="${INK}" stroke-width="${f(lw * 1.2)}"/>`;
+        if (level < 2) {
+            s += `<path d="${shutter}" fill="${ow.mid}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+            if (detail) s += `<path d="M${f(win.x1 + 0.18)} ${f(win.y0 + 0.07)}L${f(win.x1 + 0.15)} ${f(win.y1 + 0.08)}" stroke="${INK}" stroke-width=".018" opacity=".7"/><path d="M${f(win.x1 + 0.03)} ${f(win.y0 + 0.08)}H${f(win.x1 + 0.2)}" stroke="${BPAL.iron}" stroke-width=".04"/>`;
+            s += `<path d="${boards.join("")}" fill="${ow.lit}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+            if (detail) s += `<g fill="${BPAL.iron}"><circle cx="${f(win.x0 - 0.05)}" cy="${f(win.y0 + 0.13)}" r=".022"/><circle cx="${f(win.x1 + 0.06)}" cy="${f(win.y1 - 0.18)}" r=".022"/><circle cx="${f(win.x0 - 0.04)}" cy="${f(win.y1 - 0.09)}" r=".022"/><circle cx="${f(win.x1 + 0.05)}" cy="${f(win.y0 + 0.2)}" r=".022"/></g>`;
+        }
+        s += `<path d="${rectD(win.x0 - 0.08, win.y1, win.x1 + 0.08, win.y1 + 0.08)}" fill="${ow.mid}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+        // the crooked door: hung a little askew, a plank broken off at the bottom
+        s += `<g transform="rotate(-2.5 -.55 -1.7)">` + bDoor(r3, { x0: -0.55, x1: 0.3, top: -1.78, bottom: -0.02, pal: ow, planks: 4, gap: [-0.12, 0.12, 0.32], noStep: true, noRing: true }, level, close, lw) + `</g>`;
+        if (detail) s += `<path d="M.32 -1.8V-.04" stroke="#1d1711" stroke-width=".05"/>`;
+        // the eave's shadow on the wall
+        s += `<path d="M${f(-HW)} ${f(wallTop)}H${f(HW)}V${f(wallTop + 0.3)}Q1.4 ${f(wallTop + 0.48)} .2 ${f(wallTop + 0.36)}Q-1.2 ${f(wallTop + 0.5)} ${f(-HW)} ${f(wallTop + 0.34)}Z" fill="${mat.deep}" opacity="${level < 2 ? 0.45 : 0.5}"/>`;
+        if (detail) s += `<path d="${segsD(hatch(rng(71151), { inside: [[[-HW, wallTop], [HW, wallTop], [HW, wallTop + 0.36], [-HW, wallTop + 0.36]]], angle: -0.95, spacing: 0.09, drop: 0.25, minLen: 0.05 }))}" stroke="${INK}" stroke-width=".02" opacity=".55"/>`;
+        s += `</g>\n`;
+        // woodpile
+        if (level < 2) {
+            for (const L of logs) s += `<circle cx="${f(L.x)}" cy="${f(L.y)}" r="${f(L.R)}" fill="${BPAL.wood.shade}" stroke="${INK}" stroke-width="${f(lw)}"/><circle cx="${f(L.x - 0.01)}" cy="${f(L.y - 0.01)}" r="${f(L.R * 0.72)}" fill="#c2a273"/>`;
+            if (detail) s += `<g fill="none" stroke="#8a6b45" stroke-width=".012">${logs.map(L => `<circle cx="${f(L.x - 0.01)}" cy="${f(L.y - 0.01)}" r="${f(L.R * 0.4)}"/>`).join("")}</g>`;
+        }
+        // the prop
+        s += woodPaint([pole], level, { pal: BPAL.oldWood, lw: BLD_LW, sh: BLD_SH });
+        // ---- Roof
+        s += roof.paint(level, close);
+        if (level < 2) s += `<g clip-path="url(#rf)"><path d="${patch}" fill="${mat.lit}" opacity=".55"/>${detail ? `<path d="${patch}" fill="none" stroke="${INK}" stroke-width=".02" opacity=".5" stroke-dasharray=".25 .12"/>` : ""}</g>`;
+        if (level < 2) s += ridgeWeeds(level);
+        // the eave roll
+        s += `<path d="${lip}" fill="${level < 2 ? mix(mat.mid, mat.shade, 0.35) : mat.shade}"/>`;
+        if (level < 2) {
+            s += `<path d="M${P(pFL)}L${P(pFR)}" stroke="${mat.lit}" stroke-width="${level === 0 ? ".06" : ".09"}" opacity=".7"/>`;
+            if (detail) s += `<path d="${segsD(lipTicks)}" stroke="${INK}" stroke-width="${close ? ".014" : ".02"}" opacity=".6"/><path d="${straggle.join("")}" fill="${mat.shade}" stroke="${INK}" stroke-width=".008"/>`;
+        }
+        s += `<path d="M${P(pFR)}Q${P([pFR[0] + 0.12, pFR[1] + LIP * 0.6])} ${P([pFR[0] - 0.25, pFR[1] + LIP])}${lipBottom}" fill="none" stroke="${INK}" stroke-width="${f(lw * 1.6)}"/>\n`;
+        // ridge: a lumpy roll of straw along the sagging ridge
+        const ridge = [];
+        for (let i = 0; i <= 10; i++) ridge.push(pj(RL[0] - 0.25 + (RR[0] - RL[0] + 0.5) * i / 10, D / 2, ridgeZ));
+        s += `<g fill="none"><path d="M${ridge.map(P).join("L")}" stroke="${INK}" stroke-width="${f(0.24 + lw * 2)}"/><path d="M${ridge.map(P).join("L")}" stroke="${mat.mid}" stroke-width=".24"/>`;
+        if (level < 2) s += `<path d="M${ridge.map(p => P([p[0], p[1] - 0.06])).join("L")}" stroke="${mat.lit}" stroke-width=".07"/>`;
+        s += `</g>`;
+        // ---- Chimney
+        // the chimney leans further than the walls (its shadow on the thatch stays put)
+        const cb = chBase - 0.1, k = 0.07;
+        s += `<g transform="translate(${f(k * cb)} 0) matrix(1 0 ${-k} 1 0 0)">${chimney.paint(level, close, "rf")}</g>`;
+        s += weeds(level);
+        return doc(close ? cClose : c, s, roof.defs);
+    }
+    const sh = bShadow(c, [[-HW, 0, 0], [HW, 0, 0], [-HW, D, 0], [HW, D, 0], FL, FR, BL, BR, RL, RR, ...chimney.top3], [[-HW, HW]]);
+    sh.hull.forEach(p => track([p[0] + 0.6, p[1] + 0.6]));
+    const files = { "close.svg": lod(0, true), "lod0.svg": lod(0), "lod1.svg": lod(1), "lod2.svg": lod(2), "shadow.svg": sh.svg };
+    canvasCheck("hovel", c, track.b);
+    writeBuilding(dir, c, CLOSE, files, {
+        displayName: "Hovel",
+        description: "Run-down peasant's hovel in ink and wash: leaning wattle-and-daub walls with the daub fallen away, a sagging rotten thatch with holes, moss and weeds, a boarded window, a crooked door, a propped eave and a crumbling chimney.",
+        size: { width: 5.4, depth: 4.4, height: 5.2 }
+    });
+}
+
+// A front-facing gable set into a roof's front slope: its gable wall (in the front plane) and its two small slopes,
+// which run back to valleys on the main roof. mainZ(Y) = the main front slope's height at north position Y.
+// The gable wall stands at north position wy (0 = the front wall; a jettied storey or a dormer further back), its
+// roof's front edge at -ov. A dormer's eave sits above the main roof, so its slopes are quads running back to it.
+function bCrossGable({ cx, g, ovg, ov, eaveZ, apexZ, mainZ, wy = 0 }) {
+    const back = (z) => { let lo = -ov, hi = 40; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (mainZ(m) < z) lo = m; else hi = m; } return lo; };
+    const yc = back(apexZ), yd = back(eaveZ);
+    const A = [cx - g - ovg, -ov, eaveZ], B = [cx, -ov, apexZ], C = [cx, yc, apexZ], A2 = [cx + g + ovg, -ov, eaveZ];
+    const D = [A[0], yd, eaveZ], D2 = [A2[0], yd, eaveZ], dormer = yd > -ov + 0.01;
+    const left = bSlope(dormer ? [A, B, C, D] : [A, B, C], "lit"), right = bSlope(dormer ? [B, A2, D2, C] : [B, A2, C], "shade");
+    const off = -0.5 * wy, wallApex = -apexZ + off - 0.12;
+    return { left, right, A, B, A2, C, apexY: wallApex, eaveY: -eaveZ + off + 0.1, g, cx,
+        wall: (topY) => ink.polyD([[cx - g, topY], [cx - g, -eaveZ + off + 0.1], [cx, wallApex], [cx + g, -eaveZ + off + 0.1], [cx + g, topY]]) };
+}
+// Bargeboards under a gable's roof edges, a finial at the apex.
+function bBarge(gb, level, close, pal = BPAL.wood) {
+    const { INK, f, P, polyD } = ink, lw = BLD_LW[level], sh = BLD_SH[level], t = 0.16;
+    const a = P3(...gb.A), b = P3(...gb.B), a2 = P3(...gb.A2);
+    const boards = polyD([a, b, a2, [a2[0], a2[1] + t], [b[0], b[1] + t * 1.2], [a[0], a[1] + t]]);
+    let s = bInk(boards, lw, sh) + `<path d="${boards}" fill="${pal.mid}"/>`;
+    if (level < 2) s += `<path d="${polyD([[b[0], b[1] + 0.02], [a2[0], a2[1] + 0.02], [a2[0], a2[1] + t], [b[0], b[1] + t * 1.2]])}" fill="${pal.shade}"/><path d="M${P([a[0] + 0.05, a[1] + 0.04])}L${P([b[0], b[1] + 0.05])}" stroke="${pal.lit}" stroke-width=".05" fill="none"/>`;
+    if (level === 0) s += `<path d="M${P([a[0], a[1] + t * 0.55])}L${P([b[0], b[1] + t * 0.65])}L${P([a2[0], a2[1] + t * 0.55])}" fill="none" stroke="${INK}" stroke-width=".015" opacity=".6"/>`;
+    // finial
+    s += `<path d="M${P([b[0] - 0.06, b[1] + 0.1])}V${f(b[1] - 0.45)}L${P([b[0], b[1] - 0.6])}L${P([b[0] + 0.06, b[1] - 0.45])}V${f(b[1] + 0.1)}Z" fill="${pal.mid}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+    return s;
+}
+// A signboard hanging from an iron arm on the wall, facing the viewer, with a painted emblem (no lettering).
+// o = { x (wall end of the arm), y (arm height), dir (-1 = arm points west), len, bw, bh, board, emblem(cx, cy, level) }
+function bSign(o, level, close) {
+    const { INK, f, P } = ink, lw = BLD_LW[level], sh = BLD_SH[level];
+    const x1 = o.x + o.dir * o.len, cx = (o.x + x1) / 2, top = o.y + 0.22, bx0 = cx - o.bw / 2, bx1 = cx + o.bw / 2;
+    let s = `<path d="M${P([o.x, o.y])}H${f(x1)}M${P([o.x, o.y + 0.45])}Q${P([o.x + o.dir * o.len * 0.35, o.y + 0.08])} ${P([o.x + o.dir * o.len * 0.75, o.y])}" fill="none" stroke="${INK}" stroke-width="${f(0.05 + lw * 2)}"/><path d="M${P([o.x, o.y])}H${f(x1)}M${P([o.x, o.y + 0.45])}Q${P([o.x + o.dir * o.len * 0.35, o.y + 0.08])} ${P([o.x + o.dir * o.len * 0.75, o.y])}" fill="none" stroke="${BPAL.iron}" stroke-width=".05"/>`;
+    if (level < 2) s += `<path d="M${P([bx0 + 0.08, o.y])}V${f(top)}M${P([bx1 - 0.08, o.y])}V${f(top)}" stroke="${BPAL.iron}" stroke-width="${level === 0 ? ".02" : ".04"}"${level === 0 ? ` stroke-dasharray=".05 .025"` : ""}/>`;
+    const board = rectD(bx0, top, bx1, top + o.bh);
+    s += bInk(board, lw, sh) + `<path d="${board}" fill="${o.board.mid}"/>`;
+    if (level < 2) s += `<path d="${rectD(bx0 + 0.06, top + 0.06, bx1 - 0.06, top + o.bh - 0.06)}" fill="none" stroke="${o.board.lit}" stroke-width=".04"/><path d="${rectD(bx1 - 0.09, top + 0.03, bx1 - 0.03, top + o.bh - 0.03)}" fill="${o.board.shade}"/>`;
+    s += o.emblem(cx, top + o.bh / 2, level, close);
+    return s;
+}
+// A small lantern on a wall bracket, its glass warm.
+function bLantern(x, y, dir, level) {
+    const { INK, f, P } = ink, lw = BLD_LW[level], cx = x + dir * 0.28;
+    let s = `<path d="M${P([x, y])}H${f(cx)}V${f(y + 0.08)}" fill="none" stroke="${INK}" stroke-width="${f(0.035 + lw)}"/>`;
+    const body = `M${P([cx - 0.1, y + 0.14])}H${f(cx + 0.1)}L${P([cx + 0.08, y + 0.42])}H${f(cx - 0.08)}Z`;
+    s += `<path d="${body}" fill="#e7bf63" stroke="${INK}" stroke-width="${f(lw * 1.2)}"/><path d="M${P([cx - 0.13, y + 0.14])}L${P([cx, y + 0.04])}L${P([cx + 0.13, y + 0.14])}Z" fill="${BPAL.iron}"/>`;
+    if (level < 2) s += `<path d="M${P([cx, y + 0.14])}V${f(y + 0.42)}" stroke="${BPAL.iron}" stroke-width=".02"/><path d="M${P([cx - 0.09, y + 0.42])}H${f(cx + 0.09)}V${f(y + 0.46)}H${f(cx - 0.09)}Z" fill="${BPAL.iron}"/><circle cx="${f(cx - 0.03)}" cy="${f(y + 0.27)}" r=".03" fill="#fff3c4"/>`;
+    return s;
+}
+// A plank bench standing against a wall: seat, front legs, a little shadow under it.
+function bBench(x0, x1, yFoot, level) {
+    const { INK, f } = ink, lw = BLD_LW[level], w = BPAL.wood, seat = yFoot - 0.45;
+    let s = "";
+    for (const x of [x0 + 0.15, x1 - 0.23]) s += `<path d="${rectD(x, seat, x + 0.08, yFoot)}" fill="${w.shade}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+    const top = rectD(x0, seat - 0.2, x1, seat - 0.08), front = rectD(x0, seat - 0.08, x1, seat + 0.02);
+    s += `<path d="${top}" fill="${w.lit}" stroke="${INK}" stroke-width="${f(lw)}"/><path d="${front}" fill="${w.mid}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+    return s;
+}
+
+// ---------------------------------------------------------------- TAVERN (2026-12-08)
+// A village tavern: a two-storey timber-framed house, 12 x 8 m at true scale, on a stone plinth under a hipped roof of clay tiles, with a gable
+// over the door, wide many-paned windows, a hanging sign with a painted tankard, a lantern, ale barrels stacked
+// by the door and a bench under the window.
+function tavernInk(dir) {
+    const { INK, f, P, polyD, ringD, scallopRing, hatch, segsD } = ink;
+    const c = { upm: 64, w: 1168, h: 1000, ax: 500, ay: 840 };
+    const CLOSE = 2, cClose = closeOf(c, CLOSE);
+    const r = rng(72203), r3 = rng(72277), r4 = rng(72241);
+    const track = boundsOf();
+    // True scale: 12 x 8 m, two storeys (ground floor 3.2 m), eaves at 5.9 m; door 1.1 x 2.25 m, windows 1.2 x 1.25 m.
+    const HW = 6, D = 8, eaveZ = 5.9, ridgeZ = 9.7, ov = 0.5, RX = 2.0, FLOOR = 3.2;
+    const FL = [-HW - ov, -ov, eaveZ], FR = [HW + ov, -ov, eaveZ], BL = [-HW - ov, D + ov, eaveZ], BR = [HW + ov, D + ov, eaveZ];
+    const RL = [-RX, D / 2, ridgeZ], RR = [RX, D / 2, ridgeZ];
+    const mainZ = (Y) => eaveZ + (Y + ov) / (D / 2 + ov) * (ridgeZ - eaveZ);
+    const mat = BPAL.clay;
+    const roof = bRoof(r, r3, [bSlope([BL, FL, RL], "lit"), bSlope([FR, BR, RR], "shade"), bSlope([FL, FR, RR, RL], "mid")], mat,
+        { id: "rf", kind: "clay", gauge: 0.34, tileW: 0.3, zBase: eaveZ, moss: 12, hatchSpacing: 0.15 });
+    const G = 2.2, apexZ = 8.7;
+    const gb = bCrossGable({ cx: 0, g: G, ovg: 0.3, ov, eaveZ, apexZ, mainZ });
+    const groof = bRoof(r, r3, [gb.left, gb.right], mat, { id: "rg", kind: "clay", gauge: 0.34, tileW: 0.3, zBase: eaveZ, moss: 3, hatchSpacing: 0.15 });
+    const chY = 2.6, chimney = bChimney(r, { x0: 3.4, x1: 4.2, y: chY, zBase: mainZ(chY), zTop: 10.8, depth: 0.7, pot: true });
+    for (const p of [...roof.roofD.match(/-?[\d.]+ -?[\d.]+/g)]) track(p.split(" ").map(Number));
+    track(P3(4.2, chY + 0.7, 10.8 + 0.45));
+
+    // ---- Walls
+    const wallTop = P3(0, -ov, eaveZ)[1] + 0.12;
+    const wallRect = rectD(-HW, wallTop, HW, 0);
+    const plinth = stoneCourses(r, -HW, HW, -0.5, 0, 2, 0.32, 0.32);
+    const stains = [[-5.0, -1.0, 0.6], [-1.6, -1.9, 0.5], [3.4, -0.9, 0.55], [5.0, -4.6, 0.5], [1.6, -4.0, 0.45], [-4.2, -4.8, 0.5]]
+        .map(([x, y, R]) => ringD(scallopRing(r4, { cx: x, cy: y, R, sy: 0.55, size: 0.3, height: 0.2, irregular: 0.4 })));
+    // timber frame: sill rail, the beam carrying the upper floor, top rail; posts between the window bays; braces
+    const girt = -FLOOR, head = -2.45, upSill = girt - 0.85;
+    const beams = [
+        [-HW + 0.1, -0.56, HW - 0.1, -0.56, 0.18], [-HW + 0.1, girt, HW - 0.1, girt, 0.24], [-HW + 0.1, wallTop + 0.1, HW - 0.1, wallTop + 0.1, 0.2],
+        ...[-HW + 0.1, -3.85, -2.2, 2.2, 3.85, HW - 0.1].map(x => [x, -0.56, x, wallTop + 0.1, 0.2]),
+        [-HW + 0.1, head, -2.2, head, 0.15], [2.2, head, HW - 0.1, head, 0.15],
+        [-HW + 0.1, upSill, -2.2, upSill, 0.15], [2.2, upSill, HW - 0.1, upSill, 0.15],
+        [-HW + 0.15, head - 0.05, -HW + 0.6, girt + 0.1, 0.13], [HW - 0.15, head - 0.05, HW - 0.6, girt + 0.1, 0.13],
+        [-2.35, head - 0.05, -2.8, girt + 0.1, 0.13], [2.35, head - 0.05, 2.8, girt + 0.1, 0.13],
+        [-HW + 0.15, upSill - 0.05, -HW + 0.55, wallTop + 0.2, 0.13], [HW - 0.15, upSill - 0.05, HW - 0.55, wallTop + 0.2, 0.13],
+        [-HW + 0.15, -0.62, -HW + 0.5, -1.0, 0.12], [HW - 0.15, -0.62, HW - 0.5, -1.0, 0.12]
+    ];
+    // the gable: posts, a collar beam and braces
+    const eY = gb.eaveY, gH = eY - gb.apexY, half = (y) => G * (1 - (eY - y) / gH);
+    const gbeams = [
+        [-G + 0.05, eY + 0.12, G - 0.05, eY + 0.12, 0.18],
+        [-1.3, eY + 0.1, -1.3, eY - (1 - 1.3 / G) * gH + 0.1, 0.16], [1.3, eY + 0.1, 1.3, eY - (1 - 1.3 / G) * gH + 0.1, 0.16],
+        [-half(-8.0) + 0.12, -8.0, half(-8.0) - 0.12, -8.0, 0.15],
+        [-G + 0.1, eY - 0.05, -1.4, -6.6, 0.12], [G - 0.1, eY - 0.05, 1.4, -6.6, 0.12]
+    ];
+    const gWall = gb.wall(wallTop + 0.05);
+    const gStains = ringD(scallopRing(r4, { cx: -0.6, cy: -6.9, R: 0.6, sy: 0.6, size: 0.3, height: 0.2, irregular: 0.4 }));
+    // windows: ground-floor bays of three lights, upper-floor casements (boxes on the outer two), one in the gable
+    const wins = [-5.3, -3.6, 2.4, 4.1].map((x, i) => ({ x, y0: -2.25, w: 1.2, h: 1.25, cols: 3, rows: 2, id: `w${i}` }));
+    const upWins = [-5.25, -3.55, 2.45, 4.15, -0.6].map((x, i) => ({ x, y0: upSill - 1.2, w: i === 4 ? 1.2 : 1.1, h: 1.1, cols: 2, rows: 2, id: `u${i}` }));
+    for (const i of [0, 3]) upWins[i].box = flowerBox(r, r3, upWins[i].x, upWins[i].w, upWins[i].y0 + upWins[i].h + 0.14);
+    const gWin = { x: -0.45, y0: -7.6, w: 0.9, h: 0.7, cols: 2, rows: 2, id: "gw" };
+    // props
+    const barrels = [bBarrel(r3, 1.15, 0.28, 0.3, 0.85, "b1"), bBarrel(r3, 1.8, 0.3, 0.3, 0.85, "b2"), bBarrel(r3, 1.47, -0.54, 0.29, 0.8, "b3")];
+    const tankard = (cx, cy, level, close) => {
+        const gold = "#d8b45c", goldS = "#a5833a";
+        let s = `<path d="M${P([cx - 0.17, cy - 0.12])}H${f(cx + 0.1)}V${f(cy + 0.2)}Q${f(cx - 0.035)} ${f(cy + 0.25)} ${f(cx - 0.17)} ${f(cy + 0.2)}Z" fill="${gold}" stroke="${INK}" stroke-width="${f(BLD_LW[level] * 0.8)}"/>`;
+        s += `<path d="M${P([cx + 0.1, cy - 0.04])}Q${P([cx + 0.24, cy - 0.04])} ${P([cx + 0.22, cy + 0.06])}Q${P([cx + 0.2, cy + 0.15])} ${P([cx + 0.1, cy + 0.14])}" fill="none" stroke="${gold}" stroke-width=".05"/>`;
+        if (level < 2) s += `<path d="${ringD(scallopRing(rng(72299), { cx: cx - 0.035, cy: cy - 0.15, R: 0.16, sy: 0.45, size: 0.07, height: 0.4 }))}" fill="#f4ecd2" stroke="${INK}" stroke-width=".012"/><path d="M${P([cx + 0.03, cy - 0.1])}V${f(cy + 0.19)}" stroke="${goldS}" stroke-width=".05"/>`;
+        return s;
+    };
+    const weeds = bWeeds(r, [[-HW + 0.1, 0.05, 0.9], [-1.0, 0.04, 0.7], [HW - 0.2, 0.05, 1.0], [3.3, 0.06, 0.7]]);
+    // ---- Drawing
+    function lod(level, close = false) {
+        const lw = BLD_LW[level], sh = BLD_SH[level], detail = level === 0, pl = BPAL.plaster;
+        let s = bInk(wallRect, lw, sh) + `<path d="${wallRect}" fill="${pl.mid}"/>`;
+        if (level < 2) {
+            s += `<path d="M${f(-HW)} ${f(wallTop)}H1Q-2.5 -2.6 ${f(-HW)} -1.4Z" fill="${pl.lit}" opacity=".7"/>`;
+            s += `<path d="${stains.join("")}" fill="${pl.shade}" opacity="${detail ? 0.18 : 0.22}"/>`;
+        }
+        s += `<path d="${rectD(-HW, -0.5, HW, 0)}" fill="${level < 2 ? BPAL.stone.mortar : BPAL.stone.shade}"/>`;
+        if (level < 2) s += stonesSvg(plinth, BPAL.stone, level);
+        s += `<path d="M${f(-HW)} -.5H${f(HW)}" stroke="${INK}" stroke-width="${f(lw)}"/>\n`;
+        s += bBeams(level === 2 ? beams.filter(b => b[4] >= 0.18) : beams, level, close);
+        for (const w of [...wins, ...upWins]) s += bWindow(w, level, close, lw);
+        s += "\n";
+        // the roof's shadow along the top of the wall
+        s += `<path d="${rectD(-HW, wallTop, HW, wallTop + 0.32)}" fill="${mat.deep}" opacity="${level < 2 ? 0.38 : 0.45}"/>`;
+        if (detail) s += `<path d="${segsD(hatch(rng(72251), { inside: [[[-HW, wallTop], [HW, wallTop], [HW, wallTop + 0.3], [-HW, wallTop + 0.3]]], angle: -0.95, spacing: 0.09, drop: 0.25, minLen: 0.05 }))}" stroke="${INK}" stroke-width=".02" opacity=".5"/>`;
+        // ---- Main roof, with a fascia board under its eave
+        s += roof.paint(level, close);
+        const fa = P3(-HW - ov, -ov, eaveZ), fb = P3(HW + ov, -ov, eaveZ);
+        const fascia = rectD(fa[0], fa[1], fb[0], fa[1] + 0.14);
+        s += bInk(fascia, lw, sh, 1.5) + `<path d="${fascia}" fill="${BPAL.wood.mid}"/>`;
+        if (level < 2) s += `<path d="M${P([fa[0], fa[1] + 0.03])}H${f(fb[0])}" stroke="${BPAL.wood.lit}" stroke-width=".04"/>`;
+        // ---- The gable over the door
+        s += bInk(gWall, lw, sh) + `<path d="${gWall}" fill="${pl.mid}"/>`;
+        if (level < 2) s += `<path d="${gStains}" fill="${pl.lit}" opacity=".7"/><path d="${rectD(-G, wallTop + 0.05, G, wallTop - 0.25)}" fill="${pl.shade}" opacity=".35"/>`;
+        s += bBeams(level === 2 ? gbeams.slice(0, 1) : gbeams, level, close);
+        s += bWindow(gWin, level, close, lw);
+        // the gable roof's shadow on its own wall, under the bargeboards
+        if (level < 2) s += `<path d="M${f(-G)} ${f(eY)}L0 ${f(gb.apexY)}L${f(G)} ${f(eY)}V${f(eY + 0.35)}L0 ${f(gb.apexY + 0.45)}L${f(-G)} ${f(eY + 0.35)}Z" fill="${mat.deep}" opacity=".35"/>`;
+        s += groof.paint(level, close);
+        s += bBarge(gb, level, close);
+        s += "\n";
+        // door under the gable, a lantern beside it
+        s += bDoor(r3, { x0: -0.55, x1: 0.55, top: -2.25, arch: true, planks: 5, surround: BPAL.stone }, level, close, lw);
+        s += bLantern(0.85, -2.55, 1, level);
+        // ---- Chimney
+        s += chimney.paint(level, close, "rf");
+        // ---- Sign, bench, barrels
+        s += bSign({ x: -HW, y: -2.95, dir: -1, len: 1.2, bw: 0.9, bh: 0.72, board: { lit: "#6d8058", mid: "#4f5f3f", shade: "#35412a" }, emblem: tankard }, level, close);
+        s += bBench(-5.3, -2.5, 0.22, level);
+        for (const b of barrels) s += b(level, close);
+        s += weeds(level);
+        return doc(close ? cClose : c, s, roof.defs + groof.defs);
+    }
+    const sh = bShadow(c, [[-HW, 0, 0], [HW, 0, 0], [-HW, D, 0], [HW, D, 0], FL, FR, BL, BR, RL, RR, ...chimney.top3], [[-HW, HW]]);
+    sh.hull.forEach(p => track([p[0] + 0.6, p[1] + 0.6]));
+    track([-HW - 1.2 - 0.1, -3]);
+    const files = { "close.svg": lod(0, true), "lod0.svg": lod(0), "lod1.svg": lod(1), "lod2.svg": lod(2), "shadow.svg": sh.svg };
+    canvasCheck("tavern", c, track.b);
+    writeBuilding(dir, c, CLOSE, files, {
+        displayName: "Tavern",
+        description: "Village tavern in ink and wash: a two-storey timber-framed house, 12 x 8 m, on a stone plinth under a hipped clay-tile roof with a gable over the door, many-paned windows, a hanging sign with a painted tankard, a lantern, ale barrels and a bench.",
+        size: { width: 12, depth: 8, height: 10.8 }
+    });
+}
+
+// ---------------------------------------------------------------- INN (2026-12-08)
+// A coaching inn: a long two-storey house, its stone ground floor under a jettied, timber-framed upper storey, a
+// tall slate roof with dormers and a chimney at each end, a gable over the carriage arch into the yard, flower
+// boxes, a hanging sign painted with a sun, a lantern by the door and a hitching rail.
+function innInk(dir) {
+    const { INK, f, P, polyD, ringD, scallopRing, hatch, segsD } = ink;
+    const c = { upm: 48, w: 1404, h: 928, ax: 576, ay: 784 };
+    const CLOSE = 2.5, cClose = closeOf(c, CLOSE);
+    const r = rng(73307), r3 = rng(73377), r4 = rng(73341);
+    const track = boundsOf();
+    // True scale: 20 x 10 m; a 3.9 m stone ground floor (door 1.2 x 2.4 m, carriage arch 3.2 m wide, 3.5 m clear),
+    // a 3 m timber upper floor jettied 0.45 m, eaves at 7 m, ridge at 11.5 m.
+    const HW = 10, D = 10, JY = -0.45, upZ = 4.0, eaveZ = 7.0, ridgeZ = 11.5, ov = 0.95, RY = D / 2;
+    const mainZ = (Y) => eaveZ + (Y + ov) / (RY + ov) * (ridgeZ - eaveZ);
+    const mat = BPAL.slate, pl = BPAL.plaster;
+    const E = HW + 0.35;
+    const main = bSlope([[-E, -ov, eaveZ], [E, -ov, eaveZ], [E, RY, ridgeZ], [-E, RY, ridgeZ]], "mid");
+    const roof = bRoof(r, r3, [main], mat, { id: "rf", kind: "slate", gauge: 0.34, tileW: 0.46, zBase: eaveZ, moss: 20, hatchSpacing: 0.15 });
+    main.poly.forEach(track);
+    // the gable over the carriage arch and three dormers
+    const GX = 5.2, GG = 2.2;
+    const gb = bCrossGable({ cx: GX, g: GG, ovg: 0.35, ov, eaveZ, apexZ: 10.3, mainZ, wy: JY });
+    const groof = bRoof(r, r3, [gb.left, gb.right], mat, { id: "rg", kind: "slate", gauge: 0.34, tileW: 0.46, zBase: eaveZ, moss: 3 });
+    const DG = 0.85;
+    const dormers = [-7.0, -3.6, -0.2].map((cx, i) => {
+        const wy = 1.2, d = bCrossGable({ cx, g: DG, ovg: 0.2, ov: -1.05, eaveZ: 9.7, apexZ: 10.6, mainZ, wy });
+        d.roof = bRoof(r, r3, [d.left, d.right], mat, { id: `rd${i}`, kind: "slate", gauge: 0.34, tileW: 0.46, zBase: 9.7, moss: 1 });
+        d.bottom = -mainZ(wy) - 0.5 * wy + 0.1;
+        d.win = { x: cx - 0.4, y0: d.eaveY + 0.12, w: 0.8, h: 0.75, cols: 2, rows: 2, id: `dw${i}`, noSill: true };
+        return d;
+    });
+    const chimneys = [[-9.75, -8.8], [8.8, 9.75]].map(([x0, x1]) => bChimney(r, { x0, x1, y: 4.0, zBase: mainZ(4.0), zTop: 13.2, depth: 0.8, pot: true }));
+    track(P3(9.75, 4.8, 13.65));
+
+    // ---- Ground floor: coursed stone, quoins, a carriage arch, the door and windows
+    const gTop = -(upZ - 0.1);
+    const stones = stoneCourses(r, -HW, HW, gTop, -0.05, 11, 0.38, 0.45);
+    const quoins = [];
+    for (let y = -0.05, i = 0; y > gTop + 0.1; y -= 0.42, i++) {
+        const top = Math.max(y - 0.4, gTop), wide = i % 2 ? 0.42 : 0.7;
+        quoins.push(polyD([[-HW, y], [-HW + wide, y - 0.01], [-HW + wide - 0.01, top], [-HW, top]]), polyD([[HW, y], [HW - wide, y - 0.01], [HW - wide + 0.01, top], [HW, top]]));
+    }
+    const ax0 = 3.6, ax1 = 6.8, aSpring = -2.5, aCrown = -3.5;
+    const archD = (a, b, spring, crown) => `M${f(a)} 0V${f(spring)}C${f(a)} ${f(crown + 0.05)} ${f(a + (b - a) * 0.2)} ${f(crown)} ${f((a + b) / 2)} ${f(crown)}C${f(b - (b - a) * 0.2)} ${f(crown)} ${f(b)} ${f(crown + 0.05)} ${f(b)} ${f(spring)}V0Z`;
+    const arch = archD(ax0, ax1, aSpring, aCrown), archOuter = archD(ax0 - 0.3, ax1 + 0.3, aSpring, aCrown - 0.32);
+    const vouss = [];
+    for (let i = 0; i <= 12; i++) {
+        const t = i / 12, a = Math.PI * (1 - t), cx = (ax0 + ax1) / 2, rx = (ax1 - ax0) / 2, ry = aSpring - aCrown;
+        vouss.push(`M${P([cx + Math.cos(a) * rx, aSpring - Math.sin(a) * ry])}L${P([cx + Math.cos(a) * (rx + 0.3), aSpring - Math.sin(a) * (ry + 0.32)])}`);
+    }
+    // cobbles running back into the passage
+    const cobbles = [];
+    for (let row = 0; row < 8; row++) {
+        const y = -0.08 - row * 0.2, k = 1 - row * 0.08;
+        for (let x = ax0 + 0.05 + (row % 2) * 0.12; x < ax1 - 0.05; x += 0.24 * k + r() * 0.04) cobbles.push({ x, y, rx: 0.1 * k, ry: 0.06 * k, t: row / 8 });
+    }
+    // ---- Upper floor: jettied (its wall stands 0.45 m further south), timber-framed, flower boxes
+    const uBot = -upZ - 0.5 * JY, uTop = P3(0, -ov, eaveZ)[1] + 0.12;
+    const upper = rectD(-HW, uTop, HW, uBot);
+    const uwins = [-8.8, -6.8, -4.8, -2.8, -0.8, 1.0, 4.2, 6.2, 8.4].map((cx, i) => ({ x: cx - 0.475, y0: uTop + 0.6, w: 0.95, h: 1.25, cols: 2, rows: 3, id: `uw${i}`, frame: BPAL.wood, boxed: i % 2 === 0 }));
+    for (const w of uwins) if (w.boxed) w.box = flowerBox(r, r3, w.x, w.w, w.y0 + w.h + 0.14);
+    const posts = [-HW + 0.1, -7.8, -5.8, -3.8, -1.8, 0.1, 2.0, 3.0, 5.2, 7.3, HW - 0.1];
+    const sillY = uwins[0].y0 + uwins[0].h + 0.42;
+    const ubeams = [
+        [-HW + 0.1, uTop + 0.1, HW - 0.1, uTop + 0.1, 0.2], [-HW + 0.1, sillY, HW - 0.1, sillY, 0.16],
+        ...posts.map(x => [x, uBot - 0.15, x, uTop + 0.1, 0.2]),
+        [2.1, sillY - 0.1, 2.9, uTop + 0.25, 0.13], [2.9, sillY - 0.1, 2.1, uTop + 0.25, 0.13],
+        [-HW + 0.2, sillY - 0.1, -HW + 0.45, uTop + 0.6, 0.12], [HW - 0.2, sillY - 0.1, HW - 0.45, uTop + 0.6, 0.12]
+    ];
+    const bress = rectD(-HW - 0.05, uBot - 0.26, HW + 0.05, uBot);
+    const joists = [];
+    for (let x = -HW + 0.25; x < HW - 0.1; x += 0.56) joists.push(rectD(x, uBot, x + 0.15, uBot + 0.13));
+    const ustains = [[-8.0, -5.2, 0.5], [-3.6, -5.6, 0.45], [0.6, -4.9, 0.4], [3.6, -5.3, 0.45], [7.4, -5.1, 0.5]]
+        .map(([x, y, R]) => ringD(scallopRing(r4, { cx: x, cy: y, R, sy: 0.55, size: 0.3, height: 0.2, irregular: 0.4 })));
+    // the gable: plaster, a tie beam, a collar, posts and braces kept inside its slopes, a window
+    const gWall = gb.wall(uTop + 0.05);
+    const eY = gb.eaveY, gH = eY - gb.apexY, gx = (y) => GG * (1 - (eY - y) / gH);
+    const postTop = (dx) => eY - (1 - dx / GG) * gH + 0.12, collarY = eY - 0.52 * gH;
+    const gbeams = [[GX - GG + 0.05, eY + 0.05, GX + GG - 0.05, eY + 0.05, 0.18], [GX - gx(collarY) + 0.12, collarY, GX + gx(collarY) - 0.12, collarY, 0.15],
+        [GX - 1.1, eY, GX - 1.1, postTop(1.1), 0.15], [GX + 1.1, eY, GX + 1.1, postTop(1.1), 0.15],
+        [GX - GG + 0.2, eY - 0.1, GX - 1.2, eY - 0.33 * gH, 0.12], [GX + GG - 0.2, eY - 0.1, GX + 1.2, eY - 0.33 * gH, 0.12]];
+    const gwin = { x: GX - 0.55, y0: collarY + 0.25, w: 1.1, h: 0.95, cols: 2, rows: 2, id: "gw" };
+    const sun = (cx, cy, level, close) => {
+        const gold = "#e0b552";
+        let rays = "";
+        for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6, r0 = 0.15, r1 = i % 2 ? 0.25 : 0.3; rays += `M${P([cx + Math.cos(a - 0.12) * r0, cy + Math.sin(a - 0.12) * r0])}L${P([cx + Math.cos(a) * r1, cy + Math.sin(a) * r1])}L${P([cx + Math.cos(a + 0.12) * r0, cy + Math.sin(a + 0.12) * r0])}Z`; }
+        let s = `<path d="${rays}" fill="${gold}"${level === 0 ? ` stroke="${INK}" stroke-width=".01"` : ""}/><circle cx="${f(cx)}" cy="${f(cy)}" r=".15" fill="${gold}" stroke="${INK}" stroke-width="${f(BLD_LW[level] * 0.8)}"/>`;
+        if (level < 2) s += `<path d="M${P([cx - 0.12, cy + 0.04])}A.15 .15 0 0 0 ${P([cx + 0.12, cy + 0.04])}" fill="none" stroke="#a87e2e" stroke-width=".035"/>`;
+        return s;
+    };
+    const hitch = [[-8.7, -6.7]];
+    const weeds = bWeeds(r, [[-HW + 0.1, 0.05, 0.9], [-3.9, 0.05, 0.7], [HW - 0.2, 0.05, 1.0], [3.0, 0.06, 0.8], [-6.4, 0.05, 0.6]]);
+    // ---- Drawing
+    function lod(level, close = false) {
+        const lw = BLD_LW[level], sh = BLD_SH[level], detail = level === 0, st = BPAL.stone;
+        // ground floor
+        const gRect = rectD(-HW, gTop, HW, 0);
+        let s = bInk(gRect, lw, sh) + `<path d="${gRect}" fill="${level < 2 ? st.mortar : st.mid}"/>`;
+        if (level < 2) {
+            s += stonesSvg(stones, st, level, 0.85, 0.08);
+            s += `<path d="M${f(-HW)} ${f(gTop)}H1Q-4 -1.5 ${f(-HW)} -1.1Z" fill="${st.lit}" opacity=".25"/><path d="M${f(-HW)} -.5Q-3 -.8 1 -.55Q5 -.35 ${f(HW)} -.7V0H${f(-HW)}Z" fill="${st.mortar}" opacity=".3"/>`;
+            s += `<g fill="${st.lit}" stroke="${INK}" stroke-width="${f(level === 0 ? 0.025 : 0.05)}">${quoins.map(d => `<path d="${d}"/>`).join("")}</g>`;
+        }
+        s += "\n";
+        // carriage arch: a dark passage, cobbles running back into it
+        s += `<path d="${archOuter}" fill="${st.mid}" stroke="${INK}" stroke-width="${f(lw * 1.3)}"/>`;
+        if (level < 2) s += `<path d="${vouss.join("")}" stroke="${INK}" stroke-width="${f(level === 0 ? 0.025 : 0.04)}"/>`;
+        s += `<path d="${arch}" fill="#241d16" stroke="${INK}" stroke-width="${f(lw * 1.3)}"/>`;
+        if (level < 2) {
+            s += `<clipPath id="ac"><path d="${arch}"/></clipPath><g clip-path="url(#ac)"><path d="${rectD(ax0, -1.65, ax1, 0)}" fill="#5d564b"/>`;
+            if (detail) s += cobbles.map(cb => `<ellipse cx="${f(cb.x)}" cy="${f(cb.y)}" rx="${f(cb.rx)}" ry="${f(cb.ry)}" fill="${mix("#8f897b", "#4a453d", cb.t)}" stroke="${INK}" stroke-width=".012" stroke-opacity=".6"/>`).join("");
+            s += `<path d="${rectD(ax0, -4, ax1, -0.85)}" fill="#1a140f" opacity=".55"/><path d="${rectD(ax0, -4, ax1, -1.3)}" fill="#1a140f" opacity=".6"/><path d="${rectD(ax0, -4, ax0 + 0.4, 0)}" fill="#1a140f" opacity=".5"/></g>`;
+        }
+        s += bDoor(r3, { x0: -2.6, x1: -1.4, top: -2.4, arch: true, planks: 4, surround: st }, level, close, lw);
+        s += bLantern(-1.12, -2.65, 1, level);
+        for (const [i, x] of [-9.0, -7.3, -5.6, -4.0, -0.4, 1.2, 7.9].entries()) s += bWindow({ x, y0: -2.4, w: 1.0, h: 1.4, cols: 2, rows: 3, id: `gw${i}`, shutters: BPAL.shutter }, level, close, lw);
+        // the jetty's shadow on the stone below it
+        s += `<path d="${rectD(-HW, gTop, HW, uBot + 0.42)}" fill="#1e1a15" opacity="${level < 2 ? 0.35 : 0.4}"/>`;
+        if (detail) s += `<path d="${segsD(hatch(rng(73351), { inside: [[[-HW, uBot], [HW, uBot], [HW, uBot + 0.4], [-HW, uBot + 0.4]]], angle: -0.95, spacing: 0.09, drop: 0.25, minLen: 0.05 }))}" stroke="${INK}" stroke-width=".02" opacity=".5"/>`;
+        s += "\n";
+        // upper floor
+        s += bInk(upper, lw, sh) + `<path d="${upper}" fill="${pl.mid}"/>`;
+        if (level < 2) s += `<path d="M${f(-HW)} ${f(uTop)}H1Q-4 -5.2 ${f(-HW)} -4.4Z" fill="${pl.lit}" opacity=".65"/><path d="${ustains.join("")}" fill="${pl.shade}" opacity=".2"/>`;
+        s += bBeams(level === 2 ? ubeams.filter(b => b[4] >= 0.2) : ubeams, level, close);
+        for (const w of uwins) s += bWindow(w, level, close, lw);
+        s += bInk(bress, lw, sh) + `<path d="${bress}" fill="${BPAL.timber.mid}"/>`;
+        if (level < 2) s += `<path d="M${f(-HW)} ${f(uBot - 0.22)}H${f(HW)}" stroke="${BPAL.timber.lit}" stroke-width=".05"/><path d="${joists.join("")}" fill="${BPAL.timber.lit}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+        if (level < 2) s += `<path d="${rectD(-HW, uTop, HW, uTop + 0.34)}" fill="${mat.deep}" opacity=".35"/>`;
+        s += "\n";
+        // ---- Roof: slates, verges at the gable ends, a fascia under the eave
+        s += roof.paint(level, close);
+        const fa = P3(-E, -ov, eaveZ), fb = P3(E, -ov, eaveZ), rt = P3(0, RY, ridgeZ)[1];
+        const fascia = rectD(fa[0], fa[1], fb[0], fa[1] + 0.14);
+        s += bInk(fascia, lw, sh, 1.5) + `<path d="${fascia}" fill="${BPAL.wood.mid}"/>`;
+        s += `<path d="${rectD(-E, rt, -E + 0.16, fa[1] + 0.14)}" fill="${BPAL.wood.lit}" stroke="${INK}" stroke-width="${f(lw)}"/><path d="${rectD(E - 0.16, rt, E, fa[1] + 0.14)}" fill="${BPAL.wood.shade}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+        // ridge tiles
+        s += `<path d="${rectD(-E, rt - 0.12, E, rt + 0.1)}" fill="${mat.shade}" stroke="${INK}" stroke-width="${f(lw * 1.2)}"/>`;
+        if (level < 2) s += `<path d="M${f(-E)} ${f(rt - 0.06)}H${f(E)}" stroke="${mat.lit}" stroke-width=".05"/>`;
+        s += chimneys.map(ch => ch.paint(level, close, "rf")).join("");
+        // dormers: each throws a shadow onto the slates to its lower-right
+        for (const d of dormers) {
+            const sil = d.wall(d.bottom) + polyD(d.left.poly) + polyD(d.right.poly);
+            if (level < 2) s += `<g clip-path="url(#rf)"><path d="${sil}" transform="translate(.3 .1)" fill="#000" opacity=".2"/></g>`;
+            s += bInk(d.wall(d.bottom), lw, sh) + `<path d="${d.wall(d.bottom)}" fill="${pl.mid}"/>`;
+            s += bWindow(d.win, level, close, lw);
+            if (level < 2) s += `<path d="M${f(d.cx - DG)} ${f(d.eaveY)}L${f(d.cx)} ${f(d.apexY)}L${f(d.cx + DG)} ${f(d.eaveY)}V${f(d.eaveY + 0.25)}L${f(d.cx)} ${f(d.apexY + 0.25)}L${f(d.cx - DG)} ${f(d.eaveY + 0.25)}Z" fill="${mat.deep}" opacity=".35"/>`;
+            s += d.roof.paint(level, close);
+            s += bBarge(d, level, close);
+        }
+        // the gable over the arch
+        s += bInk(gWall, lw, sh) + `<path d="${gWall}" fill="${pl.mid}"/>`;
+        if (level < 2) s += `<path d="${ringD(scallopRing(rng(73399), { cx: GX - 0.8, cy: eY - 0.9, R: 0.8, sy: 0.6, size: 0.3, height: 0.2, irregular: 0.4 }))}" fill="${pl.lit}" opacity=".7"/>`;
+        s += bBeams(level === 2 ? gbeams.slice(0, 1) : gbeams, level, close);
+        s += bWindow(gwin, level, close, lw);
+        if (level < 2) s += `<path d="M${f(GX - GG)} ${f(eY)}L${f(GX)} ${f(gb.apexY)}L${f(GX + GG)} ${f(eY)}V${f(eY + 0.45)}L${f(GX)} ${f(gb.apexY + 0.45)}L${f(GX - GG)} ${f(eY + 0.45)}Z" fill="${mat.deep}" opacity=".35"/>`;
+        s += groof.paint(level, close);
+        s += bBarge(gb, level, close);
+        s += "\n";
+        // ---- Sign, hitching rail
+        s += bSign({ x: -HW, y: -3.2, dir: -1, len: 1.3, bw: 0.95, bh: 0.78, board: { lit: "#5c7290", mid: "#3e5068", shade: "#2b3849" }, emblem: sun }, level, close);
+        for (const [x0, x1] of hitch) {
+            const y0 = 0.6, wd = BPAL.wood;
+            for (const x of [x0, x1]) s += `<path d="${rectD(x - 0.08, y0 - 1.0, x + 0.08, y0)}" fill="${wd.mid}" stroke="${INK}" stroke-width="${f(lw * 1.2)}"/>` + (level < 2 ? `<path d="${rectD(x - 0.08, y0 - 1.0, x - 0.02, y0)}" fill="${wd.lit}"/>` : "");
+            s += `<path d="${rectD(x0 - 0.15, y0 - 0.92, x1 + 0.15, y0 - 0.8)}" fill="${wd.lit}" stroke="${INK}" stroke-width="${f(lw * 1.2)}"/>`;
+            if (level === 0) s += `<circle cx="${f((x0 + x1) / 2)}" cy="${f(y0 - 0.7)}" r=".07" fill="none" stroke="${BPAL.iron}" stroke-width=".025"/>`;
+        }
+        s += weeds(level);
+        return doc(close ? cClose : c, s, roof.defs + groof.defs + dormers.map(d => d.roof.defs).join(""));
+    }
+    const sh = bShadow(c, [[-HW, 0, 0], [HW, 0, 0], [-HW, D, 0], [HW, D, 0], [-E, -ov, eaveZ], [E, -ov, eaveZ], [-E, D + ov, eaveZ], [E, D + ov, eaveZ],
+        [-E, RY, ridgeZ], [E, RY, ridgeZ], ...chimneys.flatMap(ch => ch.top3)], [[-HW, HW]]);
+    sh.hull.forEach(p => track([p[0] + 0.6, p[1] + 0.6]));
+    track([-HW - 1.3 - 0.1, -3.3]);
+    const files = { "close.svg": lod(0, true), "lod0.svg": lod(0), "lod1.svg": lod(1), "lod2.svg": lod(2), "shadow.svg": sh.svg };
+    canvasCheck("inn", c, track.b);
+    writeBuilding(dir, c, CLOSE, files, {
+        displayName: "Inn",
+        description: "Coaching inn in ink and wash, 20 x 10 m: a stone ground floor with a carriage arch under a jettied timber-framed upper floor with flower boxes, a tall slate roof with three dormers and end chimneys, a gable over the arch, a sun sign, a lantern and a hitching rail.",
+        size: { width: 20, depth: 10, height: 13.2 }
+    });
+}
+
+// An anvil in side view, standing at (x, y) on screen, scaled by k: horn to the west, lit top face.
+function bAnvil(x, y, k, level) {
+    const { INK, f, P, polyD } = ink, lw = BLD_LW[level], sh = BLD_SH[level];
+    const T = (pts) => pts.map(([a, b]) => [x + a * k, y + b * k]);
+    const body = `M${P(T([[-0.52, -0.36]])[0])}Q${P(T([[-0.3, -0.42]])[0])} ${P(T([[-0.18, -0.42]])[0])}L${T([[0.38, -0.42], [0.38, -0.31], [0.16, -0.26], [0.13, -0.12], [0.27, -0.06], [0.27, 0], [-0.24, 0], [-0.24, -0.06], [-0.1, -0.12], [-0.13, -0.26]]).map(P).join("L")}Q${P(T([[-0.3, -0.3]])[0])} ${P(T([[-0.52, -0.36]])[0])}Z`;
+    const top = polyD(T([[-0.18, -0.42], [0.38, -0.42], [0.4, -0.47], [-0.15, -0.47]]));
+    let s = bInk(body, lw, [sh[0] * 0.6, sh[1] * 0.5]) + `<path d="${body}" fill="#3b3734"/>`;
+    s += `<path d="${top}" fill="#9a958c" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+    if (level < 2) s += `<path d="${polyD(T([[-0.5, -0.36], [-0.18, -0.41], [0.38, -0.41], [0.38, -0.37], [-0.2, -0.37]]))}" fill="#6f6a64"/><path d="${polyD(T([[0.16, -0.26], [0.38, -0.31], [0.38, -0.36], [0.2, -0.33]]))}" fill="#232120"/>`;
+    return s;
+}
+
+// ---------------------------------------------------------------- SMITHY (2026-12-08)
+// A village smithy: a rubble-stone workshop under a hipped roof of wooden shingles, with an open forge shed
+// beside it under a low lean-to, the hearth's coals glowing in its shade, bellows and a workbench behind, an
+// anvil on a stump and a quench tub at the front, the forge's tall chimney rising through the shed roof, a
+// cart wheel against the wall, a horseshoe over the door and a sign painted with an anvil.
+function smithyInk(dir) {
+    const { INK, f, P, polyD, ringD, scallopRing, hatch, segsD, ellipseD } = ink;
+    const c = { upm: 64, w: 968, h: 688, ax: 416, ay: 570 };
+    const CLOSE = 2, cClose = closeOf(c, CLOSE);
+    const r = rng(74401), r3 = rng(74477), r4 = rng(74443);
+    const track = boundsOf();
+    // True scale: a 6 x 6 m workshop, eaves at 3.5 m, door 1.0 x 2.2 m; the forge shed 4.75 m wide, its front eave at 2.7 m.
+    const X0 = -4.8, X1 = 1.2, D = 6, eaveZ = 3.5, ridgeZ = 6.4, ov = 0.45;
+    const FL = [X0 - ov, -ov, eaveZ], FR = [X1 + ov, -ov, eaveZ], BL = [X0 - ov, D + ov, eaveZ], BR = [X1 + ov, D + ov, eaveZ];
+    const RL = [-2.7, D / 2, ridgeZ], RR = [-0.9, D / 2, ridgeZ];
+    const mat = BPAL.shingle;
+    const roof = bRoof(r, r3, [bSlope([BL, FL, RL], "lit"), bSlope([FR, BR, RR], "shade"), bSlope([FL, FR, RR, RL], "mid")], mat,
+        { id: "rf", kind: "shingle", gauge: 0.32, tileW: 0.26, zBase: eaveZ, moss: 9, hatchSpacing: 0.15 });
+    // the forge shed's lean-to roof, low at the front
+    const S0 = 1.15, S1 = 5.9, SD = 3.4, sFront = 2.7, sBack = 3.25;
+    const lean = bSlope([[S0, -0.5, sFront], [S1, -0.5, sFront], [S1, SD + 0.2, sBack], [S0, SD + 0.2, sBack]], "mid");
+    const lroof = bRoof(r, r3, [lean], mat, { id: "rl", kind: "shingle", gauge: 0.32, tileW: 0.26, zBase: sFront, moss: 5 });
+    const leanZ = (Y) => sFront + (Y + 0.5) / (SD + 0.7) * (sBack - sFront);
+    const chimney = bChimney(r, { x0: 3.3, x1: 4.25, y: 2.2, zBase: leanZ(2.2), zTop: 7.2, depth: 0.8 });
+    for (const p of [...roof.roofD.match(/-?[\d.]+ -?[\d.]+/g)]) track(p.split(" ").map(Number));
+    track(P3(4.25, 3.0, 7.2));
+
+    // ---- Workshop wall: rubble stone, a planked door with a horseshoe over it, a shuttered window
+    const wallTop = P3(0, -ov, eaveZ)[1] + 0.12;
+    const wall = rectD(X0, wallTop, X1, 0);
+    const stones = stoneCourses(r, X0, X1, wallTop, 0, 9, 0.26, 0.42, 0.03);
+    const quoins = [];
+    for (let y = 0, i = 0; y > wallTop + 0.1; y -= 0.38, i++) {
+        const top = Math.max(y - 0.36, wallTop), wide = i % 2 ? 0.36 : 0.58;
+        quoins.push(polyD([[X0, y], [X0 + wide, y - 0.01], [X0 + wide - 0.01, top], [X0, top]]), polyD([[X1, y], [X1 - wide, y - 0.01], [X1 - wide + 0.01, top], [X1, top]]));
+    }
+    const lintel = rectD(-2.75, -2.4, -1.45, -2.2);
+    // a cart wheel leaning on the wall
+    const wh = { cx: 0.45, cy: -0.66, R: 0.62 };
+    const spokes = Array.from({ length: 10 }, (_, i) => { const a = i * Math.PI / 5 + 0.15; return `M${P([wh.cx + Math.cos(a) * 0.1, wh.cy + Math.sin(a) * 0.1])}L${P([wh.cx + Math.cos(a) * (wh.R - 0.1), wh.cy + Math.sin(a) * (wh.R - 0.1)])}`; }).join("");
+    // ---- The forge shed: back wall and floor in the roof's shade, hearth, bellows, workbench
+    const backY = -SD * 0.5;
+    const shedBack = stoneCourses(r, X1, 5.5, -2.9, backY, 4, 0.3, 0.4);
+    const hx0 = 2.8, hx1 = 4.5, hFront = -0.7, hTop = -1.5, hBack = -2.1;
+    const hearthStones = stoneCourses(r, hx0, hx1, hTop, hFront, 3, 0.3, 0.3);
+    const coals = ringD(scallopRing(r, { cx: 3.65, cy: -1.8, R: 0.62, sy: 0.38, size: 0.14, height: 0.35, irregular: 0.2 }));
+    const coalsHot = ringD(scallopRing(r, { cx: 3.6, cy: -1.82, R: 0.4, sy: 0.38, size: 0.1, height: 0.35, irregular: 0.25 }));
+    const coalsCore = ringD(scallopRing(r, { cx: 3.56, cy: -1.84, R: 0.2, sy: 0.4, size: 0.07, height: 0.35, irregular: 0.3 }));
+    const lumps = [];
+    for (let k = 0; k < 30; k++) { const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 0.55; lumps.push(`<circle cx="${f(3.65 + Math.cos(a) * d)}" cy="${f(-1.8 + Math.sin(a) * d * 0.38)}" r="${f(0.018 + r() * 0.022)}" fill="${d < 0.25 ? BPAL.emberHot : d < 0.42 ? BPAL.ember : BPAL.emberDeep}"/>`); }
+    const sparks = [];
+    for (let k = 0; k < 14; k++) sparks.push(`<circle cx="${f(3.2 + r3() * 0.9)}" cy="${f(-1.95 - r3() * 0.2)}" r="${f(0.01 + r3() * 0.014)}"/>`);
+    const bellows = `M4.65 -1.05L5.25 -1.22Q5.3 -1.4 5.25 -1.55L4.65 -1.62Q4.55 -1.35 4.65 -1.05Z`;
+    const interior = rectD(X1, -2.9, 5.5, 0);
+    // ---- Front of the shed: anvil on a stump, quench tub, posts, a coal heap outside
+    const tub = bBarrel(r3, 4.75, 0.32, 0.36, 0.5, "tb");
+    const heap = ringD(scallopRing(r, { cx: 6.25, cy: 0.05, R: 0.55, sy: 0.45, size: 0.16, height: 0.35, irregular: 0.25 }));
+    const heapLumps = [];
+    for (let k = 0; k < 22; k++) { const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 0.45; heapLumps.push(`<circle cx="${f(6.25 + Math.cos(a) * d)}" cy="${f(0.05 + Math.sin(a) * d * 0.45)}" r="${f(0.03 + r() * 0.04)}"/>`); }
+    const anvilEmblem = (cx, cy, level) => bAnvil(cx, cy + 0.17, 0.55, level);
+    const weeds = bWeeds(r, [[X0 + 0.1, 0.05, 0.9], [-0.6, 0.05, 0.6], [5.6, 0.3, 0.8]]);
+    // ---- Drawing
+    function lod(level, close = false) {
+        const lw = BLD_LW[level], sh = BLD_SH[level], detail = level === 0, st = BPAL.stone, wd = BPAL.wood;
+        let s = bInk(wall, lw, sh) + `<path d="${wall}" fill="${level < 2 ? st.mortar : st.mid}"/>`;
+        if (level < 2) {
+            s += stonesSvg(stones, st, level, 0.85, 0.06);
+            s += `<path d="M${f(X0)} ${f(wallTop)}H-1Q-2.5 -1.2 ${f(X0)} -.8Z" fill="${st.lit}" opacity=".25"/>`;
+            s += `<g fill="${st.lit}" stroke="${INK}" stroke-width="${f(level === 0 ? 0.025 : 0.05)}">${quoins.map(d => `<path d="${d}"/>`).join("")}</g>`;
+        }
+        s += bDoor(r3, { x0: -2.6, x1: -1.6, top: -2.2, planks: 4, pal: wd }, level, close, lw);
+        s += `<path d="${lintel}" fill="${wd.mid}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+        if (level < 2) s += `<path d="M-2.22 -2.67A.1 .12 0 1 0 -1.98 -2.67" fill="none" stroke="${INK}" stroke-width=".08"/><path d="M-2.22 -2.67A.1 .12 0 1 0 -1.98 -2.67" fill="none" stroke="${BPAL.ironLit}" stroke-width=".04"/>`;
+        s += bWindow({ x: -4.3, y0: -2.2, w: 0.9, h: 1.1, cols: 2, rows: 2, id: "w1", shutters: BPAL.shutter }, level, close, lw);
+        s += `<path d="${rectD(X0, wallTop, X1, wallTop + 0.3)}" fill="${mat.deep}" opacity="${level < 2 ? 0.38 : 0.45}"/>`;
+        if (detail) s += `<path d="${segsD(hatch(rng(74451), { inside: [[[X0, wallTop], [X1, wallTop], [X1, wallTop + 0.28], [X0, wallTop + 0.28]]], angle: -0.95, spacing: 0.09, drop: 0.25, minLen: 0.05 }))}" stroke="${INK}" stroke-width=".02" opacity=".5"/>`;
+        // cart wheel
+        s += `<circle cx="${f(wh.cx)}" cy="${f(wh.cy)}" r="${f(wh.R)}" fill="none" stroke="${INK}" stroke-width="${f(0.12 + lw * 2)}"/><circle cx="${f(wh.cx)}" cy="${f(wh.cy)}" r="${f(wh.R)}" fill="none" stroke="${wd.mid}" stroke-width=".12"/>`;
+        if (level < 2) s += `<path d="${spokes}" stroke="${INK}" stroke-width="${f(0.06 + lw * 2)}"/><path d="${spokes}" stroke="${wd.lit}" stroke-width=".06"/><circle cx="${f(wh.cx)}" cy="${f(wh.cy)}" r="${f(wh.R)}" fill="none" stroke="${BPAL.iron}" stroke-width=".035" transform="translate(0 .01)"/>`;
+        s += `<circle cx="${f(wh.cx)}" cy="${f(wh.cy)}" r=".13" fill="${wd.shade}" stroke="${INK}" stroke-width="${f(lw)}"/>\n`;
+        // ---- forge shed interior
+        s += `<path d="${interior}" fill="#4f4134"/>`;
+        s += `<path d="${rectD(X1, -2.9, 5.5, backY)}" fill="${st.mortar}"/>`;
+        if (level < 2) s += stonesSvg(shedBack, st, level, 0.6);
+        s += `<path d="M${f(X1)} ${f(backY)}H5.5" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+        // workbench with tools against the back wall
+        s += `<path d="${rectD(1.55, -1.62, 2.6, -1.12)}" fill="${wd.shade}" stroke="${INK}" stroke-width="${f(lw)}"/><path d="${rectD(1.5, -1.78, 2.65, -1.62)}" fill="${wd.lit}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+        if (level < 2) s += `<path d="M1.7 -1.78L2.0 -1.92M1.85 -1.86H1.92M2.25 -1.78L2.5 -1.95M2.43 -1.98L2.57 -1.9" stroke="${BPAL.iron}" stroke-width=".05"/>`;
+        // hearth
+        const hearthFront = rectD(hx0, hTop, hx1, hFront);
+        s += bInk(hearthFront + rectD(hx0, hBack, hx1, hTop), lw, sh) + `<path d="${hearthFront}" fill="${st.mortar}"/>`;
+        if (level < 2) s += stonesSvg(hearthStones, st, level, 0.8);
+        s += `<path d="${rectD(hx0, hBack, hx1, hTop)}" fill="${st.lit}" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+        s += `<path d="${bellows}" fill="#5a3f2c" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+        if (level < 2) s += `<path d="M4.7 -1.25L5.2 -1.33M4.7 -1.42L5.2 -1.44" stroke="${INK}" stroke-width=".02" opacity=".7"/><path d="M5.25 -1.38H5.45" stroke="${BPAL.iron}" stroke-width=".05"/>`;
+        // the roof's shade over the shed, lighter only at the front edge
+        s += `<path d="${rectD(X1, -2.9, 5.5, -0.35)}" fill="#120d09" opacity="${level < 2 ? 0.42 : 0.5}"/>`;
+        // the coals' glow: on the back wall and round the hearth, then the coals themselves
+        if (level < 2) for (const [rx, ry, o] of [[1.5, 0.75, 0.1], [1.1, 0.55, 0.12], [0.75, 0.38, 0.14]]) s += `<path d="${ellipseD(3.65, -1.95, rx, ry)}" fill="${BPAL.ember}" opacity="${o}"/>`;
+        s += `<path d="${coals}" fill="${level < 2 ? "#2a211b" : BPAL.emberDeep}"/>`;
+        if (level < 2) s += `<path d="${coalsHot}" fill="${BPAL.emberDeep}"/><path d="${coalsCore}" fill="${BPAL.ember}"/>`;
+        if (detail) s += `<g stroke="${INK}" stroke-width=".008" stroke-opacity=".5">${lumps.join("")}</g><path d="${coals}" fill="none" stroke="${INK}" stroke-width=".02" opacity=".6"/>`;
+        else if (level === 1) s += `<path d="${coalsCore}" transform="translate(-.02 0) scale(1)" fill="${BPAL.emberHot}" opacity=".6"/>`;
+        if (close) s += `<g fill="${BPAL.emberHot}">${sparks.join("")}</g>`;
+        // anvil on its stump and the quench tub, in the light at the front
+        s += `<path d="M2.02 .02V-.38A.3 .14 0 0 1 2.62 -.38V.02A.3 .14 0 0 1 2.02 .02Z" fill="${wd.mid}" stroke="${INK}" stroke-width="${f(lw * 1.2)}"/><ellipse cx="2.32" cy="-.38" rx=".3" ry=".14" fill="#b39468" stroke="${INK}" stroke-width="${f(lw)}"/>`;
+        if (level < 2) s += `<path d="M2.02 .02V-.38A.3 .14 0 0 0 2.15 -.26V.12A.3 .14 0 0 1 2.02 .02Z" fill="${wd.lit}"/><path d="M2.52 -.28V.1" stroke="${wd.shade}" stroke-width=".12"/>`;
+        s += bAnvil(2.3, -0.4, 1.0, level);
+        s += tub(level, close);
+        s += `<ellipse cx="4.75" cy="-.18" rx=".3" ry=".15" fill="${BPAL.water}"/>`;
+        if (level < 2) s += `<path d="M4.55 -.2Q4.7 -.25 4.82 -.21" fill="none" stroke="${BPAL.waterLit}" stroke-width=".03"/><path d="M4.8 -.2L5.15 -.62" stroke="${BPAL.iron}" stroke-width=".04"/>`;
+        // posts holding the shed roof
+        for (const x of [1.28, 5.42]) {
+            const p = rectD(x - 0.1, -2.35, x + 0.1, 0.18);
+            s += bInk(p, lw, sh) + `<path d="${p}" fill="${wd.mid}"/>` + (level < 2 ? `<path d="${rectD(x - 0.1, -2.35, x - 0.04, 0.18)}" fill="${wd.lit}"/>` : "");
+        }
+        if (level < 2) s += `<path d="M1.38 -1.85L1.85 -2.35M5.32 -1.85L4.85 -2.35" stroke="${INK}" stroke-width="${f(0.08 + lw * 2)}"/><path d="M1.38 -1.85L1.85 -2.35M5.32 -1.85L4.85 -2.35" stroke="${wd.mid}" stroke-width=".08"/>`;
+        s += "\n";
+        // ---- roofs: the shed's lean-to first, the workshop's roof over its end
+        s += lroof.paint(level, close);
+        const lf = P3(S0, -0.5, sFront);
+        const lfascia = rectD(S0, lf[1], S1, lf[1] + 0.14);
+        s += bInk(lfascia, lw, sh, 1.5) + `<path d="${lfascia}" fill="${wd.mid}"/>`;
+        s += roof.paint(level, close);
+        const fa = P3(FL[0], -ov, eaveZ), fb = P3(FR[0], -ov, eaveZ);
+        const fascia = rectD(fa[0] + 0.3, fa[1], fb[0] - 0.3, fa[1] + 0.12);
+        s += bInk(fascia, lw, sh, 1.5) + `<path d="${fascia}" fill="${wd.mid}"/>`;
+        // the forge chimney through the shed roof
+        s += chimney.paint(level, close, "rl");
+        // ---- sign, coal heap, weeds
+        s += bSign({ x: X0, y: -2.5, dir: -1, len: 1.05, bw: 0.82, bh: 0.62, board: { lit: "#a38a64", mid: "#7c6446", shade: "#574530" }, emblem: anvilEmblem }, level, close);
+        s += bInk(heap, lw, sh) + `<path d="${heap}" fill="#2c2825"/>`;
+        if (level < 2) s += `<g fill="#4a4541">${heapLumps.join("")}</g>`;
+        s += weeds(level);
+        return doc(close ? cClose : c, s, roof.defs + lroof.defs);
+    }
+    const sh = bShadow(c, [[X0, 0, 0], [X1, 0, 0], [X0, D, 0], [X1, D, 0], FL, FR, BL, BR, RL, RR, [S1, -0.5, sFront], [S1, SD + 0.2, sBack], [S1, -0.5, 0], [S1, SD, 0], ...chimney.top3], [[X0, X1]]);
+    sh.hull.forEach(p => track([p[0] + 0.6, p[1] + 0.6]));
+    track([X0 - 1.05 - 0.45, -2.2]);
+    const files = { "close.svg": lod(0, true), "lod0.svg": lod(0), "lod1.svg": lod(1), "lod2.svg": lod(2), "shadow.svg": sh.svg };
+    canvasCheck("smithy", c, track.b);
+    writeBuilding(dir, c, CLOSE, files, {
+        displayName: "Smithy",
+        description: "Village smithy in ink and wash, 10.7 x 6 m: a rubble-stone workshop under a shingled hip roof and an open forge shed beside it, coals glowing on the hearth, bellows, an anvil on a stump, a quench tub, a tall forge chimney, a cart wheel and an anvil sign.",
+        size: { width: 10.7, depth: 6, height: 7.2 }
+    });
+}
+
+// ---------------------------------------------------------------- WHEAT (2026-12-08)
+// A patch of ripe standing wheat, 4 x 3 m and about 1.05 m tall: its top a sea of ears leaning in the wind with
+// broad lighter waves through it, ears standing up along its back edge, and the front a face of straw-gold
+// stalks darkening toward the ground. The outline is rounded and ragged, so patches brushed side by side or
+// scattered over a polygon join into a field.
+function wheatInk(dir) {
+    const { INK, f, P, polyD, taperStroke } = ink;
+    const c = { upm: 64, w: 324, h: 204, ax: 148, ay: 124 };
+    const CLOSE = 2, cClose = closeOf(c, CLOSE);
+    const r = rng(75501), r3 = rng(75577);
+    const track = boundsOf();
+    const pal = { pale: "#f3e3a4", lit: "#e4c46d", mid: "#c9a14e", shade: "#9b7a3a", deep: "#6a5329", green: "#8a8c46" };
+    const HX = 1.95, HY = 1.4, H = 1.0;
+    const nz = ink.ringNoise(r);
+    // how far out a plan point lies: 0 at the centre, 1 on the patch's lumpy rim
+    const edge = (X, Y) => {
+        const k = 1 + 0.12 * nz(Math.atan2(Y / HY, X / HX)), n = 3.2;
+        return ((Math.abs(X) / (HX * k)) ** n + (Math.abs(Y) / (HY * k)) ** n) ** (1 / n);
+    };
+    const wind = (X, Y) => 0.5 + 0.5 * Math.sin(X * 1.7 + Y * 1.1 + 0.6) * Math.cos(X * 0.6 - Y * 1.9);
+    const toneOf = (v) => v > 0.8 ? "pale" : v > 0.52 ? "lit" : v > 0.28 ? "mid" : "shade";
+    // Tufts: clumps of stalks scattered over the footprint, spaced wider and dropping out toward the rim, so the
+    // patch breaks up into separate clumps with ground showing between them at its edges.
+    function layout(rr, dMin, dEdge) {
+        const pts = [];
+        for (let k = 0; k < 9000; k++) {
+            const X = (rr() * 2 - 1) * HX * 1.15, Y = (rr() * 2 - 1) * HY * 1.15, e = edge(X, Y);
+            if (e > 1 || (e > 0.7 && rr() < (e - 0.7) * 1.7)) continue;
+            const d = dMin + (dEdge - dMin) * Math.max(0, e - 0.45) / 0.55;
+            if (pts.some(p => Math.hypot(p.X - X, p.Y - Y) < d)) continue;
+            pts.push({ X, Y, e });
+        }
+        return pts.sort((a, b) => b.Y - a.Y);
+    }
+    // One clump: stalks fanning out of a pinched foot, leaning with the wind, each ending in an ear. Its stalks
+    // are lit on the left and shaded on the right; a faint dark core behind them gives the clump some body.
+    function tuft(rr, t, o) {
+        const h = H * (0.8 + rr() * 0.28) * (1 - 0.2 * Math.max(0, t.e - 0.6));
+        const lean = 0.05 + (wind(t.X, t.Y) - 0.5) * 0.14 + (rr() - 0.5) * 0.08;
+        const b = P3(t.X, t.Y, 0), w0 = o.w0 * (0.8 + rr() * 0.4), w1 = o.w1 * (0.8 + rr() * 0.4), yTop = b[1] - h * 0.94;
+        const core = polyD([[b[0] - w0 * 0.8, b[1]], [b[0] + lean - w1 * 0.55, yTop + 0.12], [b[0] + lean + w1 * 0.55, yTop + 0.12], [b[0] + w0 * 0.8, b[1]]]);
+        // the far levels' simple shape: a fan with a ragged top
+        const tips = [];
+        const nt = Math.max(4, Math.round(w1 * 2 / 0.06));
+        for (let i = 0; i <= nt; i++) { const q = i / nt; tips.push([b[0] + lean - w1 + 2 * w1 * q, yTop - Math.sin(Math.PI * q) * 0.05 - (i % 2 ? 0.02 + rr() * 0.08 : 0)]); }
+        const fan = polyD([[b[0] - w0, b[1]], ...tips, [b[0] + w0, b[1]]]);
+        tips.forEach(track); track(b);
+        const v = 0.5 - 0.2 * t.X / HX + 0.3 * (wind(t.X, t.Y) - 0.5) + (rr() - 0.5) * 0.25;
+        return { ...t, b, h, lean, w0, w1, yTop, core, fan, tone: v > 0.6 ? "lit" : v > 0.33 ? "mid" : "shade" };
+    }
+    // a clump's stalks, back ones first, each with its ear
+    function stalks(rr, T, n, len) {
+        const out = [];
+        const order = Array.from({ length: n }, (_, i) => i).sort(() => rr() - 0.5);
+        for (const i of order) {
+            const q = (i + 0.2 + rr() * 0.6) / n, x0 = T.b[0] + (q - 0.5) * 2 * T.w0, x1 = T.b[0] + T.lean + (q - 0.5) * 2 * T.w1 * 1.1;
+            const y1 = T.yTop + 0.08 - rr() * 0.16, cx = (x0 + x1) / 2 + (q - 0.5) * 0.04 + T.lean * 0.3, cy = (T.b[1] + y1) / 2;
+            const a = Math.atan2(y1 - cy, x1 - cx) + 0.08 + (rr() - 0.5) * 0.25, L = len * (0.8 + rr() * 0.4);
+            const v = 0.55 - 0.2 * T.X / HX + 0.1 * T.Y / HY + 0.4 * (wind(T.X, T.Y) - 0.5) + (q < 0.4 ? 0.15 : q > 0.65 ? -0.15 : 0) + (rr() - 0.5) * 0.3;
+            out.push({ d: `M${P([x0, T.b[1]])}Q${P([cx, cy])} ${P([x1, y1])}`, st: q < 0.4 ? "lit" : q > 0.65 ? "shade" : "mid", ear: { p: [x1, y1], a, L, t: toneOf(v) } });
+            track([x1 + Math.cos(a) * L, y1 + Math.sin(a) * L]);
+        }
+        return out;
+    }
+    function leaves(rr, T) {
+        let d = "";
+        for (let k = 0; k < 2; k++) {
+            if (rr() < 0.4) continue;
+            const sg = k ? 1 : -1, x = T.b[0] + sg * T.w0 * 0.5, y = T.b[1] - 0.1 - rr() * 0.15, Lf = 0.22 + rr() * 0.12;
+            d += taperStroke([[x, y + 0.08], [x + sg * 0.07, y - Lf * 0.55], [x + sg * 0.2, y - Lf * 0.75]], 0.03, (q) => 1 - q * 0.8);
+        }
+        return d;
+    }
+    const spindle = (e, w) => taperStroke([e.p, [e.p[0] + Math.cos(e.a) * e.L * 0.5, e.p[1] + Math.sin(e.a) * e.L * 0.5], [e.p[0] + Math.cos(e.a) * e.L, e.p[1] + Math.sin(e.a) * e.L]], w, (q) => Math.sin(Math.PI * Math.min(1, 0.12 + q * 0.92)) ** 0.55);
+
+    // the detailed levels share one layout (so switching between them doesn't jump); the far levels use fewer,
+    // bigger clumps
+    const near = layout(r, 0.34, 0.52).map(t => tuft(r, t, { w0: 0.065, w1: 0.2 }));
+    for (const T of near) { T.s0 = stalks(r, T, 7, 0.2); T.lv = leaves(r, T); T.sC = stalks(r3, T, 10, 0.19); }
+    const far = layout(rng(75533), 0.5, 0.7).map(t => tuft(r, t, { w0: 0.09, w1: 0.28 }));
+    for (const T of far) T.s1 = stalks(r, T, 5, 0.26);
+    // painted in bands from back to front
+    const bands = (list) => { const m = new Map(); for (const T of list) { const k = Math.floor(T.Y / 0.15); if (!m.has(k)) m.set(k, []); m.get(k).push(T); } return [...m.entries()].sort((a, b) => b[0] - a[0]).map(e => e[1]); };
+    const nearBands = bands(near), farBands = bands(far);
+
+    // close-up ear: a spindle with its grain rows ticked in, awns streaming from it (defined once, coloured per use)
+    let ticks = "", awns = "";
+    for (let i = 0; i < 6; i++) {
+        const x = 0.22 + i * 0.12, hw = 0.15 * Math.sin(Math.PI * Math.min(1, 0.12 + x * 0.92)) ** 0.55;
+        ticks += `M${P([x, 0])}L${P([x - 0.07, -hw * 0.9])}M${P([x, 0])}L${P([x - 0.07, hw * 0.9])}`;
+        awns += `M${P([x, -hw * 0.8])}L${P([x + 0.55, -hw * 0.8 - 0.12])}M${P([x + 0.03, hw * 0.8])}L${P([x + 0.58, hw * 0.8 + 0.1])}`;
+    }
+    const unit = taperStroke([[0, 0], [0.5, 0], [1, 0]], 0.3, (q) => Math.sin(Math.PI * Math.min(1, 0.12 + q * 0.92)) ** 0.55);
+    const closeDefs = `<g id="ea"><path d="${awns}" fill="none" stroke="#d2b976" stroke-width=".025" opacity=".55"/><path d="${unit}" stroke="${INK}" stroke-width=".04" stroke-opacity=".5"/><path d="${ticks}" fill="none" stroke="${INK}" stroke-width=".03" opacity=".25"/></g>`;
+    const earFill = { pale: pal.pale, lit: pal.lit, mid: pal.mid, shade: pal.shade };
+    const stalkCol = { lit: pal.lit, mid: pal.mid, shade: pal.shade };
+    const fanFill = { lit: pal.lit, mid: pal.mid, shade: pal.shade };
+
+    function lod(level, close = false) {
+        const list = level === 0 ? near : far;
+        // stalk width and the ink showing either side of it, per level
+        const sw = close ? 0.018 : level === 0 ? 0.024 : 0.042, iw = close ? 0.016 : level === 0 ? 0.02 : 0.032;
+        let s = "";
+        // each clump's shadow on the ground at its foot
+        if (level < 2) s += `<path d="${list.map(T => ink.ellipseD(T.b[0] + 0.12, T.b[1] + 0.02, 0.2, 0.06)).join("")}" fill="#000" opacity=".09"/>`;
+        if (level === 2) {
+            // far away: each clump a simple fan, inked as one silhouette
+            s += `<path d="${far.map(T => T.fan).join("")}" fill="${INK}" stroke="${INK}" stroke-width="${f(SMALL_LW[2] * 0.9)}"/>`;
+            for (const band of farBands) for (const t of ["lit", "mid", "shade"]) { const g = band.filter(T => T.tone === t); if (g.length) s += `<path d="${g.map(T => T.fan).join("")}" fill="${fanFill[t]}"/>`; }
+            return doc(c, s, "");
+        }
+        for (const band of level === 0 ? nearBands : farBands) {
+            const sts = band.flatMap(T => close ? T.sC : level === 0 ? T.s0 : T.s1);
+            s += `<path d="${band.map(T => T.core).join("")}" fill="${pal.deep}" opacity=".45"/>`;
+            if (level === 0) { const lv = band.map(T => T.lv).join(""); if (lv) s += `<path d="${lv}" fill="${pal.green}" stroke="${INK}" stroke-width=".008" stroke-opacity=".5"/>`; }
+            s += `<path d="${sts.map(x => x.d).join("")}" fill="none" stroke="${INK}" stroke-width="${f(sw + iw)}" stroke-linecap="round"/>`;
+            for (const t of ["shade", "mid", "lit"]) { const d = sts.filter(x => x.st === t).map(x => x.d).join(""); if (d) s += `<path d="${d}" fill="none" stroke="${stalkCol[t]}" stroke-width="${f(sw)}" stroke-linecap="round"/>`; }
+            const es = sts.map(x => x.ear);
+            if (close) {
+                for (const t of ["shade", "mid", "lit", "pale"]) {
+                    const u = es.filter(e => e.t === t).map(e => ink.useAt("ea", e.p[0], e.p[1], e.a, e.L)).join("");
+                    if (u) s += `<g fill="${earFill[t]}">${u}</g>`;
+                }
+            } else {
+                const w = level === 0 ? 0.055 : 0.08;
+                s += `<path d="${es.map(e => spindle(e, w)).join("")}" fill="${INK}" stroke="${INK}" stroke-width="${f(iw)}"/>`;
+                for (const t of ["shade", "mid", "lit", "pale"]) { const d = es.filter(e => e.t === t).map(e => spindle(e, w)).join(""); if (d) s += `<path d="${d}" fill="${earFill[t]}"/>`; }
+            }
+            s += "\n";
+        }
+        return doc(close ? cClose : c, s, close ? closeDefs : "");
+    }
+    function shadow() {
+        const pts = [...near.map(T => SUN3(T.X, T.Y, T.h)), ...near.map(T => SUN3(T.X, T.Y, 0))];
+        const h = hull2(pts);
+        h.forEach(p => track([p[0] + 0.3, p[1] + 0.3]));
+        return doc(c, softShadow(polyD(h), 0.3, [0.24, 0.18, 0.12, 0.07, 0.03], 0.07), AG_DEFS);
+    }
+    const files = { "close.svg": lod(0, true), "lod0.svg": lod(0), "lod1.svg": lod(1), "lod2.svg": lod(2), "shadow.svg": shadow() };
+    canvasCheck("wheat", c, track.b);
+    writeTree(dir, c, CLOSE, files, {
+        displayName: "Wheat",
+        description: "Patch of ripe standing wheat in ink and wash: about 4 x 3 m and 1 m tall, loose clumps of straw-gold stalks fanning from the ground, each stalk ending in an ear leaning a little in the wind, thinning out to separate clumps at the edge. Brush or fill side by side for a field.",
+        size: { width: 4, depth: 3, height: 1.1 }
+    }, [200, 80, 24]);
+}
+
+// ---------------------------------------------------------------- PUMPKIN PATCH (2026-12-08)
+// A pumpkin patch on a bed of dark soil: big lobed leaves on stalks over trailing vines, a few yellow blossoms,
+// and ribbed pumpkins of different sizes (orange, one green, one pale) lying among them.
+function pumpkinInk(dir) {
+    const { INK, f, P, polyD, mix, scallopRing, ringD, ringPoly, taperStroke, ellipseD, bezier, hatch, segsD } = ink;
+    const c = { upm: 64, w: 288, h: 136, ax: 128, ay: 64 };
+    const CLOSE = 2, cClose = closeOf(c, CLOSE);
+    const r = rng(76601), r3 = rng(76677);
+    const track = boundsOf();
+    const pal = {
+        soil: "#6b5238", soilDark: "#4b3926", soilLit: "#8a6d4d",
+        leafDeep: "#2f4424", leafShade: "#46632f", leaf: "#5f7f39", leafLit: "#88a24d", vein: "#a9bd6e", vine: "#5b7432",
+        orange: { lit: "#e8a04a", mid: "#c9772d", shade: "#92521f", deep: "#653615" },
+        green: { lit: "#9aa75a", mid: "#6e7d3b", shade: "#4b5829", deep: "#33401c" },
+        cream: { lit: "#f0e4c2", mid: "#d6c597", shade: "#a8966a", deep: "#7a6a47" },
+        stem: "#6e6a33", flower: "#f0bf3a", flowerShade: "#c98d22"
+    };
+    const G = (X, Y) => [X, -0.5 * Y]; // ground plane
+    // soil bed
+    const bed = scallopRing(r, { cx: 0, cy: 0, R: 1.75, sy: 0.36, size: 0.3, height: 0.15, irregular: 0.18 });
+    const bedD = ringD(bed);
+    ringPoly(bed).forEach(track);
+    const clods = [];
+    for (let k = 0; k < 40; k++) { const a = r() * TAU, d = Math.sqrt(r()) * 1.6; clods.push([Math.cos(a) * d, Math.sin(a) * d * 0.34, 0.02 + r() * 0.03]); }
+    // vines from the crown out along the ground
+    const vines = [[0.1, 0.05, -1.5, 0.25], [0.1, 0.05, 1.55, -0.1], [0.1, 0.05, -0.5, 0.5], [0.1, 0.05, 0.9, 0.5], [0.1, 0.05, 0.2, -0.55]].map(([x0, y0, x1, y1]) => {
+        const m = [(x0 + x1) / 2 + (r() - 0.5) * 0.4, (y0 + y1) / 2 + (r() - 0.5) * 0.2];
+        return bezier([x0, y0], [m[0] - 0.2, m[1] + 0.1], [m[0] + 0.2, m[1] - 0.1], [x1, y1], 10);
+    });
+    const vineD = vines.map(v => taperStroke(v, 0.04, (t) => 1 - t * 0.6)).join("");
+    // leaves: palmate, five shallow lobes, serrated; each on a stalk, tilted toward the sky
+    const leafShape = (rr, cx, cy, R, rot) => {
+        const pts = [];
+        for (let i = 0; i < 40; i++) {
+            const th = i / 40 * TAU, lobe = 0.7 + 0.3 * Math.abs(Math.cos(2.5 * (th - Math.PI / 2))) ** 1.5, notch = 1 - 0.4 * Math.exp(-((Math.cos(th - Math.PI / 2) - 1) ** 2) * 40);
+            const rad = R * lobe * notch * (1 + (rr() - 0.5) * 0.05), a = th + rot;
+            pts.push([cx + Math.cos(a) * rad, cy + Math.sin(a) * rad * 0.62]);
+        }
+        return pts;
+    };
+    const leafSpec = [];
+    for (const v of vines) for (const t of [0.3, 0.6, 0.9]) { const p = v[Math.round(t * 10)]; leafSpec.push([p[0] + (r() - 0.5) * 0.15, p[1] + (r() - 0.5) * 0.1]); }
+    leafSpec.push([-0.2, 0.3], [0.45, 0.32], [-0.9, -0.15], [0.95, 0.15], [-0.5, -0.75], [0.75, -0.65], [-1.35, -0.3]);
+    const leaves = leafSpec.map(([X, Y]) => {
+        const Z = 0.22 + r() * 0.22, R = 0.2 + r() * 0.11, rot = (r() - 0.5) * 0.7;
+        const base = G(X, Y), ctr = [base[0] + (r() - 0.5) * 0.06, base[1] - Z];
+        const poly = leafShape(r, ctr[0], ctr[1], R, rot);
+        const ring = scallopAlong(r, poly, { size: 0.045, height: 0.28, jitter: 0.006 });
+        const tilt = r() - 0.5 + rot * 0.6;
+        const tone = tilt < -0.15 ? "lit" : tilt > 0.25 ? "shade" : "mid";
+        const stalk = taperStroke([base, [base[0] + (ctr[0] - base[0]) * 0.5 + 0.02, base[1] + (ctr[1] - base[1]) * 0.5], [ctr[0], ctr[1] + R * 0.5]], 0.03, () => 1);
+        const veins = Array.from({ length: 5 }, (_, i) => { const a = -Math.PI / 2 + (i - 2) * 0.62 + rot, L = R * 0.8; return `M${P([ctr[0], ctr[1] + R * 0.3])}L${P([ctr[0] + Math.cos(a) * L, ctr[1] + R * 0.3 + Math.sin(a) * L * 0.62])}`; }).join("");
+        const litPatch = ringD(scallopAlong(r, poly.map(p => [ctr[0] - 0.03 + (p[0] - ctr[0]) * 0.62, ctr[1] - 0.025 + (p[1] - ctr[1]) * 0.62]), { size: 0.06, height: 0.25 }));
+        ringPoly(ring).forEach(track);
+        return { Y, d: ringD(ring), poly: ringPoly(ring), tone, stalk, veins, litPatch, ctr, R, Z };
+    });
+    // pumpkins: [X, Y, R, palette]
+    const pumpkins = [[-0.7, -0.2, 0.34, "orange"], [0.6, 0.05, 0.4, "orange"], [0.05, -0.75, 0.27, "orange"], [-1.2, 0.45, 0.22, "green"], [1.2, -0.55, 0.21, "cream"], [-0.15, 0.7, 0.2, "orange"]].map(([X, Y, R, k]) => {
+        const base = G(X, Y), rx = R, ry = R * 0.74, cx = base[0], cy = base[1] - ry * 0.92;
+        const body = ellipseD(cx, cy, rx, ry);
+        const ribs = [-2, -1, 0, 1, 2].map(j => `M${P([cx, cy - ry * 0.78])}Q${P([cx + j * rx * 0.55, cy])} ${P([cx + j * rx * 0.1, cy + ry * 0.96])}`).join("");
+        const lit = ellipseD(cx - rx * 0.42, cy - ry * 0.05, rx * 0.42, ry * 0.88), shade = ellipseD(cx + rx * 0.5, cy + ry * 0.05, rx * 0.45, ry * 0.9);
+        const stem = taperStroke([[cx, cy - ry * 0.72], [cx + 0.02, cy - ry * 0.72 - 0.06], [cx + 0.07 * (r() < 0.5 ? -1 : 1), cy - ry * 0.72 - 0.11]], 0.05, (t) => 1 - t * 0.4);
+        [[cx - rx, cy - ry], [cx + rx, cy + ry]].forEach(track);
+        return { Y, X, R, k, cx, cy, rx, ry, body, ribs, lit, shade, stem, glint: `M${P([cx - rx * 0.62, cy - ry * 0.25])}Q${P([cx - rx * 0.55, cy - ry * 0.6])} ${P([cx - rx * 0.3, cy - ry * 0.72])}` };
+    });
+    // a few blossoms: five-pointed yellow trumpets
+    const blossoms = [[-0.45, 0.1], [1.0, 0.32], [0.35, -0.4]].map(([X, Y]) => {
+        const p = G(X, Y), cy = p[1] - 0.18;
+        let d = "";
+        for (let i = 0; i < 5; i++) { const a = i * TAU / 5 - Math.PI / 2; d += `${i ? "L" : "M"}${P([p[0] + Math.cos(a) * 0.07, cy + Math.sin(a) * 0.05])}L${P([p[0] + Math.cos(a + TAU / 10) * 0.035, cy + Math.sin(a + TAU / 10) * 0.025])}`; }
+        return { Y, d: d + "Z", cx: p[0], cy };
+    });
+    // close-up: curling tendrils and straw mulch on the soil
+    const tendrils = [];
+    for (const v of vines) for (const t of [0.45, 0.8]) {
+        const p = v[Math.round(t * 10)], pts = [];
+        for (let i = 0; i <= 14; i++) { const a = i * 0.7, rad = 0.07 * (1 - i / 16); pts.push([p[0] + 0.05 + Math.cos(a) * rad + i * 0.004, p[1] - 0.03 + Math.sin(a) * rad * 0.6]); }
+        tendrils.push("M" + pts.map(P).join("L"));
+    }
+    const mulch = [];
+    for (let k = 0; k < 70; k++) { const a = r3() * TAU, d = Math.sqrt(r3()) * 1.6, x = Math.cos(a) * d, y = Math.sin(a) * d * 0.34, b = r3() * Math.PI, L = 0.04 + r3() * 0.05; mulch.push(`M${P([x - Math.cos(b) * L, y - Math.sin(b) * L * 0.5])}L${P([x + Math.cos(b) * L, y + Math.sin(b) * L * 0.5])}`); }
+    const items = [...leaves.map(l => ({ Y: l.Y, kind: "leaf", o: l })), ...pumpkins.map(p => ({ Y: p.Y - 0.12, kind: "pumpkin", o: p })), ...blossoms.map(b => ({ Y: b.Y - 0.05, kind: "flower", o: b }))].sort((a, b) => b.Y - a.Y);
+
+    function lod(level, close = false) {
+        const lw = SMALL_LW[level] * 0.7, sh = SMALL_SH[level];
+        const tr = (v) => `translate(${f(v[0])} ${f(v[1])})`;
+        let s = `<path d="${bedD}" fill="${pal.soil}" stroke="${INK}" stroke-width="${f(lw)}" stroke-opacity=".5"/>`;
+        if (level < 2) s += `<path d="${ringD(scallopRing(rng(76611), { cx: 0.25, cy: 0.06, R: 1.35, sy: 0.3, size: 0.3, height: 0.15, irregular: 0.25 }))}" fill="${pal.soilDark}" opacity=".5"/>`;
+        if (level === 0) s += `<g fill="${pal.soilLit}">${clods.map(([x, y, rr]) => `<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(rr * 1.4)}" ry="${f(rr)}"/>`).join("")}</g>`;
+        if (close) s += `<path d="${mulch.join("")}" stroke="#c7ad73" stroke-width=".012" opacity=".8"/>`;
+        s += `<path d="${vineD}" fill="${pal.vine}" stroke="${INK}" stroke-width="${f(lw * 0.6)}"/>`;
+        if (close) s += `<path d="${tendrils.join("")}" fill="none" stroke="${pal.vine}" stroke-width=".012"/>`;
+        const leafFill = { lit: pal.leafLit, mid: pal.leaf, shade: pal.leafShade };
+        for (const it of items) {
+            const o = it.o;
+            if (it.kind === "leaf") {
+                if (level === 2 && o.R < 0.24) continue;
+                if (level < 2) s += `<path d="${o.stalk}" fill="${pal.vine}" stroke="${INK}" stroke-width="${f(lw * 0.5)}"/>`;
+                s += `<path d="${o.d}" fill="${INK}" stroke="${INK}" stroke-width="${f(lw * 2)}"/><path d="${o.d}" transform="${tr([sh[0] * 0.6, sh[1] * 0.6])}" fill="${INK}"/>`;
+                s += `<path d="${o.d}" fill="${leafFill[o.tone]}"/>`;
+                if (level < 2) s += `<path d="${o.litPatch}" fill="${o.tone === "shade" ? pal.leaf : pal.leafLit}" opacity="${o.tone === "lit" ? 0.5 : 0.45}"/>`;
+                if (level === 0) s += `<path d="${o.veins}" stroke="${o.tone === "shade" ? pal.leafLit : pal.vein}" stroke-width="${close ? ".01" : ".014"}" opacity=".8"/>`;
+                if (level === 0 && o.tone === "shade") s += `<path d="${segsD(hatch(rng(Math.round(o.ctr[0] * 999) + 7), { inside: [o.poly], angle: -0.95, spacing: close ? 0.025 : 0.04, drop: 0.3, minLen: 0.03 }))}" stroke="${INK}" stroke-width=".01" opacity=".45"/>`;
+            } else if (it.kind === "pumpkin") {
+                const pk = pal[o.k];
+                s += `<ellipse cx="${f(o.cx + 0.03)}" cy="${f(o.cy + o.ry * 0.85)}" rx="${f(o.rx * 0.95)}" ry="${f(o.ry * 0.3)}" fill="#000" opacity=".3"/>`;
+                s += `<path d="${o.body}" fill="${INK}" stroke="${INK}" stroke-width="${f(lw * 2.2)}"/><path d="${o.body}" transform="${tr([sh[0] * 0.7, sh[1] * 0.7])}" fill="${INK}"/><path d="${o.body}" fill="${pk.mid}"/>`;
+                if (level < 2) {
+                    s += `<clipPath id="pk${pumpkins.indexOf(o)}"><path d="${o.body}"/></clipPath><g clip-path="url(#pk${pumpkins.indexOf(o)})"><path d="${o.lit}" fill="${pk.lit}"/><path d="${o.shade}" fill="${pk.shade}"/></g>`;
+                    s += `<path d="${o.ribs}" fill="none" stroke="${pk.deep}" stroke-width="${level === 0 ? ".018" : ".03"}" opacity=".8"/>`;
+                    if (level === 0) s += `<path d="${o.glint}" fill="none" stroke="#fff3d6" stroke-width=".02" opacity=".7"/>`;
+                }
+                s += `<ellipse cx="${f(o.cx)}" cy="${f(o.cy - o.ry * 0.74)}" rx="${f(o.rx * 0.18)}" ry="${f(o.ry * 0.08)}" fill="${pk.deep}"/>`;
+                s += `<path d="${o.stem}" fill="${pal.stem}" stroke="${INK}" stroke-width="${f(lw * 0.7)}"/>`;
+            } else if (level < 2) {
+                s += `<path d="${o.d}" fill="${pal.flower}" stroke="${INK}" stroke-width="${f(lw * 0.6)}"/><circle cx="${f(o.cx + 0.008)}" cy="${f(o.cy + 0.006)}" r=".018" fill="${pal.flowerShade}"/>`;
+            }
+        }
+        return doc(close ? cClose : c, s + "\n");
+    }
+    function shadow() {
+        let d = "";
+        for (const l of leaves) { const p = SUN3(l.ctr[0], -2 * (l.ctr[1] + l.Z), l.Z); d += ellipseD(p[0], p[1], l.R * 0.9, l.R * 0.5); track([p[0] + l.R + 0.15, p[1] + l.R * 0.5 + 0.15]); }
+        for (const pk of pumpkins) { const p = SUN3(pk.X, pk.Y, pk.ry); d += ellipseD(p[0], p[1], pk.rx * 1.05, pk.ry * 0.7); track([p[0] + pk.rx + 0.15, p[1] + pk.ry + 0.15]); }
+        return doc(c, softShadow(d, 0.36, [0.14, 0.1, 0.06, 0.03], 0.08), AG_DEFS);
+    }
+    const files = { "close.svg": lod(0, true), "lod0.svg": lod(0), "lod1.svg": lod(1), "lod2.svg": lod(2), "shadow.svg": shadow() };
+    canvasCheck("pumpkin-patch", c, track.b);
+    writeTree(dir, c, CLOSE, files, {
+        displayName: "Pumpkin Patch",
+        description: "Pumpkin patch in ink and wash: a bed of dark soil, big lobed leaves on stalks over trailing vines, yellow blossoms, and ribbed pumpkins (orange, one green, one pale) lying among them.",
+        size: { width: 3.5, depth: 2.5, height: 0.6 }
+    }, [160, 64, 20]);
+}
+
 // ---------------------------------------------------------------- CLI
 const ASSETS = {
     "oak-ink": { key: "tree/oak/default", draw: oakInk },
@@ -6594,7 +8038,13 @@ const ASSETS = {
     bramble: { key: "vegetation/bramble/default", draw: (dir) => brambleInk(dir) },
     cactus: { key: "vegetation/cactus/default", draw: (dir) => cactusInk(dir) },
     "giant-mushroom": { key: "tree/giant-mushroom/default", draw: (dir) => giantMushroomInk(dir) },
-    enchanted: { key: "tree/enchanted/default", draw: (dir) => enchantedInk(dir) }
+    enchanted: { key: "tree/enchanted/default", draw: (dir) => enchantedInk(dir) },
+    hovel: { key: "house/hovel/default", draw: (dir) => hovelInk(dir) },
+    tavern: { key: "house/tavern/default", draw: (dir) => tavernInk(dir) },
+    inn: { key: "house/inn/default", draw: (dir) => innInk(dir) },
+    smithy: { key: "house/smithy/default", draw: (dir) => smithyInk(dir) },
+    wheat: { key: "vegetation/wheat/default", draw: (dir) => wheatInk(dir) },
+    "pumpkin-patch": { key: "vegetation/pumpkin-patch/default", draw: (dir) => pumpkinInk(dir) }
 };
 
 // The newest version folder of an asset (v1, v2, ...), with its asset.json.

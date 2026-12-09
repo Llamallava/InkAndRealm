@@ -1,0 +1,42 @@
+{
+  "description": "Pumpkin patch in ink and wash: a bed of dark soil, big lobed leaves on stalks over trailing vines, yellow blossoms, and ribbed pumpkins (orange, one green, one pale) lying among them.",
+  "displayName": "Pumpkin Patch",
+  "generator": null,
+  "image": {
+    "anchor": [
+      128,
+      64
+    ],
+    "height": 136,
+    "unitsPerMeter": 64,
+    "width": 288
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 160,
+      "scale": 2
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 64
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 20
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 2.5,
+    "height": 0.6,
+    "width": 3.5
+  },
+  "status": "approved"
+}

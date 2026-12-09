@@ -1,0 +1,42 @@
+{
+  "description": "Village smithy in ink and wash, 10.7 x 6 m: a rubble-stone workshop under a shingled hip roof and an open forge shed beside it, coals glowing on the hearth, bellows, an anvil on a stump, a quench tub, a tall forge chimney, a cart wheel and an anvil sign.",
+  "displayName": "Smithy",
+  "generator": null,
+  "image": {
+    "anchor": [
+      416,
+      570
+    ],
+    "height": 688,
+    "unitsPerMeter": 64,
+    "width": 968
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 2
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 6,
+    "height": 7.2,
+    "width": 10.7
+  },
+  "status": "approved"
+}

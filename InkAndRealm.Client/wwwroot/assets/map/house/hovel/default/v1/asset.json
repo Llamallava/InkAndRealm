@@ -1,0 +1,42 @@
+{
+  "description": "Run-down peasant's hovel in ink and wash: leaning wattle-and-daub walls with the daub fallen away, a sagging rotten thatch with holes, moss and weeds, a boarded window, a crooked door, a propped eave and a crumbling chimney.",
+  "displayName": "Hovel",
+  "generator": null,
+  "image": {
+    "anchor": [
+      224,
+      384
+    ],
+    "height": 480,
+    "unitsPerMeter": 64,
+    "width": 544
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 2
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 4.4,
+    "height": 5.2,
+    "width": 5.4
+  },
+  "status": "approved"
+}

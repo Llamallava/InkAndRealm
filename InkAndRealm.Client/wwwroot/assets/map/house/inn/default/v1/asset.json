@@ -1,0 +1,42 @@
+{
+  "description": "Coaching inn in ink and wash, 20 x 10 m: a stone ground floor with a carriage arch under a jettied timber-framed upper floor with flower boxes, a tall slate roof with three dormers and end chimneys, a gable over the arch, a sun sign, a lantern and a hitching rail.",
+  "displayName": "Inn",
+  "generator": null,
+  "image": {
+    "anchor": [
+      576,
+      784
+    ],
+    "height": 928,
+    "unitsPerMeter": 48,
+    "width": 1404
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 2.5
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 10,
+    "height": 13.2,
+    "width": 20
+  },
+  "status": "approved"
+}

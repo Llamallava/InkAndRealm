@@ -21,6 +21,38 @@
     "lod2.svg": "e1525b6c64827b4d4e85f2f554f39e76706927cea71bdfc4ad469df3cf6a2f2c",
     "shadow.svg": "dfc4eefc6f9ccfccf11d0a83d1d4b73cede4b1bc58d327172cd28047bcb5e5ef"
   },
+  "house/hovel/default/v1": {
+    "asset.json": "d3c83ff16bab3f555661c68df5b6c73ff1efba8f5f552417c86d0af8f83b5cc4",
+    "close.svg": "7642b24b18b55686c12c74abf1dfb8eaba3658c2577b1e52fb746ce0bdd82921",
+    "lod0.svg": "888d4044482a429bb8fc31adacb84e9facc7be7265871cbd39e08936d7e703d2",
+    "lod1.svg": "daf2d4a2e0ff5d5b073e0674c4453eb2b781fbaf8f6f2725a8c4a272a38548a7",
+    "lod2.svg": "5fbdd9abc85c4477661097f448a8a3ecb6416e5ade098e2f6aa476becb0c9d55",
+    "shadow.svg": "fb407c437bce47107778330b465383372330f90b5e1897ba155eeb112e537588"
+  },
+  "house/inn/default/v1": {
+    "asset.json": "e493c9c5b46dbb64ab16d5ad4124603494905bf939f0d63137879aef7f6cba90",
+    "close.svg": "7b8961c5595c56a7006a2100310efe630918fd6dbae47b5b477a14f4c6411ad1",
+    "lod0.svg": "92989d069f14ccde441e764cdd84e3c317600c6deda608f19a0514b28147dd57",
+    "lod1.svg": "53a5338758fa5ced077b329dc44f3470d162815b8dce2b29ef821f148f23fe35",
+    "lod2.svg": "b0967bb3e6b880b37e1cb7efeb46584c0c0732c5e195f78abd86e7ad683680c9",
+    "shadow.svg": "4903b885baa7dda461f176d7033222765d64301a67c1b973f26b2b38826f3d48"
+  },
+  "house/smithy/default/v1": {
+    "asset.json": "a49eba4fd863c8c87ff907c3b420bee130e247692566075fd8be86f3c09846c2",
+    "close.svg": "366ad7b62ea12792bcc264cf3d61e440df50c3467facaa8e9797fb8391f91af8",
+    "lod0.svg": "fcbc3b8255f4dad862d2fd67bc9eb47fce9188eb8771c6dab53285eaa910745b",
+    "lod1.svg": "f57ab64416e24a9a347e241074297f7d794648e3421aa8fe88e44f5ab20fcc73",
+    "lod2.svg": "811d7214628a083f5e67b54bb1bd890b2b616884e7d8b7a4d2a3fe9278f64fbf",
+    "shadow.svg": "762113b004df1fbf5c2af4e139cb9fa239947e4ef7afdd2a4a099146e57de2be"
+  },
+  "house/tavern/default/v1": {
+    "asset.json": "1055cfad859b02b9fdeb6e417105d278049b7c6f14c99fffc6320613e7f3b2fd",
+    "close.svg": "df8fbaff108f9f175b865384d06d01485cee013f87b3361c9c64528a8f202b6a",
+    "lod0.svg": "a59bba1dc992070be319a39444ff6c1fc36a3709c318bc0a5a5677a224288e33",
+    "lod1.svg": "f241e80e5c0194104f69ce76b1dd250ed59e09fe5e340aa5e3d87c8aad3b66ac",
+    "lod2.svg": "34d9a6caae38e3ee38c62ee3d0727cc83634f6e113e89b4a3a72d6c3e8798b27",
+    "shadow.svg": "6a8e2a2ecee88e567c0848757bb90ad103e468b2ced783ace22dc54f7895ecd9"
+  },
   "land/desert/default/v1": {
     "asset.json": "ad7630ffc891eeb54824f07c2af582da308ca133e5126490ec0513d546f415bb",
     "texture.svg": "cd59d2f7d2986d049f7338c682505cd26065d268b9c1b81da1451aed5c60e50d"
@@ -164,6 +196,14 @@
     "lod2.svg": "73a6ad6f24d21f759b82deb72e116c85f50d775f56f3a0bc83a598fea2ec4834",
     "shadow.svg": "1ce900013e76f9288f830dec849fb55125cbacfe5ae698a08e12651488a0a549"
   },
+  "vegetation/pumpkin-patch/default/v1": {
+    "asset.json": "4a161a18c460e29ca99a40e39596027e01d7feba69941b4d489e3ea5844484bd",
+    "close.svg": "a5c384f64b3a3f20550cf0a33fd65a0c7b55f5f1501c53a501af7b7b145abca4",
+    "lod0.svg": "c0c26bab2918c0aa74903554f5cb53c597b2927a8c0bbb8dfd9278114c016472",
+    "lod1.svg": "d384a461211f8a74f064f41b4fcd9ca6328941f0f1a3c8bcca5c2bf137c6bb8c",
+    "lod2.svg": "d83cf02f62de5ebc366247ea2a180e6580c52a52bb01cbd0d5178ffca36775f9",
+    "shadow.svg": "0dafafce898ff48690ed90ce257630c98e760017781b0c4bc2db5da7e93e3eae"
+  },
   "vegetation/shrub/default/v1": {
     "asset.json": "ed392bdc8549a8f93ac4d805dc10fe063996b0ff71a7168c9ff5b4a4e29b3660",
     "close.svg": "02f3caeb96edbed86cd0cb259a235e2ae96f15c019780ee4ce1e42199f96ad38",
@@ -179,5 +219,13 @@
     "lod1.svg": "3dd2fe94ecd4601cbadb5a27b9917353296b889ad1aaf7726f6ca99cfbb77a98",
     "lod2.svg": "39c57247166969685cdef34b78408eb5b92ea8047d66b9df649b49cba52f0c06",
     "shadow.svg": "f327760d97730d92fb8a7b8f935ed2dec3ad3e39dea16b4f2bd6b6a33f2ccac8"
+  },
+  "vegetation/wheat/default/v1": {
+    "asset.json": "a5c6b1fe6ad90f2ebcc4929410d466c22390547468127d4ca10afc8f54f67a56",
+    "close.svg": "b343bd646b254e939044e18719f26c0af4c9dc5c141bb66fdc7b782fe920e1a3",
+    "lod0.svg": "e5511308d16e10e68334f6ee52edf10f895f1194e4cf126f210406ee5d9d83d1",
+    "lod1.svg": "41612dbef9b0559eb988ec1c8d57cd95424b6b0964d7fa9e390143fab519ca21",
+    "lod2.svg": "8b3551dae268fb24679a463a0938aef234e9443ed66d9e391168e0b1c928a8ae",
+    "shadow.svg": "3287465ef74126512dde8a8a70089e5e2d11a8cd3f868b431b647b63cc2f40c2"
   }
 }

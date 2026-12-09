@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="324" height="204" viewBox="0 0 324 204">
+<defs>
+<radialGradient id="ag"><stop offset="0" stop-color="#000" stop-opacity="0.85"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+</defs>
+<g transform="translate(148 124) scale(64)" stroke-linejoin="round" stroke-linecap="round">
+<defs><path id="sd" d="M-1.9 .26L-1.88 -.03L-1.69 -.47L-.41 -.53L.18 -.55L.83 -.57L1.43 -.58L1.83 -.39L2.19 -.05L2.34 .38L2.01 .69L1.21 .79L.64 .85L.18 .86L-.58 .87L-1.17 .75L-1.67 .5Z"/></defs><g fill="#000" stroke="#000"><use href="#sd" opacity="0.07" stroke-width=".24"/><use href="#sd" opacity="0.07" stroke-width=".18"/><use href="#sd" opacity="0.07" stroke-width=".12"/><use href="#sd" opacity="0.07" stroke-width=".07"/><use href="#sd" opacity="0.07" stroke-width=".03"/><use href="#sd" opacity="0.3" stroke="none"/></g>
+
+</g>
+</svg>
