@@ -1,0 +1,12 @@
+{
+  "displayName": "Props",
+  "kind": "object",
+  "tools": [
+    "point"
+  ],
+  "styleOrder": [
+    "market-stall",
+    "gallows",
+    "scarecrow"
+  ]
+}

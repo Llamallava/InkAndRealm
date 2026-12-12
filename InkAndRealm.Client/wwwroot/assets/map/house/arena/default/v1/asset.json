@@ -1,0 +1,42 @@
+{
+  "description": "Stone amphitheatre in ink and wash, an oval 48 x 38 m with a 12 m wall in two arcaded storeys and an attic: a great gate with a raised portcullis, banners and pennants, tiers of seats in two banks with stairways, a painted podium wall and a raked sand floor.",
+  "displayName": "Arena",
+  "generator": null,
+  "image": {
+    "anchor": [
+      392,
+      552
+    ],
+    "height": 624,
+    "unitsPerMeter": 16,
+    "width": 912
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 640,
+      "scale": 3.5
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 160
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 40
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 38,
+    "height": 15.2,
+    "width": 48
+  },
+  "status": "approved"
+}

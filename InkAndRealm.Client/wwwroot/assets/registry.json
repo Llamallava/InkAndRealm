@@ -338,10 +338,117 @@
         "tavern",
         "inn",
         "smithy",
+        "barn",
+        "stable",
+        "silo",
+        "windmill",
+        "watermill",
+        "watchtower",
+        "arena",
         "cabin",
         "manor"
       ],
       "styles": {
+        "arena": {
+          "displayName": "Arena",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Arena",
+                  "generator": null,
+                  "id": "house/arena/default/v1",
+                  "image": {
+                    "anchor": [
+                      392,
+                      552
+                    ],
+                    "height": 624,
+                    "unitsPerMeter": 16,
+                    "width": 912
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 640,
+                      "url": "/assets/map/house/arena/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 160,
+                      "url": "/assets/map/house/arena/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 40,
+                      "url": "/assets/map/house/arena/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/house/arena/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/house/arena/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 38,
+                    "height": 15.2,
+                    "width": 48
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "barn": {
+          "displayName": "Barn",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Barn",
+                  "generator": null,
+                  "id": "house/barn/default/v1",
+                  "image": {
+                    "anchor": [
+                      278,
+                      859
+                    ],
+                    "height": 960,
+                    "unitsPerMeter": 48,
+                    "width": 672
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/house/barn/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/house/barn/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/house/barn/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/house/barn/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/house/barn/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 16.9,
+                    "height": 11.6,
+                    "width": 10.9
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
         "cabin": {
           "displayName": "Cabin",
           "variants": {
@@ -632,6 +739,56 @@
             }
           }
         },
+        "silo": {
+          "displayName": "Silo",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Silo",
+                  "generator": null,
+                  "id": "house/silo/default/v1",
+                  "image": {
+                    "anchor": [
+                      154,
+                      716
+                    ],
+                    "height": 872,
+                    "unitsPerMeter": 48,
+                    "width": 544
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/house/silo/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/house/silo/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/house/silo/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/house/silo/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/house/silo/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 5.9,
+                    "height": 13.4,
+                    "width": 5.9
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
         "smithy": {
           "displayName": "Smithy",
           "variants": {
@@ -682,6 +839,56 @@
             }
           }
         },
+        "stable": {
+          "displayName": "Stable",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Stable",
+                  "generator": null,
+                  "id": "house/stable/default/v1",
+                  "image": {
+                    "anchor": [
+                      490,
+                      672
+                    ],
+                    "height": 784,
+                    "unitsPerMeter": 64,
+                    "width": 1120
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/house/stable/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/house/stable/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/house/stable/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/house/stable/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/house/stable/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 6.9,
+                    "height": 7.75,
+                    "width": 14.9
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
         "tavern": {
           "displayName": "Tavern",
           "variants": {
@@ -724,6 +931,156 @@
                     "depth": 8,
                     "height": 10.8,
                     "width": 12
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "watchtower": {
+          "displayName": "Watchtower",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Watchtower",
+                  "generator": null,
+                  "id": "house/watchtower/default/v1",
+                  "image": {
+                    "anchor": [
+                      125,
+                      773
+                    ],
+                    "height": 944,
+                    "unitsPerMeter": 48,
+                    "width": 552
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/house/watchtower/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/house/watchtower/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/house/watchtower/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/house/watchtower/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/house/watchtower/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 5.4,
+                    "height": 14.8,
+                    "width": 4.8
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "watermill": {
+          "displayName": "Watermill",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Watermill",
+                  "generator": null,
+                  "id": "house/watermill/default/v1",
+                  "image": {
+                    "anchor": [
+                      370,
+                      677
+                    ],
+                    "height": 744,
+                    "unitsPerMeter": 48,
+                    "width": 832
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/house/watermill/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/house/watermill/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/house/watermill/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/house/watermill/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/house/watermill/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 10.6,
+                    "height": 11.6,
+                    "width": 10.9
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "windmill": {
+          "displayName": "Windmill",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Windmill",
+                  "generator": null,
+                  "id": "house/windmill/default/v1",
+                  "image": {
+                    "anchor": [
+                      307,
+                      698
+                    ],
+                    "height": 904,
+                    "unitsPerMeter": 32,
+                    "width": 936
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/house/windmill/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/house/windmill/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/house/windmill/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/house/windmill/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/house/windmill/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 6.8,
+                    "height": 21.5,
+                    "width": 18.4
                   },
                   "status": "approved",
                   "version": 1
@@ -863,6 +1220,172 @@
         }
       },
       "tools": []
+    },
+    "prop": {
+      "displayName": "Props",
+      "fixedSize": false,
+      "kind": "object",
+      "legacyFeature": null,
+      "styleOrder": [
+        "market-stall",
+        "gallows",
+        "scarecrow"
+      ],
+      "styles": {
+        "gallows": {
+          "displayName": "Gallows",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Gallows",
+                  "generator": null,
+                  "id": "prop/gallows/default/v1",
+                  "image": {
+                    "anchor": [
+                      178,
+                      392
+                    ],
+                    "height": 464,
+                    "unitsPerMeter": 64,
+                    "width": 528
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 360,
+                      "url": "/assets/map/prop/gallows/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 96,
+                      "url": "/assets/map/prop/gallows/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 24,
+                      "url": "/assets/map/prop/gallows/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/prop/gallows/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/prop/gallows/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 3.4,
+                    "height": 5.1,
+                    "width": 5.2
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "market-stall": {
+          "displayName": "Market Stall",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Market Stall",
+                  "generator": null,
+                  "id": "prop/market-stall/default/v1",
+                  "image": {
+                    "anchor": [
+                      124,
+                      260
+                    ],
+                    "height": 352,
+                    "unitsPerMeter": 64,
+                    "width": 368
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 160,
+                      "url": "/assets/map/prop/market-stall/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 64,
+                      "url": "/assets/map/prop/market-stall/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 20,
+                      "url": "/assets/map/prop/market-stall/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/prop/market-stall/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/prop/market-stall/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 2.6,
+                    "height": 2.75,
+                    "width": 3.3
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "scarecrow": {
+          "displayName": "Scarecrow",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Scarecrow",
+                  "generator": null,
+                  "id": "prop/scarecrow/default/v1",
+                  "image": {
+                    "anchor": [
+                      56,
+                      156
+                    ],
+                    "height": 208,
+                    "unitsPerMeter": 64,
+                    "width": 188
+                  },
+                  "lods": [
+                    {
+                      "minScreenPx": 120,
+                      "url": "/assets/map/prop/scarecrow/default/v1/close.svg"
+                    },
+                    {
+                      "minScreenPx": 48,
+                      "url": "/assets/map/prop/scarecrow/default/v1/lod0.svg"
+                    },
+                    {
+                      "minScreenPx": 16,
+                      "url": "/assets/map/prop/scarecrow/default/v1/lod1.svg"
+                    },
+                    {
+                      "minScreenPx": 0,
+                      "url": "/assets/map/prop/scarecrow/default/v1/lod2.svg"
+                    }
+                  ],
+                  "shadowUrl": "/assets/map/prop/scarecrow/default/v1/shadow.svg",
+                  "size": {
+                    "depth": 0.3,
+                    "height": 2.25,
+                    "width": 1.5
+                  },
+                  "status": "approved",
+                  "version": 1
+                }
+              }
+            }
+          }
+        }
+      },
+      "tools": [
+        "point"
+      ]
     },
     "tree": {
       "displayName": "Trees",

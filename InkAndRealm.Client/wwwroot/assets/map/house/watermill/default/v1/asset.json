@@ -1,0 +1,42 @@
+{
+  "description": "Village watermill in ink and wash: a two-storey rubble-stone mill house, 10 x 8 m, under a hipped slate roof with a chimney, a loading door and hoist beam, and in front a stone-lined mill race (its ends fade out to meet a river) turning a 4.8 m undershot wheel with foam at its foot; a millstone and flour sacks by the door.",
+  "displayName": "Watermill",
+  "generator": null,
+  "image": {
+    "anchor": [
+      370,
+      677
+    ],
+    "height": 744,
+    "unitsPerMeter": 48,
+    "width": 832
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 2.5
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 10.6,
+    "height": 11.6,
+    "width": 10.9
+  },
+  "status": "approved"
+}

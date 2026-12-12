@@ -13,6 +13,13 @@
     "tavern",
     "inn",
     "smithy",
+    "barn",
+    "stable",
+    "silo",
+    "windmill",
+    "watermill",
+    "watchtower",
+    "arena",
     "cabin",
     "manor"
   ]

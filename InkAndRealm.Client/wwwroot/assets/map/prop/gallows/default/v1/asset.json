@@ -1,0 +1,42 @@
+{
+  "description": "Gallows in ink and wash, framed in squared oak: a 3.2 x 3.3 m plank scaffold 1.8 m high on posts and stone pads, with girders, joist ends and half-lapped X-braces bolted across the front; a stair with housed treads and a handrail; two uprights on sole plates with raking struts and knee braces under a crossbeam 3 m above the deck, wedged tenons and iron straps at the joints; the noose rope wound round the beam over a double trapdoor with strap hinges, a bolt and a lever.",
+  "displayName": "Gallows",
+  "generator": null,
+  "image": {
+    "anchor": [
+      178,
+      392
+    ],
+    "height": 464,
+    "unitsPerMeter": 64,
+    "width": 528
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 2
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 3.4,
+    "height": 5.1,
+    "width": 5.2
+  },
+  "status": "approved"
+}

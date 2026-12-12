@@ -1,0 +1,42 @@
+{
+  "description": "Timber watchtower in ink and wash: four splayed, braced log legs 4.4 m apart on stone pads carry a 3.8 m platform at 8 m with a plank parapet and two shields, an alarm bell, a shingled pyramid roof to 13.3 m with a red pennant, and a ladder up to the floor.",
+  "displayName": "Watchtower",
+  "generator": null,
+  "image": {
+    "anchor": [
+      125,
+      773
+    ],
+    "height": 944,
+    "unitsPerMeter": 48,
+    "width": 552
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 2.5
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 5.4,
+    "height": 14.8,
+    "width": 4.8
+  },
+  "status": "approved"
+}

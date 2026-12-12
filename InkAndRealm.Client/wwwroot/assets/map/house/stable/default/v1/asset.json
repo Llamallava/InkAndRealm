@@ -1,0 +1,42 @@
+{
+  "description": "Village stable in ink and wash, 14 x 6 m: weatherboarded walls on a stone plinth under a hipped clay-tile roof with a louvred ridge vent, four stalls with Dutch doors, two horses looking out, a saddle over a door, a water trough, a tack room window, a hay bale and a pitchfork.",
+  "displayName": "Stable",
+  "generator": null,
+  "image": {
+    "anchor": [
+      490,
+      672
+    ],
+    "height": 784,
+    "unitsPerMeter": 64,
+    "width": 1120
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 2
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 6.9,
+    "height": 7.75,
+    "width": 14.9
+  },
+  "status": "approved"
+}

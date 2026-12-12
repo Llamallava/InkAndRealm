@@ -1,0 +1,42 @@
+{
+  "description": "Tower windmill in ink and wash: a whitewashed tower 6.8 m across tapering to 11 m on a stone plinth, an arched door and small windows, a boat-shaped shingled cap to 14.3 m and four 11 m sails in a saltire (two canvas, two bare lattice), a millstone and flour sacks at its foot.",
+  "displayName": "Windmill",
+  "generator": null,
+  "image": {
+    "anchor": [
+      307,
+      698
+    ],
+    "height": 904,
+    "unitsPerMeter": 32,
+    "width": 936
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 2.75
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 6.8,
+    "height": 21.5,
+    "width": 18.4
+  },
+  "status": "approved"
+}

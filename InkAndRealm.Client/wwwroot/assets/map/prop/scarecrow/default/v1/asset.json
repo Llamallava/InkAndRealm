@@ -1,0 +1,42 @@
+{
+  "description": "Scarecrow in ink and wash, 2.2 m tall: a patched, ragged coat on a pole and crossbar, straw spilling from the cuffs and hem, a stitched burlap head under a battered straw hat, and a crow on one arm.",
+  "displayName": "Scarecrow",
+  "generator": null,
+  "image": {
+    "anchor": [
+      56,
+      156
+    ],
+    "height": 208,
+    "unitsPerMeter": 64,
+    "width": 188
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 120,
+      "scale": 2
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 48
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 16
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 0.3,
+    "height": 2.25,
+    "width": 1.5
+  },
+  "status": "approved"
+}

@@ -1,0 +1,42 @@
+{
+  "description": "Round stone granary tower in ink and wash, 5 m across and 12.6 m to its finial: coursed rubble walls, a conical shingled roof, an arched door, slit vents, a loading hatch with a hoist beam, pulley and a sack on the rope, sacks and a barrel at its foot.",
+  "displayName": "Silo",
+  "generator": null,
+  "image": {
+    "anchor": [
+      154,
+      716
+    ],
+    "height": 872,
+    "unitsPerMeter": 48,
+    "width": 544
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 2.5
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 5.9,
+    "height": 13.4,
+    "width": 5.9
+  },
+  "status": "approved"
+}

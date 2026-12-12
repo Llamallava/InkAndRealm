@@ -6,6 +6,22 @@
     "lod2.svg": "069ebaef0f3a93518e4a3b7d25fb9a98fd770c03212d9f95a4e7021b3c10ac3b",
     "shadow.svg": "6ff235d41c5970b9cb6dc26c7a1d9e66d1ef5b64afe30cb7247da72e8f3123b6"
   },
+  "house/arena/default/v1": {
+    "asset.json": "15ae92b0f1c7f1fc1b8b51e4189b2a88962b903a4abf4014b668c4347817c520",
+    "close.svg": "7b6ff0234b6096c5bb020d0f518e49ff806066b4a87353537d9ce79773a2f998",
+    "lod0.svg": "8d7d67fc0866ea4d1c00911164e46c9e379102232d1ba5f35149abdf3339a2e6",
+    "lod1.svg": "2e653e0eab981cb2c6b50ba477f51a791552c4970c1393e1fccaedb245f23d74",
+    "lod2.svg": "1a47adf2e275b4f519ff6991c90aabe36707702d407dad0b5682746355b72ce4",
+    "shadow.svg": "6a5861684550b5407de98d83805560243e939cc672948a265087cbb5ad233bdf"
+  },
+  "house/barn/default/v1": {
+    "asset.json": "fc4f2863c3bd2e5b46735a22530f36d22ba5e40a1c0e74b348a40c76cdf46906",
+    "close.svg": "ed9554544b391aad521a51221127132ebf08aa88d4b529b4b009b2358d204e1f",
+    "lod0.svg": "88480edade3a31fccd5725612375559b13a077033e496cf23b2fc92e33223584",
+    "lod1.svg": "b49a65bb7ccb71e7bebe18aeec9284e2d9fa4d09635b470718e468a0e0a64724",
+    "lod2.svg": "71d35123af18436717c1af98166eddac1397a004d875d905bd749e387046e424",
+    "shadow.svg": "a72368513d19a4946752fea602f6d25808e2f57ab5a06fe3c17be5c3e823cabf"
+  },
   "house/cottage/default/v1": {
     "asset.json": "804fe0f2790f34fedcb7d1b4d90ef78565fa7c650d8619055ae1b3fbc1307410",
     "lod0.svg": "63cbe8796ab9c22bf42826cf3a7c05c4718685a1c1e6cba8d9afb152143e50ec",
@@ -37,6 +53,14 @@
     "lod2.svg": "b0967bb3e6b880b37e1cb7efeb46584c0c0732c5e195f78abd86e7ad683680c9",
     "shadow.svg": "4903b885baa7dda461f176d7033222765d64301a67c1b973f26b2b38826f3d48"
   },
+  "house/silo/default/v1": {
+    "asset.json": "d85e0a2332d610fcc8f6aeab61c45856ba9ffc405b1e06e873e5186d85f2a8a7",
+    "close.svg": "b3621913784481374029a60eee056be7b1602e918bae8acb1c77137c61bb7b97",
+    "lod0.svg": "ae5814181cb7a71e886eccf23b8de7cfb76cc27a0923d784babeea34833610cc",
+    "lod1.svg": "6b05474a59888253b7e01317f376159b91e8e94d21dcad85ff31a9213bf18b77",
+    "lod2.svg": "8ad7193b8ecf5840cddb74fd8863aa28ddde5fa8cffbec49bfab12a0d5742b27",
+    "shadow.svg": "56da67edcc39920df7fcc06fea0b089432f66ae3a13c60e5184748adf9119dbc"
+  },
   "house/smithy/default/v1": {
     "asset.json": "a49eba4fd863c8c87ff907c3b420bee130e247692566075fd8be86f3c09846c2",
     "close.svg": "366ad7b62ea12792bcc264cf3d61e440df50c3467facaa8e9797fb8391f91af8",
@@ -45,6 +69,14 @@
     "lod2.svg": "811d7214628a083f5e67b54bb1bd890b2b616884e7d8b7a4d2a3fe9278f64fbf",
     "shadow.svg": "762113b004df1fbf5c2af4e139cb9fa239947e4ef7afdd2a4a099146e57de2be"
   },
+  "house/stable/default/v1": {
+    "asset.json": "f9fd67b4d358ae0b0780b34edc68cb112ea29d1a6ea2b49463f0beb579fd8ec9",
+    "close.svg": "7d30b07614a366ce5f47088f42aad320657401b6315ace3e3b0a8b55559fa061",
+    "lod0.svg": "e1bbff5b2d2392b59ec08cab3e1363015f2097594719fc3f06f5eef002adb727",
+    "lod1.svg": "1ea4486d2b45e5088a282a1877ec18b5d5554b8533979d98d0d31a6dd513a558",
+    "lod2.svg": "8ca67899c7ce0f8e5bf05aa0707d8beacd0d84a16c8a6f77951752523d6a5bc3",
+    "shadow.svg": "06b144334863cf5cb43a8009b48c43414ced5980e18e8ff47413e2228ed507df"
+  },
   "house/tavern/default/v1": {
     "asset.json": "1055cfad859b02b9fdeb6e417105d278049b7c6f14c99fffc6320613e7f3b2fd",
     "close.svg": "df8fbaff108f9f175b865384d06d01485cee013f87b3361c9c64528a8f202b6a",
@@ -52,6 +84,30 @@
     "lod1.svg": "f241e80e5c0194104f69ce76b1dd250ed59e09fe5e340aa5e3d87c8aad3b66ac",
     "lod2.svg": "34d9a6caae38e3ee38c62ee3d0727cc83634f6e113e89b4a3a72d6c3e8798b27",
     "shadow.svg": "6a8e2a2ecee88e567c0848757bb90ad103e468b2ced783ace22dc54f7895ecd9"
+  },
+  "house/watchtower/default/v1": {
+    "asset.json": "0ed1c7e1f3c7c38ddd849b69e4db561f827a45b5fc208903f1e4f1dbdbc42462",
+    "close.svg": "7aa45e5af10ae99524b31afd43def266f248c06babb204c00bbe9323b29a4afb",
+    "lod0.svg": "2345d4850802f191079ca615e52f808789b1313d74b76989a5b423c9383f1783",
+    "lod1.svg": "46cc10fdbadec3f4c9cae99728e6ee0ad085272e74b6c807134a4ac9afc552c0",
+    "lod2.svg": "8a37d2428cbd720433b23c9728797fc0af84e372033a91b1d3744167095b5908",
+    "shadow.svg": "fc9a3697a6a94932e7b3148cf30e084be4e6bcdb45810442a137b92450d21441"
+  },
+  "house/watermill/default/v1": {
+    "asset.json": "bd96abcc478f9e8bb5bc2a7e1b91cde1cf2cbb850ccff3788b96bc7472af44b7",
+    "close.svg": "9a166b71f699678ea0e2e1b510ea57c8d8984e4538c58170fd008a004831b03f",
+    "lod0.svg": "929c1746f93187aad2e632166ff9ad853bc7eecd851d62a699e0db7681906e5f",
+    "lod1.svg": "fb26e8a8ca5a03bb137ce1e188f2fd3399494290a042f8cbfb2537ce361fef9b",
+    "lod2.svg": "c41be483ee780e3b0a62cc1c4b892cec1ec30b5df981bb3b28f65dc69c086d1b",
+    "shadow.svg": "baf1dfc3ac192b2cb2483bb7a61c7eb075670197d6b6c25819b8cc64fb5c4acf"
+  },
+  "house/windmill/default/v1": {
+    "asset.json": "b59cbe58b64b8382ece926a52c1776a5ddd79a14ac26a0e4e4e4869015a94aab",
+    "close.svg": "8f21f691dccf0571507cf418a9d76a8d1ef4ea890342c9a3787cdbf1b49e4cc7",
+    "lod0.svg": "4df91d1c5aa21e2e3b0c3b4b6341493fed11e57d58df0d7ec25aab85783a2fca",
+    "lod1.svg": "89fa61b2cca2173c0f4dcd9c66ba1503b18157fc109a8c921a0ee2e49c92bb43",
+    "lod2.svg": "a6254c7c2e51e6da9e120f3ba8e396ce467230041820366f3584fab5d574d36b",
+    "shadow.svg": "0474a1c386461e20f7bf960bca1df617d5a8527ec9e37313ee98ab920e3c9af8"
   },
   "land/desert/default/v1": {
     "asset.json": "ad7630ffc891eeb54824f07c2af582da308ca133e5126490ec0513d546f415bb",
@@ -68,6 +124,30 @@
   "land/rocky/default/v1": {
     "asset.json": "612723168d408a10c08b56df6d18bb4355bb3e916e38f7037a8b36850bacb76c",
     "texture.svg": "39184ef7df72665a5e4c56bb7b9cef0d6ae8fbc31b51c5ad7254a77b0da5d0c7"
+  },
+  "prop/gallows/default/v1": {
+    "asset.json": "c80a7f8b0e012dd432ae71c8dd0b0d0bb6dcce3ec40282938327e022cb742c17",
+    "close.svg": "1c04ef8ae02b8280ae51071e4743c97599adf6aba0e896192e008ccbaf381479",
+    "lod0.svg": "d4b0340911952ffe76d1cde0e05266efaa8546f294034496d78aa7b1a02353c6",
+    "lod1.svg": "868d3e116403b0b1bb230ec854fdbdd74708d62a9bf65aa3f397082e1e724aa6",
+    "lod2.svg": "0c8383db26c08b5e1878cbc5896a7cdf32ad002e04ec012f008ce76ec0da6632",
+    "shadow.svg": "8bf73cbfcd42175160aa103fd43e531546bae3b3a4bbc214dd2b4b863f26a3a3"
+  },
+  "prop/market-stall/default/v1": {
+    "asset.json": "a69e75ea92856106de186eac088b9ede235411d8fa2c9f4873b10fe2675c2f43",
+    "close.svg": "5cec934071cdc39ea6dcb4f22e6c8ca7073dafa48d6b7b2caabc733dd5c0431e",
+    "lod0.svg": "1cb1516a32c0fe6c4433e9f57e33872dce619578758903cff3041dc45ade292d",
+    "lod1.svg": "29866729a4969d62d183fa5479bf4509ce5800cc94787c3fa07db9f32359110b",
+    "lod2.svg": "7c729c1701eb57043bc5813f29e4ac0c3c04b25a780e42930868f696af812920",
+    "shadow.svg": "506e8a1f2bef760cdd6c1731edf0818acb1719641dcc87cf33c42b74a7ab8078"
+  },
+  "prop/scarecrow/default/v1": {
+    "asset.json": "9a0ae9784264087f975240508e3729aa9a2d9482c6062bd9dee671408486dfa1",
+    "close.svg": "17d3c739c3dfb832dba84a444fb6eeca0c9b723ab4b9715ea60d2c46506fd66b",
+    "lod0.svg": "0f4cd922332df2eaaadcb3ed5176cf63096c59fca621ffd78c17539dc01fe085",
+    "lod1.svg": "ce84ada5c91ba7cd794e16878dd470cdc2c0f39e0def33b836c77a8a638b24c8",
+    "lod2.svg": "c46f04c3ba9129c3f2e4a9f6d6d528d23289d699828550f61cfdc6b3f0f55700",
+    "shadow.svg": "31dd72f21d37ec701e2e6a34d72f9bb6bc324ba4eaeab8c68ec01fc2736adba3"
   },
   "tree/birch/default/v1": {
     "asset.json": "d4199180401f6952c0a755aed0b4e2b68db986bba32161f386c2fb5cd9e66a0f",

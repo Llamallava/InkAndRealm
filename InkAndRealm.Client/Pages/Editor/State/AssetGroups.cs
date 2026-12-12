@@ -14,7 +14,7 @@ public static class AssetGroups
     public const string WallGroup = "cliff";
 
     // Object types shown first, in this order (the rest follow by name). Shared with the Library panel.
-    public static readonly string[] PreferredOrder = { "tree", "vegetation", "house", "character" };
+    public static readonly string[] PreferredOrder = { "tree", "vegetation", "house", "prop", "character" };
 
     // Placeable types whose natural tool is the scatter brush (trees, shrubs, grass...).
     public static bool PrefersScatter(string typeId) => typeId is "tree" or "vegetation";
@@ -82,6 +82,7 @@ public static class AssetGroups
         "vegetation" => "sprout",
         "house" => "home",
         "character" => "user",
+        "prop" => "package",
         _ => "mountain"
     };
 

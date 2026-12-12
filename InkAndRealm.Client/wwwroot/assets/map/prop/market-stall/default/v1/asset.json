@@ -1,0 +1,42 @@
+{
+  "description": "Market stall in ink and wash, 3 x 2 m: a striped canvas awning on four posts with a dagged valance, a cloth-draped counter with baskets of apples and pears, cabbages and loaves, a crate of carrots, a sack and a jug.",
+  "displayName": "Market Stall",
+  "generator": null,
+  "image": {
+    "anchor": [
+      124,
+      260
+    ],
+    "height": 352,
+    "unitsPerMeter": 64,
+    "width": 368
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 160,
+      "scale": 2
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 64
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 20
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 2.6,
+    "height": 2.75,
+    "width": 3.3
+  },
+  "status": "approved"
+}

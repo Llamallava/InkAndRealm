@@ -1,0 +1,42 @@
+{
+  "description": "Large timber barn in ink and wash, 10 x 16 m with its gable to the front: dark board-and-batten walls on a stone plinth, a shingled roof with a louvred cupola and weathervane, great double doors with one leaf open on a bay of hay, a hayloft door with a hoist beam and pulley, a shuttered window, hay bales and a pitchfork.",
+  "displayName": "Barn",
+  "generator": null,
+  "image": {
+    "anchor": [
+      278,
+      859
+    ],
+    "height": 960,
+    "unitsPerMeter": 48,
+    "width": 672
+  },
+  "kind": "object",
+  "lods": [
+    {
+      "file": "close.svg",
+      "minScreenPx": 360,
+      "scale": 2.5
+    },
+    {
+      "file": "lod0.svg",
+      "minScreenPx": 96
+    },
+    {
+      "file": "lod1.svg",
+      "minScreenPx": 24
+    },
+    {
+      "file": "lod2.svg",
+      "minScreenPx": 0
+    }
+  ],
+  "schema": 1,
+  "shadow": "shadow.svg",
+  "size": {
+    "depth": 16.9,
+    "height": 11.6,
+    "width": 10.9
+  },
+  "status": "approved"
+}
