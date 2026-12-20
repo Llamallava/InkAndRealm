@@ -11,8 +11,9 @@ public sealed class LayerCounts
     public int Biomes;
     public int Rivers;
     public int Elevation;
+    public int Structures;
 
-    public int Total => Objects + Characters + Titles + Biomes + Rivers + Elevation;
+    public int Total => Objects + Characters + Titles + Biomes + Rivers + Elevation + Structures;
 
     internal void Adjust(EntityKind kind, int delta)
     {
@@ -24,6 +25,7 @@ public sealed class LayerCounts
             case EntityKind.Biome: Biomes += delta; break;
             case EntityKind.River: Rivers += delta; break;
             case EntityKind.Elevation: Elevation += delta; break;
+            case EntityKind.Structure: Structures += delta; break;
         }
     }
 }
@@ -42,6 +44,7 @@ public sealed class MapDocument
     private readonly Dictionary<Guid, River> _rivers = new();
     private readonly Dictionary<Guid, ElevationSource> _elevation = new();
     private readonly Dictionary<Guid, TreeNodePosition> _treeNodes = new();
+    private readonly Dictionary<Guid, Structure> _structures = new();
 
     private readonly Dictionary<Guid, HashSet<Guid>> _membersByLayer = new();
     private readonly Dictionary<Guid, LayerCounts> _countsByLayer = new();
@@ -78,6 +81,7 @@ public sealed class MapDocument
     public IReadOnlyDictionary<Guid, River> Rivers => _rivers;
     public IReadOnlyDictionary<Guid, ElevationSource> ElevationSources => _elevation;
     public IReadOnlyDictionary<Guid, TreeNodePosition> TreeNodes => _treeNodes;
+    public IReadOnlyDictionary<Guid, Structure> Structures => _structures;
 
     public IMapEntity? Get(Guid id) => _all.GetValueOrDefault(id);
 
@@ -269,6 +273,9 @@ public sealed class MapDocument
             case ElevationSource e:
                 _elevation[e.Id] = e;
                 break;
+            case Structure s:
+                _structures[s.Id] = s;
+                break;
             case TreeNodePosition node:
                 _treeNodes[node.Id] = node;
                 _treeNodeByEntity[node.EntityId] = node.Id;
@@ -318,6 +325,9 @@ public sealed class MapDocument
                 break;
             case ElevationSource e:
                 _elevation.Remove(e.Id);
+                break;
+            case Structure s:
+                _structures.Remove(s.Id);
                 break;
             case TreeNodePosition node:
                 _treeNodes.Remove(node.Id);

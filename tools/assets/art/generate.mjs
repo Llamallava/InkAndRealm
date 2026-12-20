@@ -9636,6 +9636,348 @@ function arenaInk(dir) {
     }, [640, 160, 40]);
 }
 
+// ---------------------------------------------------------------- MASONRY (wall surfaces), INK AND WASH
+// Stone faces for walls, towers and gatehouses (structures, ASSET_GUIDE.md section 11a). Seen straight on:
+// across is along the wall, the top of the image is higher. Lit from the upper left as a front (mid) face;
+// the app washes lit and shaded faces over it, so nothing here is toned by which way the wall turns.
+// Seamless both ways: courses divide the tile exactly and every stone is repeated at its neighbouring tile
+// offsets. Each stone: inked under its fill (heavier on the lower-right), a darker arris rim showing at the
+// lower-right, a pale lit edge on the upper-left, then the style's marks. No cast shadows.
+function masonryInk(dir, o) {
+    const { INK, f, P, polyD, mix, taperStroke, LIGHT } = ink;
+    const TILE = o.tile, UPM = o.upm ?? 120;
+    const r = rng(o.seed);
+    const kit = tileKit(TILE, r);
+    const { offsets, scatter } = kit;
+    const field = inkField(r, TILE);
+    const pal = o.pal;
+    const jit = (a) => (r() - 0.5) * 2 * a;
+    const shift = (pts, ox, oy) => pts.map(p => [p[0] + ox, p[1] + oy]);
+    const TAU = Math.PI * 2;
+    let s = `<rect x="0" y="0" width="${f(TILE)}" height="${f(TILE)}" fill="${pal.mortar}"/>\n`;
+    // Washes without the pooled edge: on a wall an edge reads as a ring drawn across the stones.
+    const softWashes = (layers) => inkWashes(r, kit, field, layers).replace(/ stroke="[^"]*" stroke-opacity="[^"]*" stroke-width="[^"]*"/g, "");
+
+    // Mortar: a few soft washes and grit, seen only in the joints.
+    s += softWashes([
+        { col: mix(pal.mortar, "#ffffff", 0.18), edge: pal.mortar, cell: 1.6, R: 0.7, op: 0.3, sy: [0.5, 0.9], rot: [-30, 30], want: (v) => v < 0.2 },
+        { col: mix(pal.mortar, INK, 0.25), edge: pal.mortar, cell: 1.6, R: 0.6, op: 0.25, sy: [0.5, 0.9], rot: [-30, 30], want: (v) => v > 0 }
+    ]);
+    let grit = "";
+    for (const [x, y] of scatter(o.joint > 0.03 ? 0.09 : 0.16)) grit += `M${P([x, y])}h.01`;
+    s += `<path d="${grit}" stroke="${mix(pal.mortar, INK, 0.45)}" stroke-width=".014" opacity=".5"/>\n`;
+
+    // 1. Courses: heights that add up to the tile exactly.
+    let heights;
+    if (o.rows) {
+        heights = [];
+        let sum = 0;
+        while (sum < TILE - o.rows[1] * 0.5) { const h = o.rows[0] + r() * (o.rows[1] - o.rows[0]); heights.push(h); sum += h; }
+        heights = heights.map(h => h * TILE / sum);
+    } else {
+        const n = Math.round(TILE / o.course);
+        heights = Array.from({ length: n }, () => TILE / n);
+    }
+
+    // 2. Stones along each course: lengths that add up to the tile, started where their joints fall
+    // furthest from the joints of the course below (a proper bond; the rows wrap round the tile).
+    const rows = [];
+    let y = 0;
+    const circ = (a, b) => { const d = Math.abs(((a - b) % TILE + TILE) % TILE); return Math.min(d, TILE - d); };
+    for (const h of heights) {
+        let best = null;
+        for (let attempt = 0; attempt < 40; attempt++) {
+            const lens = [];
+            let sum = 0;
+            while (sum < TILE - o.block[0]) { const L = o.block[0] + r() * (o.block[1] - o.block[0]); lens.push(L); sum += L; }
+            const scaled = lens.map(L => L * TILE / sum);
+            const start = r() * TILE;
+            const joints = [];
+            let x = start;
+            for (const L of scaled) { joints.push(x); x += L; }
+            const below = rows.length ? rows[rows.length - 1].joints : [];
+            const above = rows.length === heights.length - 1 ? rows[0].joints : [];
+            let score = Infinity;
+            for (const j of joints) for (const k of below.concat(above)) score = Math.min(score, circ(j, k));
+            if (!best || score > best.score) best = { score, joints, lens: scaled, start };
+            if (score > o.block[0] * 0.3) break;
+        }
+        rows.push({ y, h, joints: best.joints, lens: best.lens, start: best.start });
+        y += h;
+    }
+
+    // 3. Stone outlines. Corners rounded off by `chamfer`; rough stones get extra points along each edge,
+    // pushed mostly inward, so the joints open and close like real rubble.
+    const half = o.joint / 2;
+    const stones = [];
+    for (const row of rows) {
+        let x = row.start;
+        for (const L of row.lens) {
+            const x0 = x + half, x1 = x + L - half, y0 = row.y + half, y1 = row.y + row.h - half;
+            x += L;
+            if (x1 - x0 < 0.05 || y1 - y0 < 0.05) continue;
+            const w = x1 - x0, h = y1 - y0, rough = o.rough ?? 0;
+            const c = () => Math.min(o.chamfer * (0.5 + r()), w * 0.3, h * 0.3);
+            const e = () => jit(rough * 0.4);
+            const edge = (a, b, nrm) => {
+                const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+                const count = o.edgeStep ? Math.floor(len / o.edgeStep) : 0, out = [];
+                for (let k = 1; k <= count; k++) {
+                    const t = k / (count + 1) + jit(0.12 / (count + 1)), d = (r() - 0.72) * rough;
+                    out.push([a[0] + (b[0] - a[0]) * t + nrm[0] * d, a[1] + (b[1] - a[1]) * t + nrm[1] * d]);
+                }
+                return out;
+            };
+            const tl = [x0 + c(), y0 + e()], tr = [x1 - c(), y0 + e()], rt = [x1 + e(), y0 + c()], rb = [x1 + e(), y1 - c()];
+            const br = [x1 - c(), y1 + e()], bl = [x0 + c(), y1 + e()], lb = [x0 + e(), y1 - c()], lt = [x0 + e(), y0 + c()];
+            const pts = [tl, ...edge(tl, tr, [0, -1]), tr, rt, ...edge(rt, rb, [1, 0]), rb, br, ...edge(br, bl, [0, 1]), bl, lb, ...edge(lb, lt, [-1, 0]), lt];
+            const v = field((x0 + x1) / 2, (y0 + y1) / 2);
+            // Tone: random, nudged by the slow field so neighbouring stones drift together a little.
+            const ci = Math.max(0, Math.min(pal.stones.length - 1, Math.floor((r() * 0.75 + (v + 1) / 2 * 0.25) * pal.stones.length)));
+            stones.push({ x0, y0, x1, y1, w, h, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, pts, ci, v });
+        }
+    }
+
+    // 4. Paint every stone: ink, rim, body, lit edge. One path per colour.
+    const lw = o.lw ?? 0.012, sh = [lw * 1.2, lw * 1.5];
+    let dInk = "", dInkSh = "", dLit = "";
+    const rim = pal.stones.map(() => ""), body = pal.stones.map(() => "");
+    const bodies = [];
+    for (const st of stones) {
+        const bev = Math.min(o.bevel ?? 0.025, st.w * 0.15, st.h * 0.15);
+        const sx = 1 - 2 * bev / st.w, sy = 1 - 2 * bev / st.h;
+        const inner = st.pts.map(p => [st.cx + (p[0] - st.cx) * sx - bev * 0.6, st.cy + (p[1] - st.cy) * sy - bev * 0.6]);
+        st.inner = inner;
+        const lit = [];
+        for (let i = 0; i < inner.length; i++) {
+            const a = inner[i], b = inner[(i + 1) % inner.length];
+            const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+            const nrm = [(b[1] - a[1]) / len, -(b[0] - a[0]) / len];
+            if (nrm[0] * LIGHT[0] + nrm[1] * LIGHT[1] > 0.35) lit.push([a, b]);
+        }
+        const reach = Math.max(st.w, st.h) / 2 + 0.1;
+        for (const [ox, oy] of offsets(st.cx, st.cy, reach)) {
+            const pts = shift(st.pts, ox, oy);
+            dInk += polyD(pts);
+            dInkSh += polyD(shift(pts, sh[0], sh[1]));
+            rim[st.ci] += polyD(pts);
+            body[st.ci] += polyD(shift(inner, ox, oy));
+            for (const [a, b] of lit) dLit += `M${P([a[0] + ox + 0.006, a[1] + oy + 0.006])}L${P([b[0] + ox + 0.006, b[1] + oy + 0.006])}`;
+        }
+        bodies.push(st);
+    }
+    s += `<path d="${dInk}" fill="none" stroke="${INK}" stroke-width="${f(lw * 2)}" opacity="${o.inkOp ?? 0.7}"/>`;
+    s += `<path d="${dInkSh}" fill="${INK}" opacity="${o.inkOp ?? 0.7}"/>\n`;
+    pal.stones.forEach((col, i) => {
+        if (rim[i]) s += `<path d="${rim[i]}" fill="${mix(col, pal.deep, 0.5)}"/>`;
+    });
+    pal.stones.forEach((col, i) => {
+        if (body[i]) s += `<path d="${body[i]}" fill="${col}"/>`;
+    });
+    s += `\n<path d="${dLit}" fill="none" stroke="${pal.lit}" stroke-width="${f(lw * 1.3)}" opacity=".75"/>\n`;
+
+    // Marks drawn inside a stone's body, repeated with it at the tile offsets.
+    const atStone = (st, d) => offsets(st.cx, st.cy, Math.max(st.w, st.h) / 2 + 0.1).map(([ox, oy]) => d(ox, oy)).join("");
+
+    // 5. Broad watercolour patches over the stones: some stones lighter, some darker.
+    s += softWashes([
+        { col: pal.lit, edge: mix(pal.lit, pal.deep, 0.2), cell: 2.2, R: 0.8, op: o.washOp ?? 0.14, sy: [0.45, 0.8], rot: [-20, 20], want: (v) => v < 0.1 },
+        { col: pal.deep, edge: mix(pal.deep, INK, 0.3), cell: 2.4, R: 0.8, op: (o.washOp ?? 0.14) * 0.8, sy: [0.45, 0.8], rot: [-20, 20], want: (v) => v > 0.2 }
+    ]);
+
+    // 6. The style's own marks.
+    let dTool = "", dCrack = "", dChip = "", dChipInk = "", dBed = "", dPit = "", dSpeckD = "", dSpeckL = "";
+    for (const st of bodies) {
+        const [ix0, iy0] = [st.x0 + 0.03, st.y0 + 0.03], [ix1, iy1] = [st.x1 - 0.05, st.y1 - 0.05];
+        // Tooling: fine slanting strokes inside a drafted margin (dressed stone).
+        if (o.tooling && r() < o.tooling) {
+            const m = 0.07, step = 0.035 + r() * 0.012, slant = 0.35 + r() * 0.2;
+            const a0 = st.x0 + m, a1 = st.x1 - m - 0.02, b0 = st.y0 + m, b1 = st.y1 - m - 0.02;
+            if (a1 > a0 && b1 > b0) {
+                const marks = [];
+                for (let x = a0; x < a1 - (b1 - b0) * slant * 0.3; x += step) {
+                    const t0 = b0 + r() * 0.03, t1 = b1 - r() * 0.03;
+                    marks.push([x + (t1 - t0) * slant * 0.3, t0, x, t1]);
+                }
+                dTool += atStone(st, (ox, oy) => marks.map(([xa, ya, xb, yb]) => `M${P([xa + ox, ya + oy])}L${P([xb + ox, yb + oy])}`).join(""));
+            }
+        }
+        // Cracks: a short wandering line from an edge into the stone.
+        if (o.cracks && r() < o.cracks) {
+            let px = ix0 + r() * (ix1 - ix0), py = r() < 0.5 ? iy0 : iy1, a = py === iy0 ? Math.PI / 2 : -Math.PI / 2;
+            a += jit(0.7);
+            const pts = [[px, py]];
+            const n = 3 + Math.floor(r() * 4);
+            for (let i = 0; i < n; i++) {
+                a += jit(0.8);
+                px = Math.max(ix0, Math.min(ix1, px + Math.cos(a) * 0.06));
+                py = Math.max(iy0, Math.min(iy1, py + Math.sin(a) * 0.06));
+                pts.push([px, py]);
+            }
+            const w = 0.012 + r() * 0.01;
+            dCrack += atStone(st, (ox, oy) => taperStroke(shift(pts, ox, oy), w));
+        }
+        // Chips: a corner knocked off, its broken face in shadow with ink round it.
+        if (o.chips && r() < o.chips) {
+            const corner = Math.floor(r() * 4);
+            const cx = corner === 0 || corner === 3 ? st.inner[0][0] - 0.01 : st.x1 - 0.03;
+            const cy = corner < 2 ? st.y0 + 0.005 : st.y1 - 0.03;
+            const sxn = corner === 0 || corner === 3 ? 1 : -1, syn = corner < 2 ? 1 : -1;
+            const a = 0.04 + r() * 0.06, b = 0.03 + r() * 0.05;
+            const tri = [[cx, cy], [cx + sxn * a, cy], [cx + sxn * a * 0.35, cy + syn * b * 0.6], [cx, cy + syn * b]];
+            dChip += atStone(st, (ox, oy) => polyD(shift(tri, ox, oy)));
+            dChipInk += atStone(st, (ox, oy) => `M${P([tri[1][0] + ox, tri[1][1] + oy])}L${P([tri[2][0] + ox, tri[2][1] + oy])}L${P([tri[3][0] + ox, tri[3][1] + oy])}`);
+        }
+        // Bedding: faint wavering lines along the grain (sandstone).
+        if (o.bedding) {
+            const n = 2 + Math.floor(r() * 3);
+            for (let k = 0; k < n; k++) {
+                const yy = iy0 + (iy1 - iy0) * (k + 0.5 + jit(0.3)) / n, pts = [];
+                if (r() < 0.35) continue;
+                const xa = ix0 + r() * (ix1 - ix0) * 0.3, xb = ix1 - r() * (ix1 - ix0) * 0.3;
+                for (let i = 0; i <= 5; i++) pts.push([xa + (xb - xa) * i / 5, yy + jit(0.012)]);
+                dBed += atStone(st, (ox, oy) => taperStroke(shift(pts, ox, oy), 0.01));
+            }
+        }
+        // Weathering pits, gathered on some stones (sandstone honeycomb).
+        if (o.pits && r() < o.pits) {
+            const cx = ix0 + r() * (ix1 - ix0), cy = iy0 + r() * (iy1 - iy0), R = 0.08 + r() * 0.12;
+            const dots = [];
+            for (let i = 0; i < 14; i++) {
+                const a = r() * TAU, d = Math.sqrt(r()) * R;
+                const x = Math.max(ix0, Math.min(ix1, cx + Math.cos(a) * d)), yy = Math.max(iy0, Math.min(iy1, cy + Math.sin(a) * d * 0.8));
+                dots.push([x, yy, 0.008 + r() * 0.014]);
+            }
+            dPit += atStone(st, (ox, oy) => dots.map(([x, yy, rr]) => inkDot(x + ox, yy + oy, rr, rr * 0.8)).join(""));
+        }
+        // Speckle: crystals in granite, pale and dark, on the stone only.
+        if (o.speckle) {
+            const n = Math.round(st.w * st.h * o.speckle);
+            const dk = [], lt = [];
+            for (let i = 0; i < n; i++) (r() < 0.55 ? dk : lt).push([ix0 + r() * (ix1 - ix0), iy0 + r() * (iy1 - iy0)]);
+            dSpeckD += atStone(st, (ox, oy) => dk.map(p => `M${P([p[0] + ox, p[1] + oy])}h.01`).join(""));
+            dSpeckL += atStone(st, (ox, oy) => lt.map(p => `M${P([p[0] + ox, p[1] + oy])}h.01`).join(""));
+        }
+    }
+    if (dSpeckD) s += `<path d="${dSpeckD}" stroke="${mix(pal.deep, INK, 0.5)}" stroke-width=".016" opacity=".55"/><path d="${dSpeckL}" stroke="${pal.lit}" stroke-width=".014" opacity=".6"/>\n`;
+    if (dBed) s += `<path d="${dBed}" fill="${pal.deep}" opacity=".22"/>\n`;
+    if (dTool) s += `<path d="${dTool}" fill="none" stroke="${INK}" stroke-width=".007" opacity=".22"/>\n`;
+    if (dPit) s += `<path d="${dPit}" fill="${INK}" opacity=".4"/>\n`;
+    if (dChip) s += `<path d="${dChip}" fill="${pal.deep}" opacity=".8"/><path d="${dChipInk}" fill="none" stroke="${INK}" stroke-width="${f(lw)}" opacity=".7"/>\n`;
+    if (dCrack) s += `<path d="${dCrack}" fill="${INK}" opacity=".6"/>\n`;
+
+    // 7. Rain streaks: tall, faint washes running down the face (weathered stone).
+    if (o.streaks) {
+        s += softWashes([
+            { col: pal.stain, edge: mix(pal.stain, INK, 0.2), cell: 1.5, R: 0.32, op: o.streaks, sy: [2.2, 3.4], rot: [-4, 4], want: (v) => v > -0.1 },
+            { col: pal.stain, edge: mix(pal.stain, INK, 0.2), cell: 2.2, R: 0.22, op: o.streaks * 0.8, sy: [2.5, 4], rot: [-3, 3], want: (v) => v > 0.3 }
+        ]);
+    }
+
+    // 8. Moss in the joints, on the top of the stone below, where the field is damp.
+    if (o.moss) {
+        let dMossD = "", dMossL = "", dMossInk = "";
+        for (const st of bodies) {
+            if (st.v < 0.35 - o.moss || r() > 0.7) continue;
+            const n = 3 + Math.floor(r() * 6), x0 = st.x0 + r() * st.w * 0.5;
+            for (let i = 0; i < n; i++) {
+                const x = x0 + i * (0.03 + r() * 0.03), yy = st.y0 + 0.004 + r() * 0.01, R = 0.016 + r() * 0.02;
+                if (x > st.x1 - 0.02) break;
+                for (const [ox, oy] of offsets(x, yy, 0.06)) {
+                    dMossD += inkDot(x + ox + R * 0.25, yy + oy + R * 0.25, R, R * 0.75);
+                    dMossL += inkDot(x + ox - R * 0.1, yy + oy - R * 0.15, R * 0.6, R * 0.45);
+                    if (r() < 0.5) dMossInk += inkDot(x + ox + R * 0.5, yy + oy + R * 0.55, R * 0.25);
+                }
+            }
+        }
+        s += `<path d="${dMossD}" fill="#5a6233"/><path d="${dMossL}" fill="#727a42"/><path d="${dMossInk}" fill="${INK}" opacity=".5"/>\n`;
+    }
+
+    // 9. Lichen: crusty patches of tiny pale dots, thicker in the middle, gathered in drifts.
+    if (o.lichen) {
+        let dLa = "", dLb = "";
+        for (const [cx, cy] of scatter(0.9)) {
+            if (field(cx, cy) < 0.5 - o.lichen || r() < 0.4) continue;
+            const R = 0.05 + r() * 0.09, n = Math.round(30 + R * 400), b = r() < 0.6;
+            for (let i = 0; i < n; i++) {
+                const a = r() * TAU, d = R * Math.pow(r(), 0.7), x = cx + Math.cos(a) * d, yy = cy + Math.sin(a) * d * 0.8;
+                const rr = 0.004 + r() * 0.008 * (1 - d / R);
+                for (const [ox, oy] of offsets(x, yy, 0.02)) {
+                    const dot = inkDot(x + ox, yy + oy, rr);
+                    if (b) dLa += dot; else dLb += dot;
+                }
+            }
+        }
+        s += `<path d="${dLa}" fill="${pal.lichenA ?? "#c9c6a4"}" opacity=".6"/><path d="${dLb}" fill="${pal.lichenB ?? "#b5a865"}" opacity=".55"/>\n`;
+    }
+
+    write(dir, { "texture.svg": texDoc(TILE, UPM, "", s) });
+    writeJson(dir, { displayName: o.name, description: o.description, texture: { file: "texture.svg", tileMeters: TILE } });
+}
+
+// Pale dressed limestone in 0.55 m courses (the castle wall's drawn ashlar, as art): fine joints, tooled
+// faces inside a smooth drafted margin, an odd chipped arris or hairline crack.
+function dressedAshlarInk(dir) {
+    masonryInk(dir, {
+        seed: 7101, tile: 4.4, course: 0.55, block: [0.85, 1.6], joint: 0.018, chamfer: 0.012, bevel: 0.022,
+        tooling: 0.8, chips: 0.18, cracks: 0.08, washOp: 0.12,
+        pal: { mortar: "#8d8573", deep: "#6f6858", lit: "#d8d1bf", stones: ["#a39a85", "#aba28d", "#b0a792", "#b5ac97", "#bab29e"] },
+        name: "Dressed Ashlar",
+        description: "Pale dressed limestone in 0.55 m courses, seen straight on: fine joints, tooled faces inside a smooth margin, an odd chip or hairline crack."
+    });
+}
+
+// The same coursing, centuries on: rounded arrises, replaced darker stones, rain streaks, moss along the
+// joints and lichen rosettes.
+function weatheredAshlarInk(dir) {
+    masonryInk(dir, {
+        seed: 7202, tile: 4.4, course: 0.55, block: [0.75, 1.5], joint: 0.024, chamfer: 0.045, bevel: 0.03,
+        tooling: 0.15, chips: 0.4, cracks: 0.3, washOp: 0.18, streaks: 0.12, moss: 0.35, lichen: 0.35,
+        pal: {
+            mortar: "#7c7566", deep: "#5f5a4d", lit: "#cfc8b5", stain: "#5f5e50",
+            stones: ["#8f8a7a", "#948c79", "#9e9683", "#a59a83", "#a9a18d", "#b1a995"]
+        },
+        name: "Weathered Ashlar",
+        description: "Old dressed stone in 0.55 m courses: rounded edges, darker replaced stones, rain streaks, moss along the joints and lichen."
+    });
+}
+
+// Rough stones laid in uneven courses in pale lime mortar: a town wall or an older keep.
+function coursedRubbleInk(dir) {
+    masonryInk(dir, {
+        seed: 7303, tile: 4, rows: [0.22, 0.42], block: [0.28, 0.75], joint: 0.05, chamfer: 0.05, bevel: 0.022,
+        rough: 0.04, edgeStep: 0.13, chips: 0.1, cracks: 0.06, washOp: 0.14, lichen: 0.1,
+        pal: { mortar: "#b6ad98", deep: "#5f594c", lit: "#cdc4b0", stones: ["#8e8678", "#978d7c", "#9a9488", "#a19480", "#a39886", "#ab9f8a"] },
+        name: "Coursed Rubble",
+        description: "Rough stones in uneven courses with wide, pale lime mortar joints."
+    });
+}
+
+// Warm red sandstone in 0.45 m courses: softened edges, bedding lines along the grain, honeycomb pits.
+function redSandstoneInk(dir) {
+    masonryInk(dir, {
+        seed: 7404, tile: 3.6, course: 0.45, block: [0.9, 1.7], joint: 0.02, chamfer: 0.04, bevel: 0.026,
+        bedding: true, pits: 0.3, chips: 0.25, cracks: 0.05, washOp: 0.16,
+        pal: { mortar: "#9c8a7b", deep: "#674a3b", lit: "#d6bba8", stones: ["#9c7664", "#a07c69", "#a7836e", "#ad8a74", "#b4927b"] },
+        name: "Red Sandstone",
+        description: "Warm red sandstone in 0.45 m courses: softened edges, bedding lines along the grain and small weathering pits."
+    });
+}
+
+// Dark granite in big 0.75 m courses: crisp arrises catching the light, crystal speckle, a little lichen.
+function blackstoneInk(dir) {
+    masonryInk(dir, {
+        seed: 7505, tile: 4.5, course: 0.75, block: [1.2, 2.2], joint: 0.016, chamfer: 0.01, bevel: 0.024,
+        speckle: 110, chips: 0.2, cracks: 0.1, washOp: 0.12, lichen: 0.15, inkOp: 0.85,
+        pal: {
+            mortar: "#4b4844", deep: "#363431", lit: "#a8a49b", stones: ["#5a5854", "#625f5b", "#6c6a66", "#6f6b64", "#77746f"],
+            lichenA: "#a9a78e", lichenB: "#9a9060"
+        },
+        name: "Blackstone",
+        description: "Dark granite in big 0.75 m courses: crisp edges catching the light, crystal speckle and a little lichen."
+    });
+}
+
 // ---------------------------------------------------------------- CLI
 const ASSETS = {
     "oak-ink": { key: "tree/oak/default", draw: oakInk },
@@ -9685,7 +10027,12 @@ const ASSETS = {
     watchtower: { key: "house/watchtower/default", draw: (dir) => watchtowerInk(dir) },
     windmill: { key: "house/windmill/default", draw: (dir) => windmillInk(dir) },
     watermill: { key: "house/watermill/default", draw: (dir) => watermillInk(dir) },
-    arena: { key: "house/arena/default", draw: (dir) => arenaInk(dir) }
+    arena: { key: "house/arena/default", draw: (dir) => arenaInk(dir) },
+    "dressed-ashlar": { key: "masonry/dressed-ashlar/default", draw: (dir) => dressedAshlarInk(dir) },
+    "weathered-ashlar": { key: "masonry/weathered-ashlar/default", draw: (dir) => weatheredAshlarInk(dir) },
+    "coursed-rubble": { key: "masonry/coursed-rubble/default", draw: (dir) => coursedRubbleInk(dir) },
+    "red-sandstone": { key: "masonry/red-sandstone/default", draw: (dir) => redSandstoneInk(dir) },
+    blackstone: { key: "masonry/blackstone/default", draw: (dir) => blackstoneInk(dir) }
 };
 
 // The newest version folder of an asset (v1, v2, ...), with its asset.json.

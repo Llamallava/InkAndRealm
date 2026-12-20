@@ -2,6 +2,7 @@ using System.Text;
 using InkAndRealm.Shared;
 using InkAndRealm.Shared.Document;
 using InkAndRealm.Shared.Elevation;
+using InkAndRealm.Shared.Structures;
 
 namespace InkAndRealm.Server.Services;
 
@@ -135,6 +136,13 @@ public static class MapValidation
                 else if (RegionSource.FromJson(e.Data) is not { } region) yield return $"{Label()}: invalid region data.";
                 else if (region.Points.Length < 3 || region.Points.Length > ElevationRules.MaxPoints) yield return $"{Label()}: a region needs 3-{ElevationRules.MaxPoints} points.";
                 else if (region.Points.Any(p => !InBounds(p.X, p.Y))) yield return $"{Label()}: region is outside the map.";
+                break;
+            case Structure st:
+                if (!IsAssetId(st.Style)) yield return $"{Label()}: invalid style.";
+                if (st.StyleVersion < 0) yield return $"{Label()}: invalid style version.";
+                if (st.Data.Length > StructureRules.MaxDataLength) yield return $"{Label()}: structure data is too large.";
+                else if (StructureShape.FromJson(st.Data) is not { } shape) yield return $"{Label()}: invalid structure data.";
+                else if (shape.Validate(settings.Width, settings.Height) is { } shapeError) yield return $"{Label()}: {shapeError}";
                 break;
             case TreeNodePosition n:
                 if (!float.IsFinite(n.X) || !float.IsFinite(n.Y)) yield return $"{Label()}: invalid position.";

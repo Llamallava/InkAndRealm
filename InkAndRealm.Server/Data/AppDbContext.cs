@@ -23,6 +23,7 @@ public sealed class AppDbContext : DbContext
     public DbSet<RegionChunkRow> RegionChunks => Set<RegionChunkRow>();
     public DbSet<BiomeRow> Biomes => Set<BiomeRow>();
     public DbSet<RiverRow> Rivers => Set<RiverRow>();
+    public DbSet<StructureRow> Structures => Set<StructureRow>();
     public DbSet<ElevationSourceRow> ElevationSources => Set<ElevationSourceRow>();
     public DbSet<TreeNodeRow> TreeNodes => Set<TreeNodeRow>();
 
@@ -106,6 +107,7 @@ public sealed class AppDbContext : DbContext
         Content<RiverRow>(modelBuilder, "Rivers", e => e.Property(r => r.Style).HasMaxLength(64));
         Content<ElevationSourceRow>(modelBuilder, "ElevationSources", e => e.Property(r => r.SourceKind).HasMaxLength(32));
         Content<TreeNodeRow>(modelBuilder, "TreeNodes", _ => { });
+        Content<StructureRow>(modelBuilder, "Structures", e => e.Property(r => r.Style).HasMaxLength(64));
     }
 
     // GUID primary key, nonclustered; rows are clustered by map (every query is per map, and random

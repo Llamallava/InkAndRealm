@@ -1,0 +1,11 @@
+{
+  "description": "Pale dressed limestone in 0.55 m courses, seen straight on: fine joints, tooled faces inside a smooth margin, an odd chip or hairline crack.",
+  "displayName": "Dressed Ashlar",
+  "kind": "texture",
+  "schema": 1,
+  "status": "approved",
+  "texture": {
+    "file": "texture.svg",
+    "tileMeters": 4.4
+  }
+}

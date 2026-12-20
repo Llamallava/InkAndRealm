@@ -16,6 +16,7 @@ namespace InkAndRealm.Shared.Document;
 [JsonDerivedType(typeof(River), "river")]
 [JsonDerivedType(typeof(ElevationSource), "elevation")]
 [JsonDerivedType(typeof(TreeNodePosition), "treeNode")]
+[JsonDerivedType(typeof(Structure), "structure")]
 public interface IMapEntity
 {
     Guid Id { get; }
@@ -42,7 +43,8 @@ public enum EntityKind
     Biome,
     River,
     Elevation,
-    TreeNode
+    TreeNode,
+    Structure
 }
 
 public sealed record ElevationDisplay(
@@ -196,6 +198,16 @@ public sealed record River(Guid Id, Guid LayerId, GeometryBlob Path, string Styl
 public sealed record ElevationSource(Guid Id, Guid LayerId, string SourceKind, int KindVersion, string Data) : IMapEntity, ILayered
 {
     [JsonIgnore] public EntityKind Kind => EntityKind.Elevation;
+}
+
+// A built line on the map: a castle wall, town wall, palisade, fence, hedge... Style names a
+// structure style (Structures/structure-styles.json, or a later registry entry) that says what the
+// line is made of; Data is its shape as JSON (Structures/StructureShape: points in meters, closed,
+// height, thickness, per-segment and per-vertex overrides such as towers and gates). StyleVersion
+// pins the style's look; Seed varies stone and plank detail.
+public sealed record Structure(Guid Id, Guid LayerId, string Style, int StyleVersion, int Seed, string Data) : IMapEntity, ILayered
+{
+    [JsonIgnore] public EntityKind Kind => EntityKind.Structure;
 }
 
 // Where a node sits in the relationship tree view (EntityId: the character or feature it shows).

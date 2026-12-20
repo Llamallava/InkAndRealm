@@ -43,7 +43,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <TsInputs Include="ts\src\**\*.ts;ts\build.mjs;ts\tsconfig.json;ts\package.json" />
+    <TsInputs Include="ts\src\**\*.ts;ts\build.mjs;ts\tsconfig.json;ts\package.json;..\InkAndRealm.Shared\Structures\structure-styles.json" />
   </ItemGroup>
 
   <Target Name="TsNpmInstall"

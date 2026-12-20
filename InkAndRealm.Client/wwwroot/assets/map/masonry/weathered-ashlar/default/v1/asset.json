@@ -1,0 +1,11 @@
+{
+  "description": "Old dressed stone in 0.55 m courses: rounded edges, darker replaced stones, rain streaks, moss along the joints and lichen.",
+  "displayName": "Weathered Ashlar",
+  "kind": "texture",
+  "schema": 1,
+  "status": "approved",
+  "texture": {
+    "file": "texture.svg",
+    "tileMeters": 4.4
+  }
+}

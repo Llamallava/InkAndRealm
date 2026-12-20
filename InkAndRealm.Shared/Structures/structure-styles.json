@@ -1,0 +1,755 @@
+{
+  "_about": [
+    "Built-in structure styles: what a wall or fence is made of. Read by C# (StructureStyles.cs, embedded) and TypeScript (shared/structureStyles.ts, bundled).",
+    "Every length is in meters at true scale. A value may be a number or an expression of h (the wall's height there) and t (its thickness): + - * / ( ) min(a,b) max(a,b).",
+    "parts are drawn along the line. across: [from, to] meters from the centre line, positive on the outer side. z: [bottom, top] above the ground.",
+    "A part of kind 'repeat' is a row of blocks (merlons, posts, logs) 'length' long, 'spacing' apart centre to centre, fitted so every corner gets one.",
+    "Never change a published style's look: add a new version (version + 1) and keep the old one, so saved maps draw the same (ASSET_GUIDE.md, Reproducibility).",
+    "materials[*].texture names a registry texture type a user may later apply in place of the drawn pattern (ASSET_GUIDE.md, section 11)."
+  ],
+  "styles": [
+    {
+      "id": "castle-wall",
+      "version": 1,
+      "family": "wall",
+      "name": "Castle wall",
+      "description": "Dressed-stone curtain wall with a crenellated parapet and a wall-walk behind it.",
+      "height": {
+        "default": 10,
+        "min": 4,
+        "max": 30
+      },
+      "thickness": {
+        "default": 2.5,
+        "min": 1.2,
+        "max": 8
+      },
+      "materials": {
+        "stone": {
+          "lit": "#cfc6b2",
+          "mid": "#aaa18c",
+          "shade": "#7c7564",
+          "top": "#d9d1bf",
+          "pattern": "ashlar",
+          "course": 0.55,
+          "block": 1.15,
+          "texture": "masonry"
+        },
+        "walk": {
+          "lit": "#c2b9a5",
+          "mid": "#a39a86",
+          "shade": "#7c7564",
+          "top": "#bfb6a1",
+          "pattern": "flags",
+          "course": 0.9,
+          "block": 0.9,
+          "texture": "paving"
+        },
+        "slate": {
+          "lit": "#9aa1a8",
+          "mid": "#737b84",
+          "shade": "#51585f",
+          "top": "#a7aeb4",
+          "pattern": "slates",
+          "course": 0.3,
+          "block": 0.25
+        },
+        "oak": {
+          "lit": "#93693f",
+          "mid": "#6f4e30",
+          "shade": "#4a3320",
+          "top": "#a17a4f",
+          "pattern": "planks",
+          "course": 0,
+          "block": 0.28
+        }
+      },
+      "parts": [
+        {
+          "kind": "band",
+          "material": "stone",
+          "across": [
+            "-t/2",
+            "t/2"
+          ],
+          "z": [
+            0,
+            "h"
+          ],
+          "topMaterial": "walk"
+        },
+        {
+          "kind": "band",
+          "material": "stone",
+          "across": [
+            "t/2-0.6",
+            "t/2"
+          ],
+          "z": [
+            "h",
+            "h+1"
+          ]
+        },
+        {
+          "kind": "repeat",
+          "material": "stone",
+          "across": [
+            "t/2-0.6",
+            "t/2"
+          ],
+          "z": [
+            "h+1",
+            "h+2"
+          ],
+          "length": 1.6,
+          "spacing": 2.6
+        },
+        {
+          "kind": "band",
+          "material": "stone",
+          "across": [
+            "-t/2",
+            "-t/2+0.45"
+          ],
+          "z": [
+            "h",
+            "h+0.9"
+          ]
+        }
+      ],
+      "crown": {
+        "material": "stone",
+        "thick": 0.6,
+        "low": 1,
+        "high": 2,
+        "merlon": 1.6,
+        "spacing": 2.6
+      },
+      "nodes": [
+        {
+          "kind": "tower-round",
+          "name": "Round tower",
+          "material": "stone",
+          "r": "max(t*1.9, 4.5)",
+          "h": "h+5",
+          "roof": "flat",
+          "roofMaterial": "slate"
+        },
+        {
+          "kind": "tower-square",
+          "name": "Square tower",
+          "material": "stone",
+          "w": "max(t*3, 7.5)",
+          "h": "h+5",
+          "roof": "flat",
+          "roofMaterial": "slate"
+        },
+        {
+          "kind": "gatehouse",
+          "name": "Gatehouse",
+          "material": "stone",
+          "w": "max(t*4.8, 13)",
+          "d": "t+6",
+          "h": "h+4",
+          "gw": 3.6,
+          "gh": 4.6,
+          "leaf": "oak",
+          "roof": "flat",
+          "roofMaterial": "slate"
+        },
+        {
+          "kind": "gate",
+          "name": "Postern gate",
+          "gw": 1.3,
+          "gh": 2.3,
+          "leaf": "oak"
+        }
+      ]
+    },
+    {
+      "id": "town-wall",
+      "version": 1,
+      "family": "wall",
+      "name": "Town wall",
+      "description": "Rubble-stone town wall, lower and thinner than a castle's, with a battlemented parapet.",
+      "height": {
+        "default": 7,
+        "min": 3,
+        "max": 16
+      },
+      "thickness": {
+        "default": 1.8,
+        "min": 0.8,
+        "max": 4
+      },
+      "materials": {
+        "stone": {
+          "lit": "#c8b99e",
+          "mid": "#a5957a",
+          "shade": "#776a54",
+          "top": "#d2c5ab",
+          "pattern": "rubble",
+          "course": 0.42,
+          "block": 0.7,
+          "texture": "masonry"
+        },
+        "walk": {
+          "lit": "#bcae94",
+          "mid": "#9e9077",
+          "shade": "#776a54",
+          "top": "#b9ab90",
+          "pattern": "flags",
+          "course": 0.8,
+          "block": 0.8,
+          "texture": "paving"
+        },
+        "clay": {
+          "lit": "#c98a62",
+          "mid": "#a86545",
+          "shade": "#7b462f",
+          "top": "#d29673",
+          "pattern": "tiles",
+          "course": 0.3,
+          "block": 0.22
+        },
+        "oak": {
+          "lit": "#93693f",
+          "mid": "#6f4e30",
+          "shade": "#4a3320",
+          "top": "#a17a4f",
+          "pattern": "planks",
+          "course": 0,
+          "block": 0.28
+        }
+      },
+      "parts": [
+        {
+          "kind": "band",
+          "material": "stone",
+          "across": [
+            "-t/2",
+            "t/2"
+          ],
+          "z": [
+            0,
+            "h"
+          ],
+          "topMaterial": "walk"
+        },
+        {
+          "kind": "band",
+          "material": "stone",
+          "across": [
+            "t/2-0.5",
+            "t/2"
+          ],
+          "z": [
+            "h",
+            "h+0.95"
+          ]
+        },
+        {
+          "kind": "repeat",
+          "material": "stone",
+          "across": [
+            "t/2-0.5",
+            "t/2"
+          ],
+          "z": [
+            "h+0.95",
+            "h+1.85"
+          ],
+          "length": 1.4,
+          "spacing": 2.4
+        }
+      ],
+      "crown": {
+        "material": "stone",
+        "thick": 0.5,
+        "low": 0.95,
+        "high": 1.85,
+        "merlon": 1.4,
+        "spacing": 2.4
+      },
+      "nodes": [
+        {
+          "kind": "tower-round",
+          "name": "Round tower",
+          "material": "stone",
+          "r": "max(t*2, 3.5)",
+          "h": "h+4",
+          "roof": "cone",
+          "roofMaterial": "clay"
+        },
+        {
+          "kind": "tower-square",
+          "name": "Square tower",
+          "material": "stone",
+          "w": "max(t*3.4, 6)",
+          "h": "h+4",
+          "roof": "pyramid",
+          "roofMaterial": "clay"
+        },
+        {
+          "kind": "gatehouse",
+          "name": "Town gate",
+          "material": "stone",
+          "w": "max(t*5, 10)",
+          "d": "t+4.5",
+          "h": "h+3.5",
+          "gw": 3.2,
+          "gh": 4.2,
+          "leaf": "oak",
+          "roof": "pyramid",
+          "roofMaterial": "clay"
+        },
+        {
+          "kind": "gate",
+          "name": "Postern gate",
+          "gw": 1.2,
+          "gh": 2.2,
+          "leaf": "oak"
+        }
+      ]
+    },
+    {
+      "id": "palisade",
+      "version": 1,
+      "family": "wall",
+      "name": "Wooden palisade",
+      "description": "Sharpened logs set upright side by side: the quick wall of a camp, fort or frontier village.",
+      "height": {
+        "default": 4,
+        "min": 2,
+        "max": 7
+      },
+      "thickness": {
+        "default": 0.32,
+        "min": 0.2,
+        "max": 0.6
+      },
+      "materials": {
+        "logs": {
+          "lit": "#9a7448",
+          "mid": "#755536",
+          "shade": "#4d3824",
+          "top": "#b08a5e",
+          "pattern": "none",
+          "course": 0,
+          "block": 0.32,
+          "texture": "logs"
+        },
+        "thatch": {
+          "lit": "#d6b471",
+          "mid": "#b8914f",
+          "shade": "#86663a",
+          "top": "#dcbd7c",
+          "pattern": "thatch",
+          "course": 0.35,
+          "block": 0.2
+        }
+      },
+      "parts": [
+        {
+          "kind": "repeat",
+          "material": "logs",
+          "across": [
+            "-t/2",
+            "t/2"
+          ],
+          "z": [
+            0,
+            "h"
+          ],
+          "length": "t",
+          "spacing": "t",
+          "shape": "log",
+          "tip": "t*1.3"
+        }
+      ],
+      "crown": {
+        "material": "logs",
+        "thick": 0.18,
+        "low": 1.1,
+        "high": 1.1,
+        "merlon": 0,
+        "spacing": 0
+      },
+      "nodes": [
+        {
+          "kind": "tower-square",
+          "name": "Watch platform",
+          "material": "logs",
+          "w": 4.5,
+          "h": "h+3",
+          "roof": "pyramid",
+          "roofMaterial": "thatch"
+        },
+        {
+          "kind": "gate",
+          "name": "Gate",
+          "gw": 3.2,
+          "gh": "h",
+          "cut": true,
+          "leaf": "logs",
+          "leafPattern": "planks",
+          "post": {
+            "material": "logs",
+            "size": 0.45,
+            "h": "h+0.5"
+          }
+        }
+      ]
+    },
+    {
+      "id": "dry-stone-wall",
+      "version": 1,
+      "family": "fence",
+      "name": "Dry-stone wall",
+      "description": "Field wall of stacked stones without mortar, capped with a row of upright coping stones.",
+      "height": {
+        "default": 1.3,
+        "min": 0.6,
+        "max": 2.2
+      },
+      "thickness": {
+        "default": 0.7,
+        "min": 0.4,
+        "max": 1.2
+      },
+      "materials": {
+        "stone": {
+          "lit": "#b6b0a2",
+          "mid": "#938d7f",
+          "shade": "#686357",
+          "top": "#c3bdb0",
+          "pattern": "rubble",
+          "course": 0.22,
+          "block": 0.34,
+          "texture": "masonry"
+        },
+        "wood": {
+          "lit": "#9c8c74",
+          "mid": "#786950",
+          "shade": "#534737",
+          "top": "#ab9c84",
+          "pattern": "none",
+          "course": 0,
+          "block": 0.2
+        }
+      },
+      "parts": [
+        {
+          "kind": "band",
+          "material": "stone",
+          "across": [
+            "-t/2",
+            "t/2"
+          ],
+          "z": [
+            0,
+            "h-0.22"
+          ]
+        },
+        {
+          "kind": "repeat",
+          "material": "stone",
+          "across": [
+            "-t/2+0.08",
+            "t/2-0.08"
+          ],
+          "z": [
+            "h-0.22",
+            "h"
+          ],
+          "length": 0.2,
+          "spacing": 0.24
+        }
+      ],
+      "nodes": [
+        {
+          "kind": "gate",
+          "name": "Field gate",
+          "gw": 3,
+          "gh": 1.25,
+          "cut": true,
+          "leaf": "wood",
+          "leafPattern": "rails",
+          "post": {
+            "material": "stone",
+            "size": 0.5,
+            "h": "h+0.15"
+          }
+        }
+      ]
+    },
+    {
+      "id": "post-and-rail",
+      "version": 1,
+      "family": "fence",
+      "name": "Post-and-rail fence",
+      "description": "Weathered posts every 2.4 m carrying two split rails: paddocks, pastures and roadsides.",
+      "height": {
+        "default": 1.3,
+        "min": 0.8,
+        "max": 2
+      },
+      "thickness": {
+        "default": 0.15,
+        "min": 0.1,
+        "max": 0.3
+      },
+      "materials": {
+        "wood": {
+          "lit": "#9c8c74",
+          "mid": "#786950",
+          "shade": "#534737",
+          "top": "#ab9c84",
+          "pattern": "none",
+          "course": 0,
+          "block": 0.2,
+          "texture": "wood"
+        }
+      },
+      "parts": [
+        {
+          "kind": "band",
+          "material": "wood",
+          "across": [
+            -0.04,
+            0.04
+          ],
+          "z": [
+            "h*0.42",
+            "h*0.42+0.13"
+          ]
+        },
+        {
+          "kind": "band",
+          "material": "wood",
+          "across": [
+            -0.04,
+            0.04
+          ],
+          "z": [
+            "h-0.24",
+            "h-0.11"
+          ]
+        },
+        {
+          "kind": "repeat",
+          "material": "wood",
+          "across": [
+            "-t/2",
+            "t/2"
+          ],
+          "z": [
+            0,
+            "h"
+          ],
+          "length": "t",
+          "spacing": 2.4
+        }
+      ],
+      "nodes": [
+        {
+          "kind": "gate",
+          "name": "Field gate",
+          "gw": 3,
+          "gh": "h-0.1",
+          "cut": true,
+          "leaf": "wood",
+          "leafPattern": "rails",
+          "post": {
+            "material": "wood",
+            "size": 0.22,
+            "h": "h+0.1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "picket-fence",
+      "version": 1,
+      "family": "fence",
+      "name": "Picket fence",
+      "description": "Whitewashed pointed pickets on two rails: cottage gardens and town yards.",
+      "height": {
+        "default": 1.05,
+        "min": 0.6,
+        "max": 1.6
+      },
+      "thickness": {
+        "default": 0.1,
+        "min": 0.06,
+        "max": 0.2
+      },
+      "materials": {
+        "paint": {
+          "lit": "#f0ebde",
+          "mid": "#d6cfbd",
+          "shade": "#a39b87",
+          "top": "#f5f1e6",
+          "pattern": "none",
+          "course": 0,
+          "block": 0.1,
+          "texture": "wood"
+        }
+      },
+      "parts": [
+        {
+          "kind": "band",
+          "material": "paint",
+          "across": [
+            "-t/2",
+            "-t/2+0.04"
+          ],
+          "z": [
+            "h*0.22",
+            "h*0.22+0.07"
+          ]
+        },
+        {
+          "kind": "band",
+          "material": "paint",
+          "across": [
+            "-t/2",
+            "-t/2+0.04"
+          ],
+          "z": [
+            "h*0.75",
+            "h*0.75+0.07"
+          ]
+        },
+        {
+          "kind": "repeat",
+          "material": "paint",
+          "across": [
+            "-t/2",
+            "-t/2+0.09"
+          ],
+          "z": [
+            0,
+            "h+0.04"
+          ],
+          "length": 0.09,
+          "spacing": 2.2
+        },
+        {
+          "kind": "repeat",
+          "material": "paint",
+          "across": [
+            "-t/2+0.04",
+            "t/2"
+          ],
+          "z": [
+            0,
+            "h-0.07"
+          ],
+          "length": 0.075,
+          "spacing": 0.15,
+          "shape": "picket",
+          "tip": 0.07
+        }
+      ],
+      "nodes": [
+        {
+          "kind": "gate",
+          "name": "Garden gate",
+          "gw": 1,
+          "gh": "h-0.05",
+          "cut": true,
+          "leaf": "paint",
+          "leafPattern": "pickets",
+          "post": {
+            "material": "paint",
+            "size": 0.12,
+            "h": "h+0.1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "wattle-fence",
+      "version": 1,
+      "family": "fence",
+      "name": "Wattle fence",
+      "description": "Hazel rods woven between stakes: animal pens and cottage plots.",
+      "height": {
+        "default": 1.1,
+        "min": 0.5,
+        "max": 1.8
+      },
+      "thickness": {
+        "default": 0.12,
+        "min": 0.08,
+        "max": 0.25
+      },
+      "materials": {
+        "wattle": {
+          "lit": "#a68c62",
+          "mid": "#86704c",
+          "shade": "#5e4e35",
+          "top": "#b39a70",
+          "pattern": "wattle",
+          "course": 0.07,
+          "block": 0.5,
+          "texture": "wattle"
+        },
+        "stake": {
+          "lit": "#8f7759",
+          "mid": "#6d5a42",
+          "shade": "#4a3c2b",
+          "top": "#9e8667",
+          "pattern": "none",
+          "course": 0,
+          "block": 0.06
+        }
+      },
+      "parts": [
+        {
+          "kind": "band",
+          "material": "wattle",
+          "across": [
+            "-t/2",
+            "t/2"
+          ],
+          "z": [
+            0.04,
+            "h"
+          ]
+        },
+        {
+          "kind": "repeat",
+          "material": "stake",
+          "across": [
+            -0.035,
+            0.035
+          ],
+          "z": [
+            0,
+            "h+0.1"
+          ],
+          "length": 0.06,
+          "spacing": 0.5
+        }
+      ],
+      "nodes": [
+        {
+          "kind": "gate",
+          "name": "Hurdle gate",
+          "gw": 1.4,
+          "gh": "h",
+          "cut": true,
+          "leaf": "wattle",
+          "leafPattern": "wattle",
+          "post": {
+            "material": "stake",
+            "size": 0.12,
+            "h": "h+0.15"
+          }
+        }
+      ]
+    }
+  ]
+}

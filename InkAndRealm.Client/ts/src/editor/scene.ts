@@ -6,16 +6,19 @@ import { EMPTY_TERRAIN, TerrainModel, buildTerrain } from "../shared/heightField
 import { AnyEntity, Change, MapMirror } from "../shared/mirror";
 import { PlaceIndex, PlaceItem } from "../shared/placeIndex";
 import { fromCharacter, fromObject, hitRectOf } from "../shared/placement";
+import { StructureCache } from "../shared/structureCache";
+import { BuiltStructure, Drawable, hitStructures } from "../shared/structures";
 import type { Character, Delta, MapSnapshot, PlacedObject, Title } from "../shared/types";
 
 export interface Hit {
   id: string;
-  kind: "object" | "character" | "title";
+  kind: "object" | "character" | "title" | "structure";
 }
 
 export class Scene {
   readonly mirror = new MapMirror();
   readonly index: PlaceIndex;
+  readonly structures: StructureCache;
   private terrain: TerrainModel = EMPTY_TERRAIN;
   private terrainVersion = -1;
   revision = 0;
@@ -23,6 +26,7 @@ export class Scene {
 
   constructor(readonly registry: AssetRegistry) {
     this.index = new PlaceIndex(registry, () => this.model);
+    this.structures = new StructureCache(this.mirror, () => this.model, () => this.mirror.elevationVersion);
   }
 
   get model(): TerrainModel {
@@ -49,6 +53,7 @@ export class Scene {
     this.index.reset(s?.width ?? 1000, s?.height ?? 1000);
     for (const o of this.mirror.objects.values()) this.index.add(fromObject(o));
     for (const c of this.mirror.characters.values()) this.index.add(fromCharacter(c));
+    this.structures.clear();
   }
 
   apply(delta: Delta): Change<AnyEntity>[] {
@@ -60,6 +65,8 @@ export class Scene {
       } else if (change.kind === "character") {
         if (change.after) this.index.add(fromCharacter(change.after as Character));
         else this.index.remove(change.id);
+      } else if (change.kind === "structure") {
+        this.structures.invalidate(change.id);
       } else if (change.kind === "settings" && change.before) {
         const before = change.before as { width: number; height: number };
         const after = change.after as { width: number; height: number };
@@ -95,6 +102,12 @@ export class Scene {
       if (!best || item.p.y > best.p.y) best = item;
     });
     return best;
+  }
+
+  // The front-most structure piece at a drawn point.
+  structureAt(x: number, y: number, tolerance: number, includeLocked = false): { built: BuiltStructure; drawable: Drawable } | null {
+    return hitStructures(this.structures.all(), x, y, tolerance, (b) =>
+      includeLocked ? this.mirror.isLayerVisible(b.layerId) : this.isSelectable(b.layerId));
   }
 
   // Placed things whose ground point lies in a drawn-space rect.

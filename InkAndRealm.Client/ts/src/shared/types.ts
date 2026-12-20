@@ -131,9 +131,19 @@ export interface TreeNodePosition {
   y: number;
 }
 
+// A wall, fence or other built line (see shared/structures.ts; data is its shape as JSON).
+export interface Structure {
+  id: Guid;
+  layerId: Guid;
+  style: string;
+  styleVersion: number;
+  seed: number;
+  data: string;
+}
+
 export type EntityKind =
   | "settings" | "layer" | "object" | "character" | "relationship" | "title"
-  | "regionChunk" | "biome" | "river" | "elevation" | "treeNode";
+  | "regionChunk" | "biome" | "river" | "elevation" | "treeNode" | "structure";
 
 // Polymorphic entity as it appears in deltas ("$t" discriminator).
 export type Entity =
@@ -147,7 +157,8 @@ export type Entity =
   | ({ $t: "biome" } & BiomeRegion)
   | ({ $t: "river" } & River)
   | ({ $t: "elevation" } & ElevationSource)
-  | ({ $t: "treeNode" } & TreeNodePosition);
+  | ({ $t: "treeNode" } & TreeNodePosition)
+  | ({ $t: "structure" } & Structure);
 
 export interface MapSnapshot {
   revision: number;
@@ -164,6 +175,7 @@ export interface MapSnapshot {
   rivers: River[];
   elevation: ElevationSource[];
   treeNodes: TreeNodePosition[];
+  structures?: Structure[];
 }
 
 // What C# sends after each applied change: the new values and the deleted ids.

@@ -348,10 +348,54 @@ The owner's concern: a user must always be able to get back a look they made bef
 
 ## 11. Paths and other surface assets
 
-Roads, rivers, trails, walls and similar paths are **art assets**, because users can change how a path looks. **The engine can't place or draw paths yet.** Rivers and lakes today are water polygons with a flat color, and roads don't exist. The first path asset needs a new `kind` in the registry tool and new editor and renderer support. Agree that scope with the owner before starting. When paths exist:
+Roads, rivers, trails, walls and similar paths are **art assets**, because users can change how a path looks. **Walls and fences now exist as structures (section 11a); other paths don't yet.** Rivers and lakes today are water polygons with a flat color, and roads don't exist. The first path asset needs a new `kind` in the registry tool and new editor and renderer support. Agree that scope with the owner before starting. When paths exist:
 - Draw them from directly above (ground plane), except for upright parts like walls, which follow the section 3 camera.
 - They must **tile seamlessly along their length,** with clean end caps and junction pieces where needed.
 - Provide width variants, and keep the colors consistent with the shared palette.
+
+### 11a. Walls, fences and other built lines (structures)
+
+Castle walls, town walls, palisades and fences are **structures**: a line the user draws exactly where they want it, built into 3D wall pieces at true scale. There are no wall "bricks" to assemble. The pieces are new geometry, so this section is the reference for them.
+
+- **One entity for every kind:** a `Structure` (`Shared/Document/Entities.cs`) holds a style id and version, a seed, and its shape as JSON (`Shared/Structures/StructureShape.cs`). The shape has:
+  - corner points in meters, open or closed;
+  - the wall's height and thickness;
+  - a bulge per run, which makes it an arc;
+  - per-run overrides: its own height, or a gap;
+  - per-corner nodes: round or square towers, gatehouses and gates, each size overridable;
+  - a flag that reverses the outer side.
+
+  Fences, hedges, aqueducts or bridges would be new styles, or new part and node kinds, not new entities.
+- **Styles are data,** in `Shared/Structures/structure-styles.json`, read by both C# and the renderer. Each style has:
+  - a family (`wall` or `fence`);
+  - default and allowed ranges for height and thickness;
+  - materials: three washes plus a drawn pattern (ashlar, rubble, flags, planks, logs, wattle, slates, tiles, thatch);
+  - the *parts* laid along the line: bands, and repeats (rows of blocks such as merlons, posts, pickets and logs);
+  - an optional crown of battlements for towers;
+  - the node kinds it offers.
+
+  Sizes may be expressions of `h` and `t` (for example `max(t * 1.9, 4.5)`).
+  - **Adding a style:** add an entry with `version: 1`.
+  - **Changing a published look:** add `version + 1` and keep the old entry (section 10). Saved maps keep drawing the version they name.
+- **The look follows sections 3 to 5a, generated rather than drawn:**
+  - The ground plan is exact and top-down; height rises straight up the screen.
+  - Faces are toned by which way they turn: west lit, south mid, east shade.
+  - Sepia ink lines, heavier on the lower-right.
+  - Shadows use the standard sun offset (0.5h right, 0.25h down).
+  - Coursing, joints and hatching appear as you zoom in.
+  - The code: `ts/src/shared/structures.ts` builds the geometry, `structurePaint.ts` draws it, and the objects worker draws walls interleaved with trees and buildings by depth.
+- **True scale:** the built-in castle wall is 10 m to the walkway and 2.5 m thick, with a 1 m parapet above it and 1 m merlons on that. Its round towers have a radius of 4.5 m or more and stand 5 m higher than the wall, and the gatehouse passage is 3.6 × 4.6 m. A picket fence is 1.05 m. Keep every new style to real-world sizes.
+- **Surface assets (wall textures):** each material may name a registry `texture` type in the style file (`masonry` for the stone of the castle wall, town wall and dry-stone wall; `paving`, `logs`, `wood` and `wattle` are named but have no art yet). A user picks one per material in the wall's inspector ("Stone surface"); it replaces the drawn pattern on that material's faces only. **The wall's shape never changes:** the choice is saved in the shape as `"skin": {"stone": {"s": "<style>", "v": <version>}}`, pinned to the version that was latest when chosen (section 10), and taken off with "Drawn".
+  - **Type:** `masonry` (`kind: "texture"`, so it never shows in the Library). Add a style with `npm run new -- masonry <style>` and draw it with `masonryInk` in `generate.mjs` (one call per style: courses, block lengths, joint, palette and marks). The type's styles appear in the inspector automatically; a production registry without approved styles hides the picker.
+  - **How it's drawn:** like cliff walls (section 9.8), the tile is laid in wall space: across by distance along the wall, up by height above the ground, the top of the image higher, one tile per `tileMeters`, so joints carry on round corners and towers. It is seen straight on and lit like a front face. The app washes lit faces (30% `#fff8e8`) and shaded faces (36% ink) over it and adds the shade hatching. Below 8 device px per meter a wall is drawn in flat tones of the tile's average colour, mixed the same way, so zooming out never changes its colour. Until the image loads, or if the style can't be resolved, the drawn pattern shows.
+  - **Drawing rules:** true scale (a dressed course 0.45–0.75 m); courses must divide the tile exactly so it repeats up the wall, and it must be seamless both ways. Ink and wash per section 5a: inked under the fill and heavier on the lower-right, a pale lit arris on the upper-left, no cast shadows, no washes with a pooled edge (on a wall it reads as a ring drawn across the stones), muted moss. About 120 units per meter.
+  - **Review:** `npm run review` gives the texture sheet (panel 1 for seams, the grayscale panel for values; the ground panels don't apply). Also show the style on a real wall: `node tools/bench/e2e-skins.mjs --gallery` shoots every masonry style on the same stretch of wall, tower and gatehouse.
+- **The tool:** Walls & fences (shortcut **W**):
+  - Draw by clicking corners, dragging freehand, or dragging out a rectangle or circle.
+  - Shift snaps to 15° steps; typing a number then Enter sets an exact run length; points snap to other walls.
+  - When a wall is selected, drag its corners, drag a midpoint to add a corner, Alt-drag a midpoint to curve a run, or drag the wall to move it.
+  - The "+" past an open end continues the wall.
+  - The inspector sets the style, size, towers, gates, per-corner node sizes, per-run height and gaps.
 
 Not covered by this guide: map text labels already exist ("Titles", drawn in the app's font at a constant size on screen). Frames, compasses and scale bars don't exist yet; the owner will add them later.
 
@@ -382,6 +426,10 @@ Add an entry whenever the owner approves something that sets a rule (a palette v
 - Elevation as one type with many styles or several types (section 7a); tree clumps as styles or a type (section 8).
 
 **Entries:**
+- *2026-12-20: Walls & fences (structures) and five wall surfaces approved: `masonry/dressed-ashlar`, `weathered-ashlar`, `coursed-rubble`, `red-sandstone` and `blackstone` (`default/v1` each).* Walls are drawn by the user as structures, at true scale (section 11a). The owner asked for wall art "without messing with the appearance or shape", so a surface asset only re-skins a material: the wall's geometry, towers and gates never change, and the built-in drawn stonework stays the default ("Drawn" in the inspector). Drawing function `masonryInk` in `generate.mjs`, one call per style.
+  - **Wall surfaces are textures in wall space,** like cliff walls (section 9.8): seen straight on, lit like a front face, seamless both ways, with courses that divide the tile exactly. The app washes lit and shaded faces over them, and draws far walls in flat tones of the tile's average colour.
+  - **Tiles:** about 120 units per meter. Dressed and weathered ashlar 4.4 m (0.55 m courses), coursed rubble 4 m, red sandstone 3.6 m (0.45 m courses), blackstone 4.5 m (0.75 m courses).
+  - **No pooled wash edges on walls:** they read as rings drawn across the stones. Lichen is drawn as crusty dot patches, not rosettes.
 - *2026-12-11: Ten new assets approved: `house/barn`, `stable`, `silo`, `windmill`, `watermill`, `watchtower`, `arena` and `prop/market-stall`, `gallows`, `scarecrow` (`default/v1` each).* Drawing functions `barnInk`, `stableInk`, `siloInk`, `windmillInk`, `watermillInk`, `watchtowerInk`, `arenaInk`, `marketStallInk`, `gallowsInk` and `scarecrowInk` in `generate.mjs`, all at true scale (2026-12-09 entry). They add a village-and-farm kit there (`shadowDoc`, `sunHull`, `revolve` for round towers and caps, `roundStones`, `bCupola`, `bSack`, `bBale`, `bMillstone` and others). The windmill (11 m sails) and arena (48 × 38 m, 16 units per meter, close-up `scale` 3.5, levels at 640/160/40 px) have their own canvases and thresholds; the props switch at 160/64/20 (market stall) and 120/48/16 (scarecrow).
   - **A `prop` type for things that aren't buildings.** The owner moved the market stall, gallows and scarecrow out of `house` into `prop` ("Props"): a generic type (no `legacyFeature`), point tool only. The editor lists it after Buildings (`AssetGroups.PreferredOrder`), gives it the `package` (crate) icon and calls its objects "prop".
   - **Timber frames are drawn as joined 3D timbers.** The owner found the first gallows "a little rudimentary" and asked for finer detail and intersecting logs. Frames are built from `bTimber`/`paintTimber` in `generate.mjs`: squared timbers whose faces are toned by the sun, with softened edges, grain and checks close up, end grain on cut ends, and real joints where members meet (joist ends past girders, crossing braces bolted together, knee braces and struts, tenons wedged through a beam, pegs and iron straps). Use the kit for any future timber structure (scaffolds, bridges, palisades, siege engines) instead of flat strips.

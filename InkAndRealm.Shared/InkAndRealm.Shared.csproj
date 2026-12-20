@@ -6,4 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Also bundled into the TypeScript renderer (ts/src/shared/structureStyles.ts). -->
+    <EmbeddedResource Include="Structures\structure-styles.json" LogicalName="InkAndRealm.Shared.Structures.structure-styles.json" />
+  </ItemGroup>
+
 </Project>

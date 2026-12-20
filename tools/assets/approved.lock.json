@@ -125,6 +125,26 @@
     "asset.json": "612723168d408a10c08b56df6d18bb4355bb3e916e38f7037a8b36850bacb76c",
     "texture.svg": "39184ef7df72665a5e4c56bb7b9cef0d6ae8fbc31b51c5ad7254a77b0da5d0c7"
   },
+  "masonry/blackstone/default/v1": {
+    "asset.json": "b7c2b3fbd59d132ab7adbdf6d63c07cb4e624b88e7e8e5321f1f5ac092d18b9f",
+    "texture.svg": "b5a4e6b030b7ec186546d588fd6a938bf6e9a2226cb5c5078521b0665421e424"
+  },
+  "masonry/coursed-rubble/default/v1": {
+    "asset.json": "906934ef4d2126131ab64678b7f0d3182f6730fe840c8fa0e9e3bcdf2c49f51e",
+    "texture.svg": "73661482cb165ecdce3100be1df69457def979c25bdfdb290657b9c452d516e9"
+  },
+  "masonry/dressed-ashlar/default/v1": {
+    "asset.json": "48c9f5c08a27368e1131004b9e945ad5aa6bfe1a278b2dd02b16e52b6965547b",
+    "texture.svg": "05302a77f534399c7ad268e4629de3d7a4b7c736ed65ef9cccff553ed4fab5b0"
+  },
+  "masonry/red-sandstone/default/v1": {
+    "asset.json": "5a6cff02774ce754fdcc098802e1e85216f5fc656e7a16eacafbefd43ab9aafb",
+    "texture.svg": "be31e21817a72a745cbb0c51df9ae267e55d75ef21355e41de44d50eba183ff2"
+  },
+  "masonry/weathered-ashlar/default/v1": {
+    "asset.json": "4ea421a6110ee27595f4b76a7bfbf39eb61d2ac3d806d5a12d587e7e1539db9e",
+    "texture.svg": "9cde995b6d9d48576caaf962d55029c6b9af3ea11f902bab02953fc8ddd09d4f"
+  },
   "prop/gallows/default/v1": {
     "asset.json": "c80a7f8b0e012dd432ae71c8dd0b0d0bb6dcce3ec40282938327e022cb742c17",
     "close.svg": "1c04ef8ae02b8280ae51071e4743c97599adf6aba0e896192e008ccbaf381479",

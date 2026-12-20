@@ -128,6 +128,7 @@ public partial class EditorPage : IAsyncDisposable
         _tools[ToolKind.Land] = new LandTool(_ctx);
         _tools[ToolKind.Biome] = new BiomeTool(_ctx);
         _tools[ToolKind.River] = new RiverTool(_ctx);
+        _tools[ToolKind.Structure] = new StructureTool(_ctx);
 
         if (!_ctx.ReadOnly)
         {
@@ -336,6 +337,10 @@ public partial class EditorPage : IAsyncDisposable
                 {
                     ((RiverTool)_tools[ToolKind.River]).Select(null);
                 }
+                if (session.Tool == ToolKind.Structure && session.EditingStructureId is not null)
+                {
+                    ((StructureTool)_tools[ToolKind.Structure]).Select(null);
+                }
                 if (session.Panel != PanelKind.None) { session.ClosePanel(); _ctx.RequestUi(); }
                 if (session.Tool == ToolKind.ElevationEdit && session.EditingRegionId is not null)
                 {
@@ -378,6 +383,7 @@ public partial class EditorPage : IAsyncDisposable
             "l" => ToolKind.Land,
             "f" => ToolKind.Biome,
             "r" => ToolKind.River,
+            "w" => ToolKind.Structure,
             _ => (ToolKind?)null
         };
         if (tool is { } kind) SetTool(kind);
@@ -435,6 +441,11 @@ public partial class EditorPage : IAsyncDisposable
             DeleteEntity(river);
             return;
         }
+        if (session.Tool == ToolKind.Structure && session.EditingStructureId is { } wall)
+        {
+            DeleteEntity(wall);
+            return;
+        }
         var ids = session.Selection
             .Where(id => _ctx.Document.Get(id) is ILayered layered && _ctx.CanEdit(layered.LayerId))
             .ToList();
@@ -479,9 +490,16 @@ public partial class EditorPage : IAsyncDisposable
             PlacedObject => PanelKind.Object,
             Character => PanelKind.Character,
             Title => PanelKind.Title,
+            Structure => PanelKind.Structure,
             _ => PanelKind.None
         };
         if (kind == PanelKind.None) return;
+        // A wall or fence opens in the Walls tool, with its corners ready to drag.
+        if (kind == PanelKind.Structure && !_ctx.ReadOnly)
+        {
+            EditStructure(id);
+            return;
+        }
         _ctx.SetSelection(new[] { id });
         _ctx.Session.OpenPanel(kind, id);
         _ctx.RequestUi();
@@ -500,8 +518,21 @@ public partial class EditorPage : IAsyncDisposable
         {
             ((RiverTool)_tools[ToolKind.River]).Select(null);
         }
+        if (_ctx.Session.Panel == PanelKind.Structure && _ctx.Session.Tool == ToolKind.Structure)
+        {
+            ((StructureTool)_tools[ToolKind.Structure]).Select(null);
+        }
         _ctx.Session.ClosePanel();
         _ctx.RequestUi();
+    }
+
+    // The wall or fence in the Walls tool, selected for editing.
+    private void EditStructure(Guid id)
+    {
+        if (_ctx is null || _ctx.Document.Get<Structure>(id) is null) return;
+        if (_ctx.Session.Tool != ToolKind.Structure) SetTool(ToolKind.Structure);
+        _ctx.SetSelection(new[] { id });
+        ((StructureTool)_tools[ToolKind.Structure]).Select(id);
     }
 
     private void OnElevationEdited()

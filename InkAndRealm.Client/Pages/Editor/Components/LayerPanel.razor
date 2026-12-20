@@ -172,6 +172,7 @@
         if (c.Elevation > 0) parts.Add($"{c.Elevation:#,0} elevation regions");
         if (c.Biomes > 0) parts.Add($"{c.Biomes:#,0} biomes");
         if (c.Rivers > 0) parts.Add($"{c.Rivers:#,0} rivers");
+        if (c.Structures > 0) parts.Add($"{c.Structures:#,0} walls & fences");
         return string.Join(", ", parts);
     }
 

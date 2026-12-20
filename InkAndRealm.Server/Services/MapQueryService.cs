@@ -43,7 +43,8 @@ public sealed class MapQueryService
             Biomes = await LoadAsync<BiomeRow, BiomeRegion>(_db.Biomes, mapId, cancel),
             Rivers = await LoadAsync<RiverRow, River>(_db.Rivers, mapId, cancel),
             Elevation = await LoadAsync<ElevationSourceRow, ElevationSource>(_db.ElevationSources, mapId, cancel),
-            TreeNodes = await LoadAsync<TreeNodeRow, TreeNodePosition>(_db.TreeNodes, mapId, cancel)
+            TreeNodes = await LoadAsync<TreeNodeRow, TreeNodePosition>(_db.TreeNodes, mapId, cancel),
+            Structures = await LoadAsync<StructureRow, Structure>(_db.Structures, mapId, cancel)
         };
 
         if (access == MapAccess.Viewer)
@@ -91,6 +92,7 @@ public sealed class MapQueryService
         Filter(snapshot.Biomes);
         Filter(snapshot.Rivers);
         Filter(snapshot.Elevation);
+        Filter(snapshot.Structures);
         snapshot.Chunks.RemoveAll(c => removed.Contains(c.OwnerId));
         snapshot.Relationships.RemoveAll(r => removed.Contains(r.SourceId) || removed.Contains(r.TargetId));
         snapshot.Titles.RemoveAll(t => t.TargetId is { } target && removed.Contains(target));

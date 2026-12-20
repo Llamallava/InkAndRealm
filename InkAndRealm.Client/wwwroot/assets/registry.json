@@ -1221,6 +1221,122 @@
       },
       "tools": []
     },
+    "masonry": {
+      "displayName": "Masonry",
+      "fixedSize": false,
+      "kind": "texture",
+      "legacyFeature": null,
+      "styleOrder": [
+        "dressed-ashlar",
+        "weathered-ashlar",
+        "coursed-rubble",
+        "red-sandstone",
+        "blackstone"
+      ],
+      "styles": {
+        "blackstone": {
+          "displayName": "Blackstone",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Blackstone",
+                  "id": "masonry/blackstone/default/v1",
+                  "status": "approved",
+                  "texture": {
+                    "tileMeters": 4.5,
+                    "url": "/assets/map/masonry/blackstone/default/v1/texture.svg"
+                  },
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "coursed-rubble": {
+          "displayName": "Coursed Rubble",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Coursed Rubble",
+                  "id": "masonry/coursed-rubble/default/v1",
+                  "status": "approved",
+                  "texture": {
+                    "tileMeters": 4,
+                    "url": "/assets/map/masonry/coursed-rubble/default/v1/texture.svg"
+                  },
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "dressed-ashlar": {
+          "displayName": "Dressed Ashlar",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Dressed Ashlar",
+                  "id": "masonry/dressed-ashlar/default/v1",
+                  "status": "approved",
+                  "texture": {
+                    "tileMeters": 4.4,
+                    "url": "/assets/map/masonry/dressed-ashlar/default/v1/texture.svg"
+                  },
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "red-sandstone": {
+          "displayName": "Red Sandstone",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Red Sandstone",
+                  "id": "masonry/red-sandstone/default/v1",
+                  "status": "approved",
+                  "texture": {
+                    "tileMeters": 3.6,
+                    "url": "/assets/map/masonry/red-sandstone/default/v1/texture.svg"
+                  },
+                  "version": 1
+                }
+              }
+            }
+          }
+        },
+        "weathered-ashlar": {
+          "displayName": "Weathered Ashlar",
+          "variants": {
+            "default": {
+              "latest": 1,
+              "versions": {
+                "1": {
+                  "displayName": "Weathered Ashlar",
+                  "id": "masonry/weathered-ashlar/default/v1",
+                  "status": "approved",
+                  "texture": {
+                    "tileMeters": 4.4,
+                    "url": "/assets/map/masonry/weathered-ashlar/default/v1/texture.svg"
+                  },
+                  "version": 1
+                }
+              }
+            }
+          }
+        }
+      },
+      "tools": []
+    },
     "prop": {
       "displayName": "Props",
       "fixedSize": false,

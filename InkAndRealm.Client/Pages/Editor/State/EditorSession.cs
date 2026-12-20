@@ -11,7 +11,8 @@ public enum ToolKind
     Title,
     Land,
     Biome,
-    River
+    River,
+    Structure
 }
 
 public enum RegionShape
@@ -21,6 +22,13 @@ public enum RegionShape
     Fill
 }
 
+public enum StructureDrawMode
+{
+    Line,
+    Rectangle,
+    Circle
+}
+
 public enum PanelKind
 {
     None,
@@ -28,7 +36,8 @@ public enum PanelKind
     Character,
     Title,
     Elevation,
-    River
+    River,
+    Structure
 }
 
 public enum EraseTarget
@@ -82,6 +91,18 @@ public sealed class EditorSession
     public int RiverWidthPx { get; set; } = 10;
     public Guid? EditingRiverId { get; set; }
     public int? EditingRiverVertex { get; set; }
+
+    // Walls and fences: the style and size new ones get, how they are drawn (line, rectangle,
+    // circle), the node kind put at each corner drawn, the node kind clicks place (none: drawing),
+    // and the structure being edited with its chosen corner or run.
+    public string StructureStyle { get; set; } = "castle-wall";
+    public Dictionary<string, (float Height, float Thickness)> StructureSizes { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public StructureDrawMode StructureMode { get; set; } = StructureDrawMode.Line;
+    public string? StructureCorners { get; set; }
+    public string? StructurePlace { get; set; }
+    public Guid? EditingStructureId { get; set; }
+    public int? EditingStructureVertex { get; set; }
+    public int? EditingStructureSegment { get; set; }
 
     public HashSet<Guid> Selection { get; } = new();
     public Guid? ActiveLayerId { get; set; }

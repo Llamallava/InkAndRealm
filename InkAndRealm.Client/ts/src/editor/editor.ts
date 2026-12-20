@@ -13,6 +13,8 @@ import { GeometryClient } from "./geometry";
 import { downloadCanvas, renderMapImage } from "./mapImage";
 import { RegionTool, RegionToolOptions } from "./regionTool";
 import { RiverTool, RiverToolOptions } from "./riverTool";
+import { strokeStructurePlan } from "./structureOverlay";
+import { StructureTool, StructureToolOptions } from "./structureTool";
 import { isWater, riverPoints, samplesOf } from "../shared/rivers";
 import { starterLandMass } from "../shared/regions";
 import { Renderer } from "./renderer";
@@ -151,6 +153,7 @@ export class Editor {
       case "shapeEdit": this.tool = new ShapeEditTool(this.host, options as ShapeEditOptions); break;
       case "region": this.tool = new RegionTool(this.host, options as RegionToolOptions); break;
       case "river": this.tool = new RiverTool(this.host, options as RiverToolOptions); break;
+      case "structure": this.tool = new StructureTool(this.host, options as StructureToolOptions); break;
       case "pan": this.tool = new PanTool(this.host, !!options.clickable); break;
       default: this.tool = new SelectTool(this.host); break;
     }
@@ -365,6 +368,10 @@ export class Editor {
         } else {
           const title = this.scene.mirror.titles.get(id);
           if (title) this.outlineTitle(ctx, title.id);
+          else if (!(this.tool instanceof StructureTool)) {
+            const wall = this.scene.structures.get(id);
+            if (wall) strokeStructurePlan(ctx, this.scene, wall.shape, HANDLE_ACTIVE, zoom, [4, 3]);
+          }
         }
       }
     }
@@ -384,6 +391,18 @@ export class Editor {
 
   // ── Input ──────────────────────────────────────────────────────────────────────
 
+  // Clicks in a row (a double click is 2). Pointer events always report detail 0 in Chrome, so the
+  // count is kept here: a press soon after the last one, near it, with the same button, counts on.
+  private clicks = { n: 0, t: 0, sx: 0, sy: 0, button: -1 };
+  private static readonly DOUBLE_CLICK_MS = 500;
+  private static readonly DOUBLE_CLICK_PX = 6;
+
+  private countClick(e: PointerEvent, sx: number, sy: number): void {
+    const c = this.clicks;
+    const again = e.button === c.button && e.timeStamp - c.t <= Editor.DOUBLE_CLICK_MS && Math.hypot(sx - c.sx, sy - c.sy) <= Editor.DOUBLE_CLICK_PX;
+    this.clicks = { n: again ? c.n + 1 : 1, t: e.timeStamp, sx, sy, button: e.button };
+  }
+
   private pointerInfo(e: PointerEvent | MouseEvent, coalesced: PointerEvent[] = []): PointerInfo {
     const rect = this.renderer.overlayCanvas.getBoundingClientRect();
     const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
@@ -393,7 +412,7 @@ export class Editor {
       sx, sy, wx: w.x, wy: w.y,
       button: e.button,
       shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey,
-      detail: e.detail,
+      detail: e.detail || (e.type === "pointerdown" || e.type === "pointerup" ? this.clicks.n : 0),
       coalesced: coalesced.map((c) => this.camera.toWorld(c.clientX - rect.left, c.clientY - rect.top)).map((p) => ({ wx: p.x, wy: p.y })),
       ground: () => (ground ??= this.pick(w.x, w.y)),
     };
@@ -409,6 +428,8 @@ export class Editor {
     on(canvas, "pointerdown", (e) => {
       if (!this.loaded) return;
       canvas.focus({ preventScroll: true });
+      const r = this.renderer.overlayCanvas.getBoundingClientRect();
+      this.countClick(e, e.clientX - r.left, e.clientY - r.top);
       const p = this.pointerInfo(e);
       this.lastPointer = p;
       if (e.button === 1 || (e.button === 0 && this.spaceDown)) {

@@ -553,6 +553,43 @@ namespace InkAndRealm.Server.Data.Migrations
                     b.ToTable("Sessions", (string)null);
                 });
 
+            modelBuilder.Entity("InkAndRealm.Server.Data.StructureRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Data")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("LayerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("MapId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Seed")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Style")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("StyleVersion")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
+
+                    b.HasIndex("MapId");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("MapId"));
+
+                    b.ToTable("Structures", (string)null);
+                });
+
             modelBuilder.Entity("InkAndRealm.Server.Data.TitleRow", b =>
                 {
                     b.Property<Guid>("Id")
@@ -792,6 +829,15 @@ namespace InkAndRealm.Server.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("InkAndRealm.Server.Data.StructureRow", b =>
+                {
+                    b.HasOne("InkAndRealm.Server.Data.MapRow", null)
+                        .WithMany()
+                        .HasForeignKey("MapId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("InkAndRealm.Server.Data.TitleRow", b =>

@@ -1,0 +1,11 @@
+{
+  "description": "Warm red sandstone in 0.45 m courses: softened edges, bedding lines along the grain and small weathering pits.",
+  "displayName": "Red Sandstone",
+  "kind": "texture",
+  "schema": 1,
+  "status": "approved",
+  "texture": {
+    "file": "texture.svg",
+    "tileMeters": 3.6
+  }
+}

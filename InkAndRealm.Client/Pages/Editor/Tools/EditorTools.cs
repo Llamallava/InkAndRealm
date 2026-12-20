@@ -4,6 +4,7 @@ using InkAndRealm.Client.Pages.Editor.State;
 using InkAndRealm.Shared;
 using InkAndRealm.Shared.Document;
 using InkAndRealm.Shared.Elevation;
+using InkAndRealm.Shared.Structures;
 
 namespace InkAndRealm.Client.Pages.Editor.Tools;
 
@@ -79,7 +80,7 @@ public static class Placement
         blocked = 0;
         var doc = ctx.Document;
         var sources = ids.Select(doc.Get)
-            .Where(e => e is PlacedObject or Character or Title && ctx.CanEdit(((ILayered)e!).LayerId))
+            .Where(e => e is PlacedObject or Character or Title or Structure && ctx.CanEdit(((ILayered)e!).LayerId))
             .Cast<IMapEntity>()
             .ToList();
         var copies = new List<IMapEntity>();
@@ -102,6 +103,15 @@ public static class Placement
         var newIds = sources.ToDictionary(s => s.Id, _ => Guid.NewGuid());
         foreach (var source in sources)
         {
+            // A wall or fence moves as a whole (it may run a little past the map's edge).
+            if (source is Structure wall)
+            {
+                if (StructureShape.FromEntity(wall)?.Moved(dx, dy) is { } moved && moved.Validate(width, height) is null)
+                {
+                    copies.Add(wall with { Id = newIds[wall.Id], Seed = Random.Shared.Next(), Data = moved.ToJson() });
+                }
+                continue;
+            }
             var (x, y) = Position(source);
             x = Math.Clamp(x + dx, 0f, width);
             y = Math.Clamp(y + dy, 0f, height);
@@ -137,6 +147,7 @@ public static class Placement
             PlacedObject o => (o.X, o.Y),
             Character c => (c.X, c.Y),
             Title t => (t.X, t.Y),
+            Structure w when StructureShape.FromEntity(w) is { Points.Length: > 0 } shape => (shape.Points[0].X, shape.Points[0].Y),
             _ => (0f, 0f)
         };
     }
@@ -148,6 +159,7 @@ public static class Placement
         Title => "title",
         ElevationSource => "elevation region",
         River => "river",
+        Structure st => StructureTool.Noun(st),
         _ => "item"
     };
 }
@@ -197,6 +209,7 @@ public sealed class SelectTool : EditorToolBase
             case PlacedObject: Session.OpenPanel(PanelKind.Object, id); break;
             case Character: Session.OpenPanel(PanelKind.Character, id); break;
             case Title: Session.OpenPanel(PanelKind.Title, id); break;
+            case Structure: Session.OpenPanel(PanelKind.Structure, id); break;
         }
     }
 
@@ -1110,6 +1123,259 @@ public sealed class RiverTool : EditorToolBase
         var created = new River(newId, layer.Id, RiverEdits.Encode(points), RiverEdits.DefaultStyle, Random.Shared.Next(), intent.JoinsRiver);
         Ctx.Execute(intent.JoinsRiver is null ? "Draw river" : "Draw tributary", EntityChange.Create(created));
         Select(newId);
+    }
+}
+
+// ── Walls and fences ─────────────────────────────────────────────────────────────────
+// The canvas (ts/src/editor/structureTool.ts) draws and reshapes walls and fences and sends the whole
+// shape; this checks it and applies it as one change. Sizes are true meters, within the style's ranges.
+
+public sealed class StructureTool : EditorToolBase
+{
+    public StructureTool(EditorContext ctx) : base(ctx) { }
+
+    public override ToolKind Kind => ToolKind.Structure;
+
+    private string? _shown;
+
+    public static string Noun(Structure structure) => Noun(StructureStyles.Find(structure.Style, structure.StyleVersion));
+
+    public static string Noun(StructureStyle? style) => style?.Family == StructureStyles.FenceFamily ? "fence" : "wall";
+
+    // The style new walls get, and their height and thickness (remembered per style).
+    public static StructureStyle DrawStyle(EditorSession session) => StructureStyles.Find(session.StructureStyle) ?? StructureStyles.Default;
+
+    public static (float Height, float Thickness) SizeFor(EditorSession session, StructureStyle style) =>
+        session.StructureSizes.TryGetValue(style.Id, out var size)
+            ? (style.Height.Clamp(size.Height), style.Thickness.Clamp(size.Thickness))
+            : (style.Height.Default, style.Thickness.Default);
+
+    public override void Activate()
+    {
+        Doc.Changed -= OnDocumentChanged;
+        Doc.Changed += OnDocumentChanged;
+        Refresh(force: true);
+    }
+
+    public override void Deactivate()
+    {
+        Doc.Changed -= OnDocumentChanged;
+        _shown = null;
+        Session.EditingStructureId = null;
+        Session.EditingStructureVertex = null;
+        Session.EditingStructureSegment = null;
+        if (Session.Panel == PanelKind.Structure) Session.ClosePanel();
+    }
+
+    // Undo, redo and inspector edits move the handles.
+    private void OnDocumentChanged(ChangeSet changeSet, ChangeDirection direction)
+    {
+        if (changeSet.Changes.Any(c => c.After is Structure || c.Before is Structure || c.After is Layer)) Refresh();
+    }
+
+    public void Refresh(bool force = false)
+    {
+        var wall = Session.EditingStructureId is { } id ? Doc.Get<Structure>(id) : null;
+        if (wall is null || !Doc.IsLayerVisible(wall.LayerId))
+        {
+            if (Session.EditingStructureId is not null && Session.Panel == PanelKind.Structure) Session.ClosePanel();
+            Session.EditingStructureId = null;
+            Session.EditingStructureVertex = null;
+            Session.EditingStructureSegment = null;
+            wall = null;
+        }
+        var shape = wall is null ? null : StructureShape.FromEntity(wall);
+        if (shape is not null)
+        {
+            if (Session.EditingStructureVertex is { } v && v >= shape.Points.Length) Session.EditingStructureVertex = null;
+            if (Session.EditingStructureSegment is { } s && s >= shape.SegmentCount) Session.EditingStructureSegment = null;
+        }
+
+        var style = DrawStyle(Session);
+        var (height, thickness) = SizeFor(Session, style);
+        // Placing works on the edited wall's style when there is one.
+        var placeStyle = wall is null ? style : StructureStyles.Find(wall.Style, wall.StyleVersion) ?? style;
+        var options = new
+        {
+            style = style.Id,
+            styleVersion = style.Version,
+            height,
+            thickness,
+            mode = Session.StructureMode switch
+            {
+                StructureDrawMode.Rectangle => "rect",
+                StructureDrawMode.Circle => "circle",
+                _ => "path"
+            },
+            corners = Session.StructureCorners is { } c && style.Node(c) is { IsTower: true } ? c : null,
+            place = Session.StructurePlace is { } p && (placeStyle.Node(p) is not null || wall is null) ? p : null,
+            editing = wall is null ? null : new
+            {
+                id = wall.Id,
+                data = wall.Data,
+                style = wall.Style,
+                styleVersion = wall.StyleVersion,
+                seed = wall.Seed,
+                vertex = Session.EditingStructureVertex,
+                segment = Session.EditingStructureSegment,
+                locked = !Ctx.CanEdit(wall.LayerId)
+            }
+        };
+        // Only replace the canvas tool when what it shows changed (keeps a drawing in progress).
+        var json = System.Text.Json.JsonSerializer.Serialize(options);
+        if (!force && json == _shown) return;
+        _shown = json;
+        Ctx.Bridge.SetTool("structure", options);
+    }
+
+    public void Select(Guid? structureId)
+    {
+        Session.EditingStructureId = structureId;
+        Session.EditingStructureVertex = null;
+        Session.EditingStructureSegment = null;
+        if (structureId is { } id) Session.OpenPanel(PanelKind.Structure, id);
+        else if (Session.Panel == PanelKind.Structure) Session.ClosePanel();
+        Refresh();
+        Ctx.RequestUi();
+    }
+
+    public override Task<bool> HandleAsync(CanvasIntent intent)
+    {
+        switch (intent.Type)
+        {
+            case "notice":
+                Ctx.Status(intent.Message);
+                return Task.FromResult(true);
+            case "click":
+                Select(intent.HitKind == "structure" && intent.HitId is { } hit && Doc.Get<Structure>(hit) is not null ? hit : null);
+                return Task.FromResult(true);
+            case "vertex" when Session.EditingStructureId is not null:
+                Session.EditingStructureVertex = intent.Index;
+                Session.EditingStructureSegment = null;
+                Refresh();
+                Ctx.RequestUi();
+                return Task.FromResult(true);
+            case "segment" when Session.EditingStructureId is not null:
+                Session.EditingStructureSegment = intent.Index;
+                Session.EditingStructureVertex = null;
+                Refresh();
+                Ctx.RequestUi();
+                return Task.FromResult(true);
+            case "structure":
+                Apply(intent);
+                return Task.FromResult(true);
+            default:
+                return Task.FromResult(false);
+        }
+    }
+
+    private void Apply(CanvasIntent intent)
+    {
+        var shape = StructureShape.FromJson(intent.Data)?.Normalize();
+        var error = shape is null ? "That wall couldn't be read." : shape.Validate(Ctx.Settings.Width, Ctx.Settings.Height);
+        if (error is not null || shape is null)
+        {
+            Ctx.Status(error);
+            Refresh(force: true);
+            return;
+        }
+        var data = shape.ToJson();
+        if (data.Length > StructureRules.MaxDataLength)
+        {
+            Ctx.Status("That wall is too detailed to save. Use fewer corners.");
+            Refresh(force: true);
+            return;
+        }
+
+        if (intent.Id is { } id)
+        {
+            var wall = Doc.Get<Structure>(id);
+            if (wall is null || !Ctx.CanEdit(wall.LayerId))
+            {
+                Ctx.Status(wall is null ? "That wall no longer exists." : "That wall is on a locked or hidden layer.");
+                Refresh(force: true);
+                return;
+            }
+            var style = StructureStyles.Find(wall.Style, wall.StyleVersion);
+            shape = style is null ? shape : shape with
+            {
+                Height = style.Height.Clamp(shape.Height),
+                Thickness = style.Thickness.Clamp(shape.Thickness)
+            };
+            data = shape.Normalize().ToJson();
+            Session.EditingStructureId = id;
+            Session.EditingStructureVertex = intent.Vertex is { } v && v >= 0 && v < shape.Points.Length ? v : null;
+            Session.EditingStructureSegment = intent.Segment is { } sg && sg >= 0 && sg < shape.SegmentCount ? sg : null;
+            Session.OpenPanel(PanelKind.Structure, id);
+            if (data != wall.Data)
+            {
+                Ctx.Execute(EditLabel(StructureShape.FromEntity(wall), shape, style), EntityChange.Update(wall, wall with { Data = data }));
+            }
+            Refresh(force: true);
+            Ctx.RequestUi();
+            return;
+        }
+
+        var layer = Ctx.TargetLayer(out var problem);
+        if (layer is null)
+        {
+            Ctx.Status(problem);
+            Refresh(force: true);
+            return;
+        }
+        var drawStyle = DrawStyle(Session);
+        shape = shape with
+        {
+            Height = drawStyle.Height.Clamp(shape.Height),
+            Thickness = drawStyle.Thickness.Clamp(shape.Thickness),
+            Nodes = shape.Nodes.Select(n => n is not null && drawStyle.Node(n.Kind) is not null ? n : null).ToImmutableArray()
+        };
+        var created = new Structure(Guid.NewGuid(), layer.Id, drawStyle.Id, drawStyle.Version, Random.Shared.Next(), shape.Normalize().ToJson());
+        Ctx.Execute($"Draw {Noun(drawStyle)}", EntityChange.Create(created));
+        Select(created.Id);
+    }
+
+    // What the canvas did, for the undo list.
+    private static string EditLabel(StructureShape? before, StructureShape after, StructureStyle? style)
+    {
+        var noun = Noun(style);
+        if (before is null) return $"Reshape {noun}";
+        if (!before.Closed && after.Closed) return $"Close {noun}";
+        if (before.Points.Length == after.Points.Length)
+        {
+            var nodesBefore = before.Nodes.IsDefault ? 0 : before.Nodes.Count(n => n is not null);
+            var nodesAfter = after.Nodes.IsDefault ? 0 : after.Nodes.Count(n => n is not null);
+            if (nodesAfter > nodesBefore) return $"Add {NodeName(style, after, before)}";
+            if (nodesAfter < nodesBefore) return $"Remove {NodeName(style, before, after)}";
+            var dx = after.Points[0].X - before.Points[0].X;
+            var dy = after.Points[0].Y - before.Points[0].Y;
+            if ((dx != 0 || dy != 0) && before.Points.Zip(after.Points).All(p => MathF.Abs(p.Second.X - p.First.X - dx) < 1e-3f && MathF.Abs(p.Second.Y - p.First.Y - dy) < 1e-3f))
+            {
+                return $"Move {noun}";
+            }
+            if (!before.Bulges.SequenceEqual(after.Bulges)) return $"Curve {noun}";
+            return $"Reshape {noun}";
+        }
+        if (after.Points.Length > before.Points.Length)
+        {
+            var added = after.Nodes.Count(n => n is not null) > before.Nodes.Count(n => n is not null);
+            if (added && after.Points.Length == before.Points.Length + 1) return $"Add {NodeName(style, after, before)}";
+            return after.Points.Length - before.Points.Length > 1 ? $"Extend {noun}" : $"Add corner to {noun}";
+        }
+        return $"Remove corner from {noun}";
+    }
+
+    // The name of a node kind `more` has more of than `less` (e.g. "round tower").
+    private static string NodeName(StructureStyle? style, StructureShape more, StructureShape less)
+    {
+        foreach (var kind in more.Nodes.Where(n => n is not null).Select(n => n!.Kind).Distinct())
+        {
+            if (more.CountNodes(n => n.Kind == kind) > less.CountNodes(n => n.Kind == kind))
+            {
+                return (style?.Node(kind)?.Name ?? kind.Replace('-', ' ')).ToLowerInvariant();
+            }
+        }
+        return "tower";
     }
 }
 

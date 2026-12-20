@@ -130,6 +130,7 @@ public sealed class MapChangeService
         await UpsertAsync(_db.Rivers, mapId, upserts.OfType<River>().ToList(), cancel);
         await UpsertAsync(_db.ElevationSources, mapId, upserts.OfType<ElevationSource>().ToList(), cancel);
         await UpsertAsync(_db.TreeNodes, mapId, upserts.OfType<TreeNodePosition>().ToList(), cancel);
+        await UpsertAsync(_db.Structures, mapId, upserts.OfType<Structure>().ToList(), cancel);
 
         try
         {
@@ -196,6 +197,7 @@ public sealed class MapChangeService
                 EntityKind.River => await _db.Rivers.Where(r => r.MapId == mapId && list.Contains(r.Id)).ExecuteDeleteAsync(cancel),
                 EntityKind.Elevation => await _db.ElevationSources.Where(r => r.MapId == mapId && list.Contains(r.Id)).ExecuteDeleteAsync(cancel),
                 EntityKind.TreeNode => await _db.TreeNodes.Where(r => r.MapId == mapId && list.Contains(r.Id)).ExecuteDeleteAsync(cancel),
+                EntityKind.Structure => await _db.Structures.Where(r => r.MapId == mapId && list.Contains(r.Id)).ExecuteDeleteAsync(cancel),
                 _ => 0
             };
         }
@@ -263,6 +265,7 @@ public sealed class MapChangeService
             anyFound.UnionWith(await ExistingAsync(_db.Biomes, needAny));
             anyFound.UnionWith(await ExistingAsync(_db.Rivers, needAny));
             anyFound.UnionWith(await ExistingAsync(_db.ElevationSources, needAny));
+            anyFound.UnionWith(await ExistingAsync(_db.Structures, needAny));
             if (needAny.Contains(map.LandMaskId)) anyFound.Add(map.LandMaskId);
             Require(needAny, _ => true, anyFound, "target");
         }
@@ -294,6 +297,7 @@ public sealed class MapChangeService
             await CheckDanglingAsync(_db.Biomes, r => ids.Contains(r.LayerId), "Biome");
             await CheckDanglingAsync(_db.Rivers, r => ids.Contains(r.LayerId) || (r.JoinsRiver != null && ids.Contains(r.JoinsRiver.Value)), "River");
             await CheckDanglingAsync(_db.ElevationSources, r => ids.Contains(r.LayerId), "Elevation source");
+            await CheckDanglingAsync(_db.Structures, r => ids.Contains(r.LayerId), "Structure");
             await CheckDanglingAsync(_db.Relationships, r => ids.Contains(r.SourceId) || ids.Contains(r.TargetId), "Relationship");
             await CheckDanglingAsync(_db.RegionChunks, r => ids.Contains(r.OwnerId), "Region chunk");
             await CheckDanglingAsync(_db.TreeNodes, r => ids.Contains(r.EntityId), "Tree node");

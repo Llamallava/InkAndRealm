@@ -184,7 +184,11 @@ export class Renderer {
     const pad = 4;
     this.ground.bounds = [-pad, -up - pad, settings.width + pad, settings.height - down + pad];
     const reach = this.scene.index.reach;
-    this.objects.bounds = [reach.x0 - pad - 40, reach.y0 - up - pad - 40, settings.width + reach.x1 + pad + 40, settings.height + reach.y1 - down + pad + 40];
+    const walls = this.scene.structures.reach(settings.width, settings.height);
+    // How far drawn things reach past each edge of the map (positive distances).
+    const left = Math.max(-reach.x0, walls[0]), top = Math.max(-reach.y0 + up, walls[1]);
+    const right = Math.max(reach.x1, walls[2]), bottom = Math.max(reach.y1 - down, walls[3]);
+    this.objects.bounds = [-left - pad - 40, -top - pad - 40, settings.width + right + pad + 40, settings.height + bottom + pad + 40];
   }
 
   private drawMap(): void {

@@ -22,6 +22,11 @@ export type Intent =
   | { type: "region"; op: "land" | "water" | "biome" | "biomeErase"; biomeId: string | null; shape: string; edits: GeometryEdit[] }
   // A river drawn, extended or reshaped: its whole path (x, y, width from source to mouth).
   | { type: "river"; id: string | null; op: "draw" | "extend" | "edit"; path: number[]; joinsRiver: string | null }
+  // A wall or fence drawn or reshaped: its whole shape (StructureShape JSON). vertex / segment: what
+  // the inspector should show afterwards.
+  | { type: "structure"; id: string | null; op: "draw" | "edit"; data: string; vertex: number | null; segment: number | null }
+  // A run of the edited wall chosen (as "vertex" chooses a corner).
+  | { type: "segment"; index: number }
   // Something the status bar should say (e.g. why a fill did nothing).
   | { type: "notice"; message: string }
   | { type: "view"; x: number; y: number; zoom: number; width: number }

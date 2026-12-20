@@ -1,0 +1,11 @@
+{
+  "description": "Dark granite in big 0.75 m courses: crisp edges catching the light, crystal speckle and a little lichen.",
+  "displayName": "Blackstone",
+  "kind": "texture",
+  "schema": 1,
+  "status": "approved",
+  "texture": {
+    "file": "texture.svg",
+    "tileMeters": 4.5
+  }
+}

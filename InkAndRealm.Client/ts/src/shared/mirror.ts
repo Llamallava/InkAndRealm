@@ -3,7 +3,7 @@
 
 import type {
   BiomeRegion, Character, Delta, ElevationSource, Entity, EntityKind, Layer, MapSettings, MapSnapshot,
-  PlacedObject, RegionChunk, Relationship, River, Title, TreeNodePosition,
+  PlacedObject, RegionChunk, Relationship, River, Structure, Title, TreeNodePosition,
 } from "./types";
 
 export const KIND_OF_TAG: Record<Entity["$t"], EntityKind> = {
@@ -18,6 +18,7 @@ export const KIND_OF_TAG: Record<Entity["$t"], EntityKind> = {
   river: "river",
   elevation: "elevation",
   treeNode: "treeNode",
+  structure: "structure",
 };
 
 export interface Change<T> {
@@ -28,7 +29,7 @@ export interface Change<T> {
 }
 
 export type AnyEntity = MapSettings | Layer | PlacedObject | Character | Relationship | Title | RegionChunk
-  | BiomeRegion | River | ElevationSource | TreeNodePosition;
+  | BiomeRegion | River | ElevationSource | TreeNodePosition | Structure;
 
 export class MapMirror {
   settings: MapSettings | null = null;
@@ -42,6 +43,7 @@ export class MapMirror {
   readonly rivers = new Map<string, River>();
   readonly elevation = new Map<string, ElevationSource>();
   readonly treeNodes = new Map<string, TreeNodePosition>();
+  readonly structures = new Map<string, Structure>();
 
   private visibility: Map<string, boolean> | null = null;
   private lockState: Map<string, boolean> | null = null;
@@ -61,6 +63,7 @@ export class MapMirror {
       case "river": return this.rivers as Map<string, AnyEntity>;
       case "elevation": return this.elevation as Map<string, AnyEntity>;
       case "treeNode": return this.treeNodes as Map<string, AnyEntity>;
+      case "structure": return this.structures as Map<string, AnyEntity>;
       default: return null;
     }
   }
@@ -81,6 +84,7 @@ export class MapMirror {
     fill(this.rivers, snapshot.rivers);
     fill(this.elevation, snapshot.elevation);
     fill(this.treeNodes, snapshot.treeNodes);
+    fill(this.structures, snapshot.structures);
     this.visibility = null;
     this.lockState = null;
     this.elevationVersion++;

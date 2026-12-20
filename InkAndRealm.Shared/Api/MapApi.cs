@@ -30,17 +30,18 @@ public sealed class MapSnapshot
     public List<River> Rivers { get; set; } = new();
     public List<ElevationSource> Elevation { get; set; } = new();
     public List<TreeNodePosition> TreeNodes { get; set; } = new();
+    public List<Structure> Structures { get; set; } = new();
 
     public IEnumerable<IMapEntity> Entities() =>
         Layers.Cast<IMapEntity>()
             .Concat(Objects).Concat(Characters).Concat(Relationships).Concat(Titles)
-            .Concat(Chunks).Concat(Biomes).Concat(Rivers).Concat(Elevation).Concat(TreeNodes);
+            .Concat(Chunks).Concat(Biomes).Concat(Rivers).Concat(Elevation).Concat(TreeNodes).Concat(Structures);
 
     public MapDocument ToDocument()
     {
         var document = new MapDocument(Settings);
         document.Reserve(Layers.Count + Objects.Count + Characters.Count + Relationships.Count + Titles.Count + Chunks.Count
-            + Biomes.Count + Rivers.Count + Elevation.Count + TreeNodes.Count + 1, Objects.Count);
+            + Biomes.Count + Rivers.Count + Elevation.Count + TreeNodes.Count + Structures.Count + 1, Objects.Count);
         document.Load(Entities());
         return document;
     }

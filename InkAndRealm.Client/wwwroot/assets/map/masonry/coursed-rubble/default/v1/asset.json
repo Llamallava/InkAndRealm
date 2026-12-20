@@ -1,0 +1,11 @@
+{
+  "description": "Rough stones in uneven courses with wide, pale lime mortar joints.",
+  "displayName": "Coursed Rubble",
+  "kind": "texture",
+  "schema": 1,
+  "status": "approved",
+  "texture": {
+    "file": "texture.svg",
+    "tileMeters": 4
+  }
+}

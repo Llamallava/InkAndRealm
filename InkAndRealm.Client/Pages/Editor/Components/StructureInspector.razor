@@ -1,0 +1,473 @@
+@* The selected wall or fence: its style and true size, towers and gates, the chosen corner or run.
+   The canvas (ts/src/editor/structureTool.ts) edits its shape. *@
+
+@using System.Globalization
+@using InkAndRealm.Shared.Structures
+
+@{
+    var wall = Ctx.Document.Get<Structure>(StructureId);
+    var shape = wall is null ? null : StructureShape.FromEntity(wall)?.Normalize();
+}
+@if (wall is not null && shape is not null && shape.Points.Length >= 2)
+{
+    var style = StructureStyles.Find(wall.Style, wall.StyleVersion) ?? StructureStyles.Default;
+    var editable = Ctx.CanEdit(wall.LayerId);
+    var inTool = Ctx.Session.Tool == ToolKind.Structure && Ctx.Session.EditingStructureId == wall.Id;
+    var vertex = inTool && Ctx.Session.EditingStructureVertex is { } v && v < shape.Points.Length ? v : (int?)null;
+    var segment = inTool && Ctx.Session.EditingStructureSegment is { } sg && sg < shape.SegmentCount ? sg : (int?)null;
+    var noun = StructureTool.Noun(style);
+    var towers = shape.CountNodes(n => style.Node(n.Kind)?.IsTower == true);
+    var gates = shape.CountNodes(n => style.Node(n.Kind)?.IsGate == true);
+    var towerKinds = style.Nodes.Where(n => n.IsTower).ToList();
+    <div class="elevation-inspector structure-inspector float-surface" role="region" aria-label="@Capital(noun)">
+        <div class="elevation-inspector-head">
+            <span class="elevation-inspector-icon"><Icon Name="wall" Size="18" /></span>
+            <div class="elevation-inspector-title">
+                <div class="inspector-kicker">@style.Name</div>
+                <div class="elevation-inspector-name">@FormatLength(shape.Length)@(shape.Closed ? " round" : " long")</div>
+            </div>
+            <button class="dialog-close" @onclick="OnClose" title="Deselect (Esc)" aria-label="Deselect @noun"><Icon Name="x" Size="16" /></button>
+        </div>
+        <div class="elevation-inspector-body">
+            @if (!editable)
+            {
+                <div class="elevation-hint"><Icon Name="lock" Size="13" /> Its layer is locked. Unlock it in Layers to make changes.</div>
+            }
+
+            <div class="structure-stats">
+                @if (shape.Closed)
+                {
+                    <span title="The ground inside the wall's centre line"><strong>@FormatArea(shape.EnclosedArea)</strong> inside</span>
+                }
+                <span><strong>@shape.Points.Length</strong> corners</span>
+                @if (towers > 0)
+                {
+                    <span><strong>@towers</strong> @(towers == 1 ? "tower" : "towers")</span>
+                }
+                @if (gates > 0)
+                {
+                    <span><strong>@gates</strong> @(gates == 1 ? "gate" : "gates")</span>
+                }
+            </div>
+
+            <div class="elevation-field">
+                <label class="elevation-label" for="structure-style">Style</label>
+                <select id="structure-style" class="map-ribbon-select" disabled="@(!editable)" value="@style.Id" @onchange="e => SetStyle(e.Value)">
+                    @foreach (var family in StructureStyles.Latest.GroupBy(st => st.Family))
+                    {
+                        <optgroup label="@StructureStyles.FamilyName(family.Key)">
+                            @foreach (var st in family)
+                            {
+                                <option value="@st.Id">@st.Name</option>
+                            }
+                        </optgroup>
+                    }
+                </select>
+                <div class="elevation-hint">@style.Description</div>
+            </div>
+
+            @foreach (var (material, type) in style.SkinnableMaterials)
+            {
+                var choices = Ctx.Assets.GetStyleIds(type);
+                var current = shape.SkinOf(material);
+                if (choices.Count == 0 && current is null) continue;
+                <div class="elevation-field">
+                    <div class="elevation-label">@SurfaceLabel(material)</div>
+                    <div class="structure-skins" role="radiogroup" aria-label="@SurfaceLabel(material)">
+                        <button class="@SkinClass(current is null)" role="radio" aria-checked="@(current is null ? "true" : "false")" disabled="@(!editable)"
+                                title="The style's own drawn @material" @onclick="() => SetSkin(material, type, null)">
+                            <span class="structure-skin-art structure-skin-art--drawn"><Icon Name="wall" Size="18" /></span>
+                            <span class="structure-skin-name">Drawn</span>
+                        </button>
+                        @foreach (var id in choices)
+                        {
+                            var name = Ctx.Assets.GetStyleDisplayName(type, id) ?? id;
+                            var url = Ctx.Assets.GetPreviewUrl(type, id);
+                            var on = current?.Style == id;
+                            <button class="@SkinClass(on)" role="radio" aria-checked="@(on ? "true" : "false")" disabled="@(!editable)"
+                                    title="@name" @onclick="() => SetSkin(material, type, id)">
+                                <span class="structure-skin-art">
+                                    @if (url is not null)
+                                    {
+                                        <img src="@url" alt="" loading="lazy" />
+                                    }
+                                </span>
+                                <span class="structure-skin-name">@name</span>
+                            </button>
+                        }
+                    </div>
+                    @if (current is not null && !choices.Contains(current.Style))
+                    {
+                        <div class="elevation-hint">This surface (@current.Style) isn't available here, so the drawn @material shows instead.</div>
+                    }
+                </div>
+            }
+
+            <div class="elevation-field">
+                <div class="elevation-label">Size</div>
+                <div class="river-width-grid">
+                    <label for="structure-height">Height</label>
+                    <div class="elevation-input-row">
+                        <input id="structure-height" class="form-control form-control-sm" type="number" step="0.1" disabled="@(!editable)"
+                               min="@Round(style.Height.Min)" max="@Round(style.Height.Max)" value="@Round(shape.Height)"
+                               @onchange="e => SetHeight(e.Value, style)" />
+                        <span class="elevation-unit">m</span>
+                    </div>
+                    <label for="structure-thickness">Thickness</label>
+                    <div class="elevation-input-row">
+                        <input id="structure-thickness" class="form-control form-control-sm" type="number" step="0.05" disabled="@(!editable)"
+                               min="@Round(style.Thickness.Min)" max="@Round(style.Thickness.Max)" value="@Round(shape.Thickness)"
+                               @onchange="e => SetThickness(e.Value, style)" />
+                        <span class="elevation-unit">m</span>
+                    </div>
+                </div>
+                <div class="elevation-hint">
+                    True meters: a person is about 1.8 m tall. @(style.Family == StructureStyles.WallFamily ? "Height is to the walkway; battlements rise above it." : "")
+                </div>
+            </div>
+
+            <div class="elevation-field">
+                <div class="map-ribbon-control-check">
+                    <input type="checkbox" id="structure-closed" checked="@shape.Closed" disabled="@(!editable || (!shape.Closed && shape.Points.Length < 3))"
+                           @onchange="e => SetClosed(e.Value is true, style)" />
+                    <label for="structure-closed">Closed ring</label>
+                </div>
+                @if (style.Family == StructureStyles.WallFamily)
+                {
+                    <div class="map-ribbon-control-check">
+                        <input type="checkbox" id="structure-flip" checked="@shape.Flip" disabled="@(!editable)"
+                               @onchange="e => SetFlip(e.Value is true, style)" />
+                        <label for="structure-flip" title="Which side faces out: the battlements and towers stand on the outer side.">Outer side reversed</label>
+                    </div>
+                }
+            </div>
+
+            @if (towerKinds.Count > 0 && editable)
+            {
+                <div class="elevation-field">
+                    <div class="elevation-label">Towers</div>
+                    <div class="structure-actions-row">
+                        <select class="map-ribbon-select" aria-label="Tower kind" value="@TowerKind(towerKinds)" @onchange="e => _towerKind = e.Value?.ToString()">
+                            @foreach (var node in towerKinds)
+                            {
+                                <option value="@node.Kind">@node.Name</option>
+                            }
+                        </select>
+                        <button class="btn btn-outline-secondary btn-sm" @onclick="() => AddTowers(style, TowerKind(towerKinds))" title="A tower at every corner that has none (crowded corners are left out)">
+                            <Icon Name="tower" Size="14" /> At all corners
+                        </button>
+                        @if (towers > 0)
+                        {
+                            <button class="btn btn-outline-secondary btn-sm" @onclick="() => RemoveTowers(style, towers)">
+                                Remove all
+                            </button>
+                        }
+                    </div>
+                </div>
+            }
+
+            @if (inTool && editable && style.Nodes.Count > 0)
+            {
+                var placing = Ctx.Session.StructurePlace;
+                <div class="elevation-field">
+                    <div class="elevation-label">Put on the @noun</div>
+                    <div class="structure-actions-row">
+                        @foreach (var kind in style.Nodes)
+                        {
+                            var active = placing == kind.Kind;
+                            <button class="btn btn-sm @(active ? "btn-primary" : "btn-outline-secondary")" aria-pressed="@active"
+                                    @onclick="() => TogglePlace(kind.Kind)">
+                                <Icon Name="@(kind.IsGate ? "door" : "tower")" Size="14" /> @kind.Name
+                            </button>
+                        }
+                    </div>
+                    <div class="elevation-hint">
+                        @(placing is null || style.Node(placing) is null
+                            ? "Choose one, then click the " + noun + " where it goes."
+                            : "Click the " + noun + " to put one there; click one again to take it away. Choose it again when you're done.")
+                    </div>
+                </div>
+            }
+
+            @if (vertex is { } index)
+            {
+                var node = shape.NodeOf(index);
+                var def = node is null ? null : style.Node(node.Kind);
+                var isEnd = !shape.Closed && (index == 0 || index == shape.Points.Length - 1);
+                <div class="elevation-field structure-selected">
+                    <div class="elevation-label">Corner @(index + 1) of @shape.Points.Length</div>
+                    <select class="map-ribbon-select" aria-label="What stands at this corner" disabled="@(!editable)" value="@(node?.Kind ?? string.Empty)"
+                            @onchange="e => SetNodeKind(index, e.Value, style)">
+                        <option value="">Nothing (plain corner)</option>
+                        @foreach (var n in style.Nodes)
+                        {
+                            <option value="@n.Kind" disabled="@(n.Kind == StructureNodeKinds.Gate && isEnd)">@n.Name</option>
+                        }
+                    </select>
+                    @if (node is not null && def is not null)
+                    {
+                        var h = shape.HeightOf(Math.Min(index, shape.SegmentCount - 1));
+                        var t = shape.Thickness;
+                        <div class="river-width-grid mt-2">
+                            @if (def.R is not null)
+                            {
+                                @NodeNumber("Radius", node.R, StructureExpr.Eval(def.R, h, t, 4f), editable, x => node with { R = x }, index)
+                            }
+                            @if (def.W is not null)
+                            {
+                                @NodeNumber("Width", node.W, StructureExpr.Eval(def.W, h, t, 6f), editable, x => node with { W = x }, index)
+                            }
+                            @if (def.D is not null)
+                            {
+                                @NodeNumber("Depth", node.D, StructureExpr.Eval(def.D, h, t, 6f), editable, x => node with { D = x }, index)
+                            }
+                            @if (def.H is not null)
+                            {
+                                @NodeNumber("Height", node.H, StructureExpr.Eval(def.H, h, t, h), editable, x => node with { H = x }, index)
+                            }
+                            @if (def.Gw is not null)
+                            {
+                                @NodeNumber("Opening width", node.Gw, StructureExpr.Eval(def.Gw, h, t, 3f), editable, x => node with { Gw = x }, index)
+                            }
+                            @if (def.Gh is not null)
+                            {
+                                @NodeNumber("Opening height", node.Gh, StructureExpr.Eval(def.Gh, h, t, 4f), editable, x => node with { Gh = x }, index)
+                            }
+                        </div>
+                        @if (def.IsTower || def.Kind == StructureNodeKinds.Gatehouse)
+                        {
+                            <div class="elevation-input-row mt-2">
+                                <label class="elevation-unit" for="structure-roof">Roof</label>
+                                <select id="structure-roof" class="map-ribbon-select" disabled="@(!editable)" value="@(node.Roof ?? string.Empty)"
+                                        @onchange="e => SetRoof(index, node, e.Value)">
+                                    <option value="">Style's own (@(def.Roof ?? "flat"))</option>
+                                    <option value="flat">Battlements</option>
+                                    <option value="cone">@(def.IsTower && def.R is not null ? "Cone" : "Peaked")</option>
+                                    <option value="pyramid">Pyramid</option>
+                                </select>
+                            </div>
+                        }
+                        <div class="elevation-hint">Leave a size empty to follow the @noun's height and thickness.</div>
+                    }
+                    else if (isEnd && style.Nodes.Any(n => n.Kind == StructureNodeKinds.Gate))
+                    {
+                        <div class="elevation-hint">A gate needs wall on both sides: put it along a run, not at an end.</div>
+                    }
+                </div>
+            }
+            else if (segment is { } run)
+            {
+                var seg = shape.SegmentOf(run);
+                var curved = shape.BulgeOf(run) != 0f;
+                <div class="elevation-field structure-selected">
+                    <div class="elevation-label">Run @(run + 1) of @shape.SegmentCount · @FormatLength(shape.SegmentLength(run))</div>
+                    <div class="river-width-grid">
+                        <label for="structure-run-height">Own height</label>
+                        <div class="elevation-input-row">
+                            <input id="structure-run-height" class="form-control form-control-sm" type="number" step="0.1" disabled="@(!editable || seg?.Gap == true)"
+                                   min="@Round(style.Height.Min)" max="@Round(style.Height.Max)" placeholder="@Round(shape.Height)" value="@(seg?.H is { } sh ? Round(sh) : "")"
+                                   @onchange="e => SetRunHeight(run, e.Value, style)" />
+                            <span class="elevation-unit">m</span>
+                        </div>
+                    </div>
+                    <div class="map-ribbon-control-check mt-2">
+                        <input type="checkbox" id="structure-gap" checked="@(seg?.Gap == true)" disabled="@(!editable)"
+                               @onchange="e => SetGap(run, e.Value is true, style)" />
+                        <label for="structure-gap" title="No wall along this run: a breach, a ruin, a lane or a ford.">Gap (no wall here)</label>
+                    </div>
+                    @if (curved && editable)
+                    {
+                        <button class="btn btn-outline-secondary btn-sm mt-2" @onclick="() => Straighten(run, style)">Straighten</button>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="elevation-hint">
+                    @if (inTool)
+                    {
+                        @:Click a corner or a run to change it. Drag corners to reshape; Alt-drag a midpoint to curve a run.
+                    }
+                    else
+                    {
+                        @:Edit the shape to drag its corners, curve its runs and add towers and gates.
+                    }
+                </div>
+            }
+
+            @if (editable)
+            {
+                <div class="elevation-inspector-actions">
+                    @if (!inTool)
+                    {
+                        <button class="btn btn-outline-secondary btn-sm" @onclick="OnEditShape"><Icon Name="wall" Size="14" /> Edit shape</button>
+                    }
+                    <button class="btn btn-outline-secondary btn-sm" @onclick="OnDuplicate"><Icon Name="copy" Size="14" /> Duplicate</button>
+                    <button class="btn btn-outline-danger btn-sm" @onclick="OnDelete"><Icon Name="trash" Size="14" /> Delete @noun</button>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public EditorContext Ctx { get; set; } = null!;
+    [Parameter] public Guid StructureId { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnDelete { get; set; }
+    [Parameter] public EventCallback OnDuplicate { get; set; }
+    [Parameter] public EventCallback OnEditShape { get; set; }
+    // Placing mode changed: the canvas tool needs its options again.
+    [Parameter] public EventCallback OnToolChanged { get; set; }
+
+    private string? _towerKind;
+
+    private async Task TogglePlace(string kind)
+    {
+        Ctx.Session.StructurePlace = Ctx.Session.StructurePlace == kind ? null : kind;
+        await OnToolChanged.InvokeAsync();
+    }
+
+    private string TowerKind(List<StructureNodeKind> kinds) =>
+        _towerKind is { } k && kinds.Any(n => n.Kind == k) ? k : kinds[0].Kind;
+
+    private RenderFragment NodeNumber(string label, float? value, float fallback, bool editable, Func<float?, StructureNode> with, int vertex) =>
+        @<text>
+            <label>@label</label>
+            <div class="elevation-input-row">
+                <input class="form-control form-control-sm" type="number" step="0.1" disabled="@(!editable)"
+                       min="@StructureRules.MinNodeSize" max="@StructureRules.MaxNodeHeight"
+                       placeholder="@Round(fallback)" value="@(value is { } x ? Round(x) : "")" aria-label="@label in meters"
+                       @onchange="e => SetNodeSize(vertex, with, e.Value, label)" />
+                <span class="elevation-unit">m</span>
+            </div>
+        </text>;
+
+    private static float Number(object? value, float fallback) =>
+        float.TryParse(value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && float.IsFinite(v) ? v : fallback;
+
+    private static float? OptionalNumber(object? value) =>
+        float.TryParse(value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && float.IsFinite(v) && v > 0 ? v : null;
+
+    private static string Round(float value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
+
+    private static string FormatLength(float meters) => meters >= 1000 ? $"{meters / 1000:0.##} km" : meters >= 100 ? $"{meters:0} m" : $"{meters:0.#} m";
+
+    private static string FormatArea(float m2) => m2 >= 10000 ? $"{m2 / 10000:0.##} ha" : $"{m2:#,0} m²";
+
+    private Structure? Editable()
+    {
+        var wall = Ctx.Document.Get<Structure>(StructureId);
+        return wall is not null && Ctx.CanEdit(wall.LayerId) ? wall : null;
+    }
+
+    private static string SurfaceLabel(string material) => Capital(material) + " surface";
+
+    private static string SkinClass(bool active) => active ? "structure-skin active" : "structure-skin";
+
+    // A surface asset on a material, pinned to the style's latest version now (null: drawn pattern).
+    private void SetSkin(string material, string type, string? styleId)
+    {
+        StructureSkin? skin = null;
+        if (styleId is not null)
+        {
+            var version = Ctx.Assets.GetLatestVersion(type, styleId);
+            skin = new StructureSkin(styleId, version > 0 ? version : null);
+        }
+        var name = styleId is null ? "drawn" : Ctx.Assets.GetStyleDisplayName(type, styleId) ?? styleId;
+        Update("Change " + material + " surface to " + name, s => s.WithSkin(material, skin));
+    }
+
+    private void Update(string label, Func<StructureShape, StructureShape> edit) => UpdateWall(label, (wall, shape) => (wall, edit(shape)));
+
+    private void UpdateWall(string label, Func<Structure, StructureShape, (Structure Wall, StructureShape Shape)> edit)
+    {
+        if (Editable() is not { } wall || StructureShape.FromEntity(wall)?.Normalize() is not { } shape) return;
+        var (next, edited) = edit(wall, shape);
+        var normalized = edited.Normalize();
+        var error = normalized.Validate(Ctx.Settings.Width, Ctx.Settings.Height);
+        if (error is not null)
+        {
+            Ctx.Status(error);
+            return;
+        }
+        var updated = next with { Data = normalized.ToJson() };
+        if (updated == wall) return;
+        Ctx.Execute(label, EntityChange.Update(wall, updated));
+    }
+
+    private void SetStyle(object? value)
+    {
+        var style = StructureStyles.Find(value?.ToString());
+        if (style is null) return;
+        UpdateWall("Change style", (wall, shape) =>
+        {
+            var old = StructureStyles.Find(wall.Style, wall.StyleVersion);
+            var restyled = shape.Restyled(style, old);
+            // A different kind (fence for wall) starts at that style's own size.
+            if (old is null || old.Family != style.Family) restyled = restyled with { Height = style.Height.Default, Thickness = style.Thickness.Default };
+            return (wall with { Style = style.Id, StyleVersion = style.Version }, restyled);
+        });
+    }
+
+    private void SetNode(int vertex, StructureNode? node, string label) => Update(label, s => s.WithNode(vertex, node));
+
+    private void SetNodeSize(int vertex, Func<float?, StructureNode> with, object? value, string label) =>
+        SetNode(vertex, with(OptionalNumber(value)), "Change " + label.ToLowerInvariant());
+
+    private void SetRoof(int vertex, StructureNode node, object? value)
+    {
+        var roof = value?.ToString();
+        SetNode(vertex, node with { Roof = string.IsNullOrEmpty(roof) ? null : roof }, "Change roof");
+    }
+
+    private void SetHeight(object? value, StructureStyle style) =>
+        Update(Capital(StructureTool.Noun(style) + " height"), s => s with { Height = style.Height.Clamp(Number(value, s.Height)) });
+
+    private void SetThickness(object? value, StructureStyle style) =>
+        Update(Capital(StructureTool.Noun(style) + " thickness"), s => s with { Thickness = style.Thickness.Clamp(Number(value, s.Thickness)) });
+
+    private void SetClosed(bool closed, StructureStyle style) =>
+        Update((closed ? "Close " : "Open ") + StructureTool.Noun(style), s => s.WithClosed(closed));
+
+    private void SetFlip(bool flip, StructureStyle style) =>
+        Update("Turn " + StructureTool.Noun(style) + " around", s => s with { Flip = flip });
+
+    private void RemoveTowers(StructureStyle style, int count) =>
+        Update(count == 1 ? "Remove tower" : "Remove towers", s => s.WithoutNodes(n => style.Node(n.Kind)?.IsTower == true));
+
+    private void SetGap(int run, bool gap, StructureStyle style) =>
+        Update(gap ? "Open a gap in the " + StructureTool.Noun(style) : "Close the gap", s => s.WithSegment(run, new StructureSegment(s.SegmentOf(run)?.H, gap)));
+
+    private void Straighten(int run, StructureStyle style) =>
+        Update("Straighten " + StructureTool.Noun(style), s => s.WithBulge(run, 0f));
+
+    private void SetNodeKind(int vertex, object? value, StructureStyle style)
+    {
+        var kind = value?.ToString();
+        var def = string.IsNullOrEmpty(kind) ? null : style.Node(kind);
+        SetNode(vertex, def is null ? null : new StructureNode(def.Kind), def is null ? "Clear corner" : $"Add {def.Name.ToLowerInvariant()}");
+    }
+
+    private void SetRunHeight(int run, object? value, StructureStyle style)
+    {
+        var h = OptionalNumber(value);
+        Update("Change run height", s => s.WithSegment(run, new StructureSegment(h is { } x ? style.Height.Clamp(x) : null, s.SegmentOf(run)?.Gap == true)));
+    }
+
+    private void AddTowers(StructureStyle style, string kind)
+    {
+        if (Editable() is not { } wall || StructureShape.FromEntity(wall)?.Normalize() is not { } shape) return;
+        var before = shape.CountNodes(_ => true);
+        var after = shape.WithNodesAtCorners(style, kind);
+        var added = after.CountNodes(_ => true) - before;
+        if (added == 0)
+        {
+            Ctx.Status("Every corner already has a tower, or is too close to one.");
+            return;
+        }
+        Update(added == 1 ? "Add tower" : $"Add {added} towers", s => s.WithNodesAtCorners(style, kind));
+    }
+}

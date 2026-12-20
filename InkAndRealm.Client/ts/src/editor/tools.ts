@@ -10,6 +10,7 @@ import type { GeometryClient } from "./geometry";
 import { AssetImages } from "./images";
 import { Intent } from "./intents";
 import { Scene } from "./scene";
+import { strokeStructurePlan } from "./structureOverlay";
 
 export interface Ground {
   x: number;
@@ -93,7 +94,8 @@ export function drawGhost(ctx: CanvasRenderingContext2D, host: ToolHost, p: Plac
 export class SelectTool implements Tool {
   readonly name = "select";
   private hovered: PlaceItem | null = null;
-  private press: { p: PointerInfo; hit: PlaceItem | null; ground: Ground } | null = null;
+  private hoveredWall: string | null = null;
+  private press: { p: PointerInfo; hit: PlaceItem | null; ground: Ground; wall?: string } | null = null;
   private dragging = false;
   private box: { x0: number; y0: number; x1: number; y1: number } | null = null;
   private drag: { dx: number; dy: number; items: PlaceItem[] } | null = null;
@@ -105,6 +107,20 @@ export class SelectTool implements Tool {
     if (p.button !== 0) return false;
     const tolerance = 3 / this.host.camera.zoom;
     const hit = this.host.scene.hitTest(p.wx, p.wy, tolerance);
+    // Walls and fences: a click selects one, a double click opens it, a drag still pans the map.
+    const wall = hit ? null : this.host.scene.structureAt(p.wx, p.wy, tolerance)?.built.id ?? null;
+    if (wall) {
+      if (p.detail >= 2) {
+        this.press = null;
+        void this.host.emit({ type: "open", id: wall, kind: "structure" });
+        return true;
+      }
+      const ground = { x: p.wx, y: p.wy, z: 0, onWall: false };
+      if (!p.shift) this.host.beginPan(p);
+      this.press = { p, hit: null, ground, wall };
+      this.dragging = false;
+      return !!p.shift;
+    }
     if (!hit && !p.shift) {
       this.host.beginPan(p);
       this.press = { p, hit: null, ground: { x: p.wx, y: p.wy, z: 0, onWall: false } };
@@ -139,7 +155,7 @@ export class SelectTool implements Tool {
       this.drag.dx = ground.x - this.press.ground.x;
       this.drag.dy = ground.y - this.press.ground.y;
       this.host.invalidateOverlay();
-    } else if (!this.press.hit) {
+    } else if (!this.press.hit && !this.press.wall) {
       this.box = { x0: start.wx, y0: start.wy, x1: p.wx, y1: p.wy };
       this.host.invalidateOverlay();
     }
@@ -176,7 +192,8 @@ export class SelectTool implements Tool {
       return;
     }
     if (this.dragging) return; // a pan
-    if (press.hit) void this.select([press.hit.p.id], p.shift ? "toggle" : "replace");
+    if (press.wall) void this.select([press.wall], p.shift ? "toggle" : "replace");
+    else if (press.hit) void this.select([press.hit.p.id], p.shift ? "toggle" : "replace");
     else if (!p.shift) void this.select([], "replace");
   }
 
@@ -193,10 +210,13 @@ export class SelectTool implements Tool {
   }
 
   hover(p: PointerInfo | null): void {
-    const hit = p ? this.host.scene.hitTest(p.wx, p.wy, 3 / this.host.camera.zoom) : null;
-    if (hit !== this.hovered) {
+    const tolerance = 3 / this.host.camera.zoom;
+    const hit = p ? this.host.scene.hitTest(p.wx, p.wy, tolerance) : null;
+    const wall = p && !hit ? this.host.scene.structureAt(p.wx, p.wy, tolerance)?.built.id ?? null : null;
+    if (hit !== this.hovered || wall !== this.hoveredWall) {
       this.hovered = hit;
-      this.host.setCursor(hit ? "pointer" : "default");
+      this.hoveredWall = wall;
+      this.host.setCursor(hit || wall ? "pointer" : "default");
       this.host.invalidateOverlay();
     }
   }
@@ -215,6 +235,10 @@ export class SelectTool implements Tool {
     }
     if (this.hovered && !this.host.selection.has(this.hovered.p.id) && !moving) {
       outlineItem(ctx, this.host, this.hovered, "#ffffff");
+    }
+    if (this.hoveredWall && !this.host.selection.has(this.hoveredWall) && !moving) {
+      const wall = this.host.scene.structures.get(this.hoveredWall);
+      if (wall) strokeStructurePlan(ctx, this.host.scene, wall.shape, "#ffffff", zoom, [5, 4]);
     }
     if (this.box) {
       const b = this.box;

@@ -1,0 +1,12 @@
+{
+  "displayName": "Masonry",
+  "description": "Stone wall surfaces for walls, towers and gatehouses (structures, ASSET_GUIDE.md section 11a). Seen straight on and tiled in wall space.",
+  "kind": "texture",
+  "styleOrder": [
+    "dressed-ashlar",
+    "weathered-ashlar",
+    "coursed-rubble",
+    "red-sandstone",
+    "blackstone"
+  ]
+}

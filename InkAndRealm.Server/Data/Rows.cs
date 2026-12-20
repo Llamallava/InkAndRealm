@@ -270,6 +270,18 @@ public sealed class ElevationSourceRow : ContentRow, IContentRow<ElevationSource
     public ElevationSource ToEntity() => new(Id, LayerId, SourceKind, KindVersion, Data);
 }
 
+public sealed class StructureRow : ContentRow, IContentRow<Structure>
+{
+    public Guid LayerId { get; set; }
+    public string Style { get; set; } = string.Empty;
+    public int StyleVersion { get; set; }
+    public int Seed { get; set; }
+    public string Data { get; set; } = string.Empty;
+
+    public void CopyFrom(Structure e) { LayerId = e.LayerId; Style = e.Style; StyleVersion = e.StyleVersion; Seed = e.Seed; Data = e.Data; }
+    public Structure ToEntity() => new(Id, LayerId, Style, StyleVersion, Seed, Data);
+}
+
 public sealed class TreeNodeRow : ContentRow, IContentRow<TreeNodePosition>
 {
     public Guid EntityId { get; set; }

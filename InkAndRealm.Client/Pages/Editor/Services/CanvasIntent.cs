@@ -48,6 +48,12 @@ public sealed class CanvasIntent
     public float[]? Path { get; set; }
     public Guid? JoinsRiver { get; set; }
 
+    // structure: id (null for a new one), op (draw, edit), the whole shape (StructureShape JSON),
+    // and the corner or run the inspector shows afterwards
+    public string? Data { get; set; }
+    public int? Vertex { get; set; }
+    public int? Segment { get; set; }
+
     // notice
     public string? Message { get; set; }
 

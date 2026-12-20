@@ -125,12 +125,14 @@ else
                             }
                         </div>
 
-                        @if (!ctx.ReadOnly && session.Panel is PanelKind.None or PanelKind.Elevation or PanelKind.River)
+                        @* The Walls tool's own options make way for the selected wall's inspector (it has them for that wall). *@
+                        @if (!ctx.ReadOnly && (session.Panel is PanelKind.None or PanelKind.Elevation or PanelKind.River
+                                               || (session.Panel == PanelKind.Structure && session.Tool != ToolKind.Structure)))
                         {
                             <ToolOptionsBar Ctx="ctx" OnToolChanged="() => SetTool(session.Tool)" OnGenerateLand="GenerateLandAsync" />
                         }
 
-                        @if (!string.IsNullOrWhiteSpace(session.StatusMessage) && session.Panel is PanelKind.None or PanelKind.Elevation or PanelKind.River)
+                        @if (!string.IsNullOrWhiteSpace(session.StatusMessage) && session.Panel is PanelKind.None or PanelKind.Elevation or PanelKind.River or PanelKind.Structure)
                         {
                             <div class="stage-hint float-surface" @key="session.StatusVersion" role="status" aria-live="polite">
                                 <Icon Name="info" Size="15" />
@@ -171,6 +173,14 @@ else
                         else if (session.Panel == PanelKind.River && session.EditingRiverId is { } riverId)
                         {
                             <RiverInspector Ctx="ctx" RiverId="riverId" OnClose="ClosePanel" OnDelete="() => DeleteEntity(riverId)" />
+                        }
+                        else if (session.Panel == PanelKind.Structure && session.PanelId is { } wallId)
+                        {
+                            <StructureInspector Ctx="ctx" StructureId="wallId" OnClose="ClosePanel"
+                                                OnDelete="() => DeleteEntity(wallId)"
+                                                OnDuplicate="() => Duplicate(new[] { wallId })"
+                                                OnEditShape="() => EditStructure(wallId)"
+                                                OnToolChanged="() => SetTool(session.Tool)" />
                         }
                         else if (session.Panel is PanelKind.Object or PanelKind.Character or PanelKind.Title && session.PanelId is { } panelId)
                         {

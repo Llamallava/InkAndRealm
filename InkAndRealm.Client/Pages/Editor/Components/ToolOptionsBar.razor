@@ -1,6 +1,7 @@
 @using InkAndRealm.Client.Pages.Editor.State
 @using InkAndRealm.Client.Pages.Editor.Tools
 @using InkAndRealm.Shared
+@using InkAndRealm.Shared.Structures
 
 @{
     var session = Ctx.Session;
@@ -208,6 +209,82 @@
             </span>
             break;
 
+        case ToolKind.Structure:
+        {
+            var wallStyle = StructureTool.DrawStyle(session);
+            var (wallHeight, wallThickness) = StructureTool.SizeFor(session, wallStyle);
+            var editedWall = session.EditingStructureId is { } editedId ? Ctx.Document.Get<InkAndRealm.Shared.Document.Structure>(editedId) : null;
+            var placeStyle = editedWall is null ? wallStyle : StructureStyles.Find(editedWall.Style, editedWall.StyleVersion) ?? wallStyle;
+            <div class="map-ribbon-divider"></div>
+            <div class="map-ribbon-control" title="@wallStyle.Description">
+                <span class="map-ribbon-control-label">Style</span>
+                <select class="map-ribbon-select" aria-label="Wall or fence style" value="@wallStyle.Id" @onchange="e => SetWallStyle(e.Value)">
+                    @foreach (var family in StructureStyles.Latest.GroupBy(st => st.Family))
+                    {
+                        <optgroup label="@StructureStyles.FamilyName(family.Key)">
+                            @foreach (var st in family)
+                            {
+                                <option value="@st.Id">@st.Name</option>
+                            }
+                        </optgroup>
+                    }
+                </select>
+            </div>
+            <div class="map-ribbon-control" title="Height of new ones to the walkway or top rail, in meters (@Meters(wallStyle.Height.Min)–@Meters(wallStyle.Height.Max) m for this style). Battlements and towers rise above it.">
+                <span class="map-ribbon-control-label">Height</span>
+                <input class="map-ribbon-number" type="number" step="0.1" min="@Meters(wallStyle.Height.Min)" max="@Meters(wallStyle.Height.Max)"
+                       aria-label="Height in meters" value="@Meters(wallHeight)" @onchange="e => SetWallSize(e.Value, null)" />
+                <span class="map-ribbon-control-label">m</span>
+            </div>
+            <div class="map-ribbon-control" title="Thickness of new ones, in meters (@Meters(wallStyle.Thickness.Min)–@Meters(wallStyle.Thickness.Max) m for this style).">
+                <span class="map-ribbon-control-label">Thick</span>
+                <input class="map-ribbon-number" type="number" step="0.05" min="@Meters(wallStyle.Thickness.Min)" max="@Meters(wallStyle.Thickness.Max)"
+                       aria-label="Thickness in meters" value="@Meters(wallThickness)" @onchange="e => SetWallSize(null, e.Value)" />
+                <span class="map-ribbon-control-label">m</span>
+            </div>
+            <div class="map-ribbon-segmented" role="radiogroup" aria-label="Draw as">
+                @foreach (var (mode, label, tip) in new[]
+                {
+                    (StructureDrawMode.Line, "Line", "Click corner after corner, or drag freehand"),
+                    (StructureDrawMode.Rectangle, "Rectangle", "Drag from corner to corner (Shift: a square)"),
+                    (StructureDrawMode.Circle, "Circle", "Drag from the centre outward")
+                })
+                {
+                    <button class="map-ribbon-segment @(session.StructureMode == mode && session.StructurePlace is null ? "is-active" : "")" role="radio"
+                            aria-checked="@(session.StructureMode == mode)" title="@tip" @onclick="() => SetWallMode(mode)">@label</button>
+                }
+            </div>
+            @if (wallStyle.Nodes.Any(n => n.IsTower))
+            {
+                <div class="map-ribbon-control" title="A tower at every corner you draw (where they would crowd each other, some are left out).">
+                    <span class="map-ribbon-control-label">Corners</span>
+                    <select class="map-ribbon-select" aria-label="Towers at corners" value="@(session.StructureCorners ?? string.Empty)" @onchange="e => SetWallCorners(e.Value)">
+                        <option value="">Plain</option>
+                        @foreach (var node in wallStyle.Nodes.Where(n => n.IsTower))
+                        {
+                            <option value="@node.Kind">@node.Name</option>
+                        }
+                    </select>
+                </div>
+            }
+            @if (placeStyle.Nodes.Count > 0)
+            {
+                <div class="map-ribbon-segmented" role="radiogroup" aria-label="Place on a wall">
+                    @foreach (var node in placeStyle.Nodes)
+                    {
+                        <button class="map-ribbon-segment @(session.StructurePlace == node.Kind ? "is-active" : "")" role="radio"
+                                aria-checked="@(session.StructurePlace == node.Kind)"
+                                title="Click a @StructureTool.Noun(placeStyle) to put a @node.Name.ToLowerInvariant() there; click one again to take it away"
+                                @onclick="() => SetWallPlace(node.Kind)">
+                            <Icon Name="@(node.IsGate ? "door" : "tower")" Size="14" /> @node.Name
+                        </button>
+                    }
+                </div>
+            }
+            <span class="tool-options-hint">@WallHint(session, editedWall is not null)</span>
+            break;
+        }
+
         case ToolKind.Elevation:
             <div class="map-ribbon-divider"></div>
             <div class="map-ribbon-control" title="Positive raises the ground into a hill or plateau; negative lowers it into a basin.">
@@ -368,6 +445,57 @@
     private async Task SetRiverWidth(object? value)
     {
         Ctx.Session.RiverWidthPx = Math.Clamp(ParseInt(value, Ctx.Session.RiverWidthPx), 2, 60);
+        await OnToolChanged.InvokeAsync();
+    }
+
+    private static string Meters(float value) => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string WallHint(EditorSession session, bool editing)
+    {
+        if (session.StructurePlace is not null) return "Click a wall to put one there · click one again to take it away · pick the mode again to go back to drawing";
+        if (editing) return "Drag corners · drag a midpoint to add a corner, Alt-drag it to curve the run · drag the wall to move it · double-click a corner to remove it · click away to draw another";
+        return session.StructureMode switch
+        {
+            StructureDrawMode.Rectangle => "Drag from corner to corner · Shift for a square",
+            StructureDrawMode.Circle => "Drag from the centre outward",
+            _ => "Click corners, or drag freehand · click the first point to close · Enter ends · Shift: 15° steps · type a length then Enter · Alt: no snapping"
+        };
+    }
+
+    private async Task SetWallStyle(object? value)
+    {
+        var style = StructureStyles.Find(value?.ToString());
+        if (style is null) return;
+        Ctx.Session.StructureStyle = style.Id;
+        if (Ctx.Session.StructureCorners is { } c && style.Node(c) is not { IsTower: true }) Ctx.Session.StructureCorners = null;
+        await OnToolChanged.InvokeAsync();
+    }
+
+    private async Task SetWallSize(object? height, object? thickness)
+    {
+        var style = StructureTool.DrawStyle(Ctx.Session);
+        var (h, t) = StructureTool.SizeFor(Ctx.Session, style);
+        Ctx.Session.StructureSizes[style.Id] = (style.Height.Clamp(ParseFloat(height, h)), style.Thickness.Clamp(ParseFloat(thickness, t)));
+        await OnToolChanged.InvokeAsync();
+    }
+
+    private async Task SetWallMode(StructureDrawMode mode)
+    {
+        Ctx.Session.StructureMode = mode;
+        Ctx.Session.StructurePlace = null;
+        await OnToolChanged.InvokeAsync();
+    }
+
+    private async Task SetWallCorners(object? value)
+    {
+        var kind = value?.ToString();
+        Ctx.Session.StructureCorners = string.IsNullOrEmpty(kind) ? null : kind;
+        await OnToolChanged.InvokeAsync();
+    }
+
+    private async Task SetWallPlace(string kind)
+    {
+        Ctx.Session.StructurePlace = Ctx.Session.StructurePlace == kind ? null : kind;
         await OnToolChanged.InvokeAsync();
     }
 
