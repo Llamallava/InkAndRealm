@@ -21,3 +21,15 @@ the scatter brush. Every scenario waits until the view is fully drawn again, so 
 charged to it (`settle ms`). `draws` are main-thread composites of cached tiles; `tiles`,
 `tile avg ms` and `tile max ms` are the tiles the workers rendered meanwhile. `debug.mjs` opens one
 page and prints console errors, which helps when a run hangs.
+
+## End-to-end checks
+
+Each script makes its own user and exits non-zero on failure; the options are at the top of each file.
+
+- `e2e.mjs`: the whole editor, then the viewer, My Maps and Explore. It paints draft water styles, so
+  run `npm run build:drafts` in `tools/assets` first, and `npm run build` afterwards.
+- `e2e-walls.mjs` and `e2e-skins.mjs`: walls and fences, and their masonry surfaces.
+- `e2e-share.mjs`: GM-only layers, the player link, invited players, and likes, as a GM, a player and a
+  visitor in separate browser sessions.
+- `e2e-gallery.mjs`: gallery pictures and account deletion. It uses up the gallery rate limit for a
+  minute, so run it on its own.

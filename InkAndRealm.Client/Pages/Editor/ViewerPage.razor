@@ -1,19 +1,23 @@
 @page "/view/{MapId:guid}"
+@page "/m/{Code}"
 @page "/shared/{Code}"
+@page "/play/{InvitedId:guid}"
 @using System.Text.Json
 @using InkAndRealm.Client.Assets
+@using InkAndRealm.Client.State
 @inject MapsApi Api
 @inject AssetCatalog Catalog
 @inject AssetShelf Shelf
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
+@inject UserState UserState
 @implements IAsyncDisposable
 
 <PageTitle>@(_ctx?.Settings.Name ?? "Map viewer") · Ink & Realm</PageTitle>
 
 <SectionContent SectionName="top-bar-left">
     <div class="map-ribbon">
-        <button class="map-ribbon-back" @onclick='() => Navigation.NavigateTo("explore")' aria-label="Back" title="Back to Explore">
+        <button class="map-ribbon-back" @onclick='() => Navigation.NavigateTo(InvitedId is null ? "explore" : "my-maps")' aria-label="Back" title="@(InvitedId is null ? "Back to Explore" : "Back to My Maps")">
             <Icon Name="arrow-left" Size="18" />
         </button>
         <div class="editor-title">
@@ -39,7 +43,7 @@
                 </button>
                 @if (MapId is { } published && MapId != Guid.Empty)
                 {
-                    <button class="map-ribbon-tab @(_liked ? "map-ribbon-tab--active" : "")" @onclick="ToggleLikeAsync" title="@(_liked ? "You liked this realm" : "Like this realm")">
+                    <button class="map-ribbon-tab @(_liked ? "map-ribbon-tab--active" : "")" @onclick="ToggleLikeAsync" @onclick:stopPropagation="true" title="@(_liked ? "You liked this realm" : UserState.CurrentUser is null ? "Sign in to like this realm" : "Like this realm")">
                         <Icon Name="heart" Size="17" /> <span class="map-ribbon-tab-label">@(_likes?.ToString("#,0") ?? "Like")</span>
                     </button>
                 }
@@ -176,6 +180,8 @@
 @code {
     [Parameter] public Guid? MapId { get; set; }
     [Parameter] public string? Code { get; set; }
+    // A map the signed-in user was invited to.
+    [Parameter] public Guid? InvitedId { get; set; }
 
     private ElementReference _host;
     private EditorContext? _ctx;
@@ -192,25 +198,53 @@
     private float _viewWidth;
     private bool _liked;
     private int? _likes;
+    private bool _likeInFlight;
+    private int? _userId;
     private string? _loadedKey;
 
-    private const string LikedMapsKey = "ink_liked_maps_v2";
+    protected override void OnInitialized() => UserState.Changed += OnUserChanged;
+
+    // Signing in on this page: an invited map can be opened now, and the like is theirs.
+    private void OnUserChanged() => _ = InvokeAsync(async () =>
+    {
+        if (_loadedKey is null || UserState.CurrentUser?.UserId == _userId) return;
+        _userId = UserState.CurrentUser?.UserId;
+        if (InvitedId is not null)
+        {
+            _loadedKey = null;
+            await OnParametersSetAsync();
+        }
+        else if (MapId is { } id)
+        {
+            await ShowEngagementAsync(() => Api.EngagementAsync(id));
+        }
+        StateHasChanged();
+    });
 
     protected override async Task OnParametersSetAsync()
     {
-        var key = MapId?.ToString() ?? Code ?? string.Empty;
+        // The saved session first: requests carry it.
+        await UserState.InitializeAsync();
+        _userId = UserState.CurrentUser?.UserId;
+        var key = MapId?.ToString() ?? InvitedId?.ToString() ?? Code ?? string.Empty;
         if (key == _loadedKey) return;
         _loadedKey = key;
         await TearDownAsync();
         _error = null;
+        if (InvitedId is not null && UserState.CurrentUser is null)
+        {
+            _error = "Sign in with the account you were invited on, and it will open.";
+            UserState.RequestSignIn("Sign in to open the map you were invited to.");
+            return;
+        }
 
         byte[] bytes;
         MapSnapshot? snapshot;
         try
         {
             var registry = Catalog.EnsureLoadedAsync();
-            bytes = MapId is { } id
-                ? await Api.GetPublishedSnapshotBytesAsync(id)
+            bytes = MapId is { } id ? await Api.GetPublishedSnapshotBytesAsync(id)
+                : InvitedId is { } invited ? await Api.GetInvitedSnapshotBytesAsync(invited)
                 : await Api.GetSharedSnapshotBytesAsync(Code ?? string.Empty);
             snapshot = await SnapshotReader.ReadAsync(JS, bytes);
             await registry;
@@ -219,7 +253,9 @@
         {
             _error = MapId is not null
                 ? "It may have been unpublished or deleted by its author."
-                : "The share code may be mistyped, expired, or closed by the map's author.";
+                : InvitedId is not null
+                    ? "Its author may have deleted it or removed you from its players."
+                    : "The link may be mistyped, or the map's author may have turned it off or replaced it.";
             return;
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
@@ -240,42 +276,51 @@
 
         if (MapId is { } published)
         {
-            _ = RecordViewAsync(published);
+            _ = ShowEngagementAsync(() => Api.RecordViewAsync(published));
         }
     }
 
-    private async Task RecordViewAsync(Guid id)
+    private async Task ShowEngagementAsync(Func<Task<MapEngagement>> request)
     {
         try
         {
-            var engagement = await Api.RecordViewAsync(id);
+            var engagement = await request();
             _likes = engagement.LikeCount;
-            var json = await JS.InvokeAsync<string?>("localStorage.getItem", LikedMapsKey);
-            _liked = !string.IsNullOrWhiteSpace(json) && (JsonSerializer.Deserialize<List<Guid>>(json)?.Contains(id) ?? false);
+            _liked = engagement.Liked;
             StateHasChanged();
         }
-        catch (Exception ex) when (ex is ApiException or HttpRequestException or JSException or JsonException)
+        catch (Exception ex) when (ex is ApiException or HttpRequestException or JsonException)
         {
         }
     }
 
     private async Task ToggleLikeAsync()
     {
-        if (MapId is not { } id) return;
+        if (MapId is not { } id || _likeInFlight) return;
+        const string signIn = "Sign in to like this realm.";
+        if (UserState.CurrentUser is null)
+        {
+            UserState.RequestSignIn(signIn);
+            return;
+        }
+        var (likedBefore, likesBefore) = (_liked, _likes);
+        _likeInFlight = true;
         _liked = !_liked;
         _likes = Math.Max(0, (_likes ?? 0) + (_liked ? 1 : -1));
         try
         {
-            var json = await JS.InvokeAsync<string?>("localStorage.getItem", LikedMapsKey);
-            var ids = string.IsNullOrWhiteSpace(json) ? new List<Guid>() : JsonSerializer.Deserialize<List<Guid>>(json) ?? new List<Guid>();
-            ids.Remove(id);
-            if (_liked) ids.Add(id);
-            await JS.InvokeVoidAsync("localStorage.setItem", LikedMapsKey, JsonSerializer.Serialize(ids));
             var engagement = await Api.LikeAsync(id, _liked);
-            _likes = engagement.LikeCount;
+            (_liked, _likes) = (engagement.Liked, engagement.LikeCount);
         }
-        catch (Exception ex) when (ex is ApiException or HttpRequestException or JSException or JsonException)
+        catch (Exception ex) when (ex is ApiException or HttpRequestException or JsonException)
         {
+            // It wasn't saved: show it as it was.
+            (_liked, _likes) = (likedBefore, likesBefore);
+            if (ex is ApiException { Status: System.Net.HttpStatusCode.Unauthorized }) UserState.RequestSignIn(signIn);
+        }
+        finally
+        {
+            _likeInFlight = false;
         }
     }
 
@@ -346,5 +391,9 @@
         _ctx = null;
     }
 
-    public async ValueTask DisposeAsync() => await TearDownAsync();
+    public async ValueTask DisposeAsync()
+    {
+        UserState.Changed -= OnUserChanged;
+        await TearDownAsync();
+    }
 }

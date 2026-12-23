@@ -135,7 +135,8 @@ public sealed class History
 
     // Builds the change that takes the current document to the entry's Before (undo) or After
     // (redo) values. Using the current values as "before" keeps the change exact even when
-    // non-undoable edits (layer visibility and lock) happened in between; those fields are kept.
+    // non-undoable edits (layer visibility, lock and GM-only) happened in between; those fields are
+    // kept, so undoing a rename can't show players a layer that was made GM-only since.
     internal ChangeSet Rebase(ChangeSet entry, bool toBefore)
     {
         var merger = new ChangeMerger();
@@ -153,7 +154,7 @@ public sealed class History
 
     private static IMapEntity? Preserve(IMapEntity? current, IMapEntity? target) => (current, target) switch
     {
-        (Layer now, Layer layer) => layer with { Visible = now.Visible, Locked = now.Locked },
+        (Layer now, Layer layer) => layer with { Visible = now.Visible, Locked = now.Locked, GmOnly = now.GmOnly },
         (MapSettings now, MapSettings settings) => settings with { CoastVisible = now.CoastVisible, CoastLocked = now.CoastLocked },
         _ => target
     };

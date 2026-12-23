@@ -1,4 +1,6 @@
 @inject MapsApi Api
+@inject GalleryThumbnails Thumbnails
+@inject NavigationManager Navigation
 @inject IJSRuntime JS
 
 <div class="map-settings-modal-backdrop" @onclick="OnClose"></div>
@@ -8,13 +10,109 @@
         <button class="dialog-close" @onclick="OnClose" aria-label="Close"><Icon Name="x" Size="18" /></button>
     </div>
     <div class="map-settings-modal-body">
+        @* At the top: the dialog scrolls, and a message below the fold would be missed. *@
+        @if (_message is not null)
+        {
+            <div class="post-status-msg" role="status">@_message</div>
+        }
         @if (_status is null && _message is null)
         {
             <div class="post-settings-loading"><Icon Name="loader" Size="18" Class="spin" /> Loading sharing options…</div>
         }
         else if (_status is { } status)
         {
-            <div class="share-section">
+            <p class="post-section-desc">However you share it, layers that are hidden or marked <strong>GM only</strong> in the Layers panel stay with you.</p>
+
+            <div class="share-section" id="share-link">
+                <span class="share-section-icon"><Icon Name="link" Size="20" /></span>
+                <div class="share-section-body">
+                    <div class="share-section-title">
+                        Player link
+                        @if (status.IsOpen)
+                        {
+                            <span class="publish-active-badge">On</span>
+                        }
+                    </div>
+                    <p class="post-section-desc">Anyone with the link can view this map, no account needed. It works until you turn it off.</p>
+                    @if (!string.IsNullOrWhiteSpace(status.ShareCode))
+                    {
+                        <div class="share-code-row">
+                            <input class="share-link-display @(status.IsOpen ? "" : "share-code-closed")" readonly value="@LinkFor(status.ShareCode)" aria-label="Player link" />
+                            @if (status.IsOpen)
+                            {
+                                <button class="btn btn-outline-primary btn-sm" title="Copy link" @onclick="() => Copy(LinkFor(status.ShareCode!))"><Icon Name="copy" Size="15" /> Copy</button>
+                            }
+                        </div>
+                        @if (status is { IsOpen: true, ExpiresUtc: { } expires })
+                        {
+                            <div class="share-expiry">Stops working @expires.ToLocalTime().ToString("g")</div>
+                        }
+                        @if (_confirmReset)
+                        {
+                            <div class="share-expiry">Replace the link? Everyone you gave the old one to loses access.</div>
+                            <div class="share-actions">
+                                <button class="btn btn-danger btn-sm" disabled="@_busy" @onclick="ResetLinkAsync">Replace link</button>
+                                <button class="btn btn-secondary btn-sm" @onclick="() => _confirmReset = false">Cancel</button>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="share-actions">
+                                @if (status.IsOpen)
+                                {
+                                    @if (status.ExpiresUtc is not null)
+                                    {
+                                        <button class="btn btn-outline-success btn-sm" disabled="@_busy" @onclick="() => Run(() => Api.OpenShareAsync(MapId), null)">Keep it on</button>
+                                    }
+                                    <button class="btn btn-outline-danger btn-sm" disabled="@_busy" @onclick='() => Run(() => Api.CloseShareAsync(MapId), "The player link is off.")'>Turn off</button>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-outline-success btn-sm" disabled="@_busy" @onclick="() => Run(() => Api.OpenShareAsync(MapId), null)">Turn on again</button>
+                                }
+                                <button class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick="() => _confirmReset = true"><Icon Name="refresh" Size="14" /> New link</button>
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        <button class="btn btn-outline-success btn-sm" disabled="@_busy" @onclick="() => Run(() => Api.OpenShareAsync(MapId), null)"><Icon Name="link" Size="15" /> Create a player link</button>
+                    }
+                </div>
+            </div>
+
+            <div class="share-section" id="share-players">
+                <span class="share-section-icon"><Icon Name="users" Size="20" /></span>
+                <div class="share-section-body">
+                    <div class="share-section-title">Invite players</div>
+                    <p class="post-section-desc">Players with an account find the map on their My Maps page, even while the link is off.</p>
+                    <div class="share-code-row">
+                        <input class="form-control form-control-sm" placeholder="Their username" aria-label="Username to invite" maxlength="64" autocomplete="off"
+                               @bind="_username" @bind:event="oninput" @onkeydown="OnUsernameKeyDown" />
+                        <button class="btn btn-outline-primary btn-sm" disabled="@(_busy || string.IsNullOrWhiteSpace(_username))" @onclick="InviteAsync">Invite</button>
+                    </div>
+                    @if (_inviteError is not null)
+                    {
+                        <div class="share-error" role="alert">@_inviteError</div>
+                    }
+                    @if (_players.Count > 0)
+                    {
+                        <ul class="share-players">
+                            @foreach (var player in _players)
+                            {
+                                <li class="share-player" @key="player.UserId">
+                                    <Icon Name="user" Size="15" />
+                                    <span class="share-player-name">@player.Username</span>
+                                    <button class="btn btn-ghost btn-sm" disabled="@_busy" aria-label="Remove @player.Username"
+                                            @onclick="() => ChangePlayers(() => Api.RemovePlayerAsync(MapId, player.UserId))">Remove</button>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+            </div>
+
+            <div class="share-section" id="share-publish">
                 <span class="share-section-icon"><Icon Name="globe" Size="20" /></span>
                 <div class="share-section-body">
                     <div class="share-section-title">
@@ -24,44 +122,14 @@
                             <span class="publish-active-badge">Live</span>
                         }
                     </div>
-                    <p class="post-section-desc">Anyone can find, view and like this map in the public gallery.</p>
+                    <p class="post-section-desc">Anyone can find and view this map in the public gallery.</p>
                     @if (status.IsPublished)
                     {
                         <button class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick='() => Run(() => Api.UnpublishAsync(MapId), "Removed from Explore.")'>Remove from Explore</button>
                     }
                     else
                     {
-                        <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick='() => Run(() => Api.PublishAsync(MapId), "Published to Explore.")'><Icon Name="globe" Size="15" /> Publish</button>
-                    }
-                </div>
-            </div>
-
-            <div class="share-section">
-                <span class="share-section-icon"><Icon Name="link" Size="20" /></span>
-                <div class="share-section-body">
-                    <div class="share-section-title">Private share code</div>
-                    <p class="post-section-desc">Only people with the code can view this map. Codes last 7 days.</p>
-                    @if (status.IsOpen && !string.IsNullOrWhiteSpace(status.ShareCode))
-                    {
-                        <div class="share-code-row">
-                            <code class="share-code-display">@status.ShareCode</code>
-                            <button class="btn btn-outline-primary btn-sm" title="Copy code" @onclick="() => Copy(status.ShareCode!)"><Icon Name="copy" Size="15" /> Copy</button>
-                        </div>
-                        @if (status.ExpiresUtc is { } expires)
-                        {
-                            <div class="share-expiry">Expires @expires.ToLocalTime().ToString("g")</div>
-                        }
-                        <button class="btn btn-outline-danger btn-sm" disabled="@_busy" @onclick='() => Run(() => Api.CloseShareAsync(MapId), "Sharing stopped.")'>Stop sharing</button>
-                    }
-                    else if (!string.IsNullOrWhiteSpace(status.ShareCode))
-                    {
-                        <div class="share-code-row"><code class="share-code-display share-code-closed">@status.ShareCode</code></div>
-                        <div class="share-expiry">This code is closed.</div>
-                        <button class="btn btn-outline-success btn-sm" disabled="@_busy" @onclick="() => Run(() => Api.OpenShareAsync(MapId), null)">Re-open sharing</button>
-                    }
-                    else
-                    {
-                        <button class="btn btn-outline-success btn-sm" disabled="@_busy" @onclick="() => Run(() => Api.OpenShareAsync(MapId), null)"><Icon Name="link" Size="15" /> Generate a share code</button>
+                        <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="PublishAsync"><Icon Name="globe" Size="15" /> Publish</button>
                     }
                 </div>
             </div>
@@ -80,10 +148,6 @@
                 </div>
             </div>
         }
-        @if (_message is not null)
-        {
-            <div class="post-status-msg">@_message</div>
-        }
     </div>
 </div>
 
@@ -92,19 +156,44 @@
     [Parameter] public EventCallback OnClose { get; set; }
 
     private ShareStatus? _status;
+    private List<MapPlayer> _players = new();
+    private string _username = string.Empty;
+    private string? _inviteError;
     private string? _message;
+    private bool _confirmReset;
     private bool _busy;
+
+    private string LinkFor(string code) => Navigation.ToAbsoluteUri($"m/{code}").ToString();
 
     protected override async Task OnInitializedAsync()
     {
         try
         {
-            _status = await Api.ShareStatusAsync(MapId);
+            var players = Api.PlayersAsync(MapId);
+            var status = await Api.ShareStatusAsync(MapId);
+            _players = await players;
+            _status = status;
         }
         catch (Exception ex) when (ex is ApiException or HttpRequestException)
         {
             _message = "Sharing options couldn't be loaded. Try again in a moment.";
         }
+    }
+
+    private async Task PublishAsync()
+    {
+        await Run(() => Api.PublishAsync(MapId), "Published to Explore.");
+        if (_status is { IsPublished: true })
+        {
+            // In the background; closing the dialog doesn't stop it.
+            _ = Thumbnails.RefreshAsync(MapId);
+        }
+    }
+
+    private async Task ResetLinkAsync()
+    {
+        await Run(() => Api.ResetShareAsync(MapId), "The old link no longer works. Send your players the new one.");
+        _confirmReset = false;
     }
 
     private async Task Run(Func<Task<ShareStatus>> action, string? done)
@@ -116,13 +205,9 @@
             _status = await action();
             _message = done;
         }
-        catch (ApiException ex)
+        catch (Exception ex) when (ex is ApiException or HttpRequestException)
         {
-            _message = string.IsNullOrWhiteSpace(ex.Message) ? "That didn't work. Try again." : ex.Message;
-        }
-        catch (HttpRequestException)
-        {
-            _message = "Can't reach the server. Try again in a moment.";
+            _message = Explain(ex);
         }
         finally
         {
@@ -130,16 +215,55 @@
         }
     }
 
-    private async Task Copy(string code)
+    private async Task OnUsernameKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await InviteAsync();
+    }
+
+    private async Task InviteAsync()
+    {
+        var username = _username.Trim();
+        if (_busy || username.Length == 0) return;
+        if (await ChangePlayers(() => Api.InvitePlayerAsync(MapId, username))) _username = string.Empty;
+    }
+
+    private async Task<bool> ChangePlayers(Func<Task<List<MapPlayer>>> action)
+    {
+        _busy = true;
+        _inviteError = null;
+        try
+        {
+            _players = await action();
+            return true;
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException)
+        {
+            _inviteError = Explain(ex);
+            return false;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string Explain(Exception ex) => ex switch
+    {
+        HttpRequestException => "Can't reach the server. Try again in a moment.",
+        ApiException { Status: System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.TooManyRequests, Message.Length: > 0 } => ex.Message,
+        _ => "That didn't work. Try again."
+    };
+
+    private async Task Copy(string link)
     {
         try
         {
-            await JS.InvokeVoidAsync("navigator.clipboard.writeText", code);
-            _message = "Code copied.";
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", link);
+            _message = "Link copied.";
         }
         catch (JSException)
         {
-            _message = "Copy failed; select the code and copy it yourself.";
+            _message = "Copy failed; select the link and copy it yourself.";
         }
     }
 }

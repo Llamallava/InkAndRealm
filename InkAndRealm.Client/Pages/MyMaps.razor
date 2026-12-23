@@ -6,6 +6,7 @@
 @using InkAndRealm.Client.Services
 @using InkAndRealm.Client.State
 @inject MapsApi Api
+@inject GalleryThumbnails GalleryThumbnails
 @inject NavigationManager Navigation
 @inject UserState UserState
 @inject IJSRuntime JS
@@ -79,6 +80,7 @@
     }
     else if (_maps.Count == 0)
     {
+        @InvitedSection
         <div class="empty-state">
             <svg class="empty-state-art" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M18 30 L44 22 L76 32 L102 24 L102 90 L76 98 L44 88 L18 96 Z" fill="rgba(216,173,92,0.06)" />
@@ -185,8 +187,27 @@
                 <button class="btn btn-outline-primary" @onclick='() => _search = string.Empty'>Clear search</button>
             </div>
         }
+        @InvitedSection
     }
 </div>
+
+@if (_leaveMap is not null)
+{
+    <div class="modal-backdrop-custom" @onclick="CloseModals"></div>
+    <div class="modal-custom" role="alertdialog" aria-modal="true" aria-label="Leave map">
+        <div class="modal-custom-header">
+            <span>Leave “@_leaveMap.Name”?</span>
+            <button class="modal-close-btn" @onclick="CloseModals" aria-label="Close"><Icon Name="x" Size="18" /></button>
+        </div>
+        <div class="modal-custom-body">
+            <p class="dialog-lede">It disappears from your maps. @_leaveMap.OwnerName can invite you again.</p>
+        </div>
+        <div class="modal-custom-footer">
+            <button class="btn btn-secondary" @onclick="CloseModals">Cancel</button>
+            <button class="btn btn-danger" @onclick="ConfirmLeaveAsync">Leave map</button>
+        </div>
+    </div>
+}
 
 @if (_renameMap is not null)
 {
@@ -307,6 +328,8 @@
     private string _statusMessage = string.Empty;
     private string _newMapName = string.Empty;
     private List<MapSummary> _maps = new();
+    private List<InvitedMapSummary> _invited = new();
+    private InvitedMapSummary? _leaveMap;
     private Guid? _openMenuMapId;
     private MapSummary? _renameMap;
     private string _renameValue = string.Empty;
@@ -325,9 +348,42 @@
     private sealed record ThumbnailResult(int Characters, int Objects);
 
     // Filtering hides cards (rather than removing them) so their drawn canvases survive.
-    private bool IsVisible(MapSummary map) =>
+    private bool IsVisible(MapSummary map) => Matches(map.Name);
+
+    private bool Matches(string name) =>
         string.IsNullOrWhiteSpace(_search)
-        || map.Name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase);
+        || name.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    // Maps other people invited this account to: view only.
+    private RenderFragment InvitedSection =>
+        @<text>
+            @if (_invited.Count > 0)
+            {
+                <section class="invited-maps" aria-label="Shared with you">
+                    <h2 class="invited-maps-title">Shared with you</h2>
+                    <div class="realm-grid">
+                        @foreach (var map in _invited)
+                        {
+                            <div class="realm-card invited-card @(Matches(map.Name) ? "" : "is-hidden")" @key="map.Id">
+                                <button class="realm-card-media @(_thumbReady.Contains(map.Id) ? "is-ready" : "")" @onclick='() => Navigation.NavigateTo($"play/{map.Id}")' title="View @map.Name" aria-label="View @map.Name">
+                                    <div class="skeleton"></div>
+                                    <div class="skeleton-compass"><Icon Name="compass" Size="34" Stroke="1.2" /></div>
+                                    <canvas id="invited-thumb-@map.Id" class="map-thumbnail-canvas" width="500" height="300"></canvas>
+                                    <span class="realm-card-open">View <Icon Name="arrow-right" Size="15" /></span>
+                                </button>
+                                <div class="realm-card-body map-card-title-row">
+                                    <div class="realm-card-text">
+                                        <span class="realm-card-title" title="@map.Name">@map.Name</span>
+                                        <div class="realm-card-meta"><span>by <strong>@map.OwnerName</strong></span></div>
+                                    </div>
+                                    <button class="map-menu-btn" title="Leave this map" aria-label="Leave @map.Name" @onclick="() => _leaveMap = map"><Icon Name="log-out" Size="17" /></button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </section>
+            }
+        </text>;
 
     private IEnumerable<MapSummary> SortedMaps => _sort switch
     {
@@ -355,12 +411,23 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!_thumbnailsRendered && _maps.Count > 0 && !_isLoading)
+        if (!_thumbnailsRendered && _maps.Count + _invited.Count > 0 && !_isLoading)
         {
             _thumbnailsRendered = true;
             await RenderThumbnailsAsync();
             _isRenderingThumbnails = false;
             StateHasChanged();
+            await RefreshGalleryThumbnailsAsync();
+        }
+    }
+
+    // Published maps edited since their gallery picture was drawn get a new one, one at a time.
+    private async Task RefreshGalleryThumbnailsAsync()
+    {
+        foreach (var map in _maps.Where(m => m.NeedsThumbnail).ToList())
+        {
+            if (_cancel.IsCancellationRequested) return;
+            map.NeedsThumbnail = !await GalleryThumbnails.RefreshAsync(map.Id, _cancel.Token);
         }
     }
 
@@ -376,18 +443,18 @@
         }
 
         using var gate = new SemaphoreSlim(ThumbnailConcurrency);
-        var tasks = _maps.Select(async map =>
+        async Task DrawAsync(Guid id, string canvas, Func<Guid, CancellationToken, Task<byte[]>> load)
         {
             await gate.WaitAsync();
             try
             {
                 if (_cancel.IsCancellationRequested) return;
-                var bytes = await Api.GetSnapshotBytesAsync(map.Id, _cancel.Token);
-                var result = await _module.InvokeAsync<ThumbnailResult?>("renderThumbnail", _cancel.Token, $"thumb-{map.Id}", bytes);
+                var bytes = await load(id, _cancel.Token);
+                var result = await _module.InvokeAsync<ThumbnailResult?>("renderThumbnail", _cancel.Token, canvas, bytes);
                 if (result is not null)
                 {
-                    _mapStats[map.Id] = new MapStats(result.Characters, result.Objects);
-                    _thumbReady.Add(map.Id);
+                    _mapStats[id] = new MapStats(result.Characters, result.Objects);
+                    _thumbReady.Add(id);
                     StateHasChanged();
                 }
             }
@@ -399,9 +466,11 @@
             {
                 gate.Release();
             }
-        }).ToList();
+        }
 
-        await Task.WhenAll(tasks);
+        await Task.WhenAll(_maps.Select(m => DrawAsync(m.Id, $"thumb-{m.Id}", Api.GetSnapshotBytesAsync))
+            .Concat(_invited.Select(m => DrawAsync(m.Id, $"invited-thumb-{m.Id}", Api.GetInvitedSnapshotBytesAsync)))
+            .ToList());
     }
 
     private void OpenNewMapModal()
@@ -456,7 +525,9 @@
         _statusMessage = string.Empty;
         try
         {
+            var invited = LoadInvitedAsync();
             _maps = await Api.ListAsync();
+            _invited = await invited;
             _isRenderingThumbnails = _maps.Count > 0;
         }
         catch (ApiException ex) when (ex.Status == HttpStatusCode.Unauthorized)
@@ -473,6 +544,34 @@
         finally
         {
             _isLoading = false;
+        }
+    }
+
+    // Their own maps matter more: a failure here only leaves the section out.
+    private async Task<List<InvitedMapSummary>> LoadInvitedAsync()
+    {
+        try
+        {
+            return await Api.InvitedAsync();
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException)
+        {
+            return new List<InvitedMapSummary>();
+        }
+    }
+
+    private async Task ConfirmLeaveAsync()
+    {
+        if (_leaveMap is not { } map) return;
+        CloseModals();
+        try
+        {
+            await Api.LeaveAsync(map.Id);
+            _invited.Remove(map);
+        }
+        catch (Exception ex) when (ex is ApiException or HttpRequestException)
+        {
+            _statusMessage = "That didn't work. Try again in a moment.";
         }
     }
 
@@ -504,6 +603,7 @@
         _showNewMapModal = false;
         _newMapName = string.Empty;
         _renameMap = null;
+        _leaveMap = null;
         _deleteMap = null;
         _renameValue = string.Empty;
         _deleteConfirmValue = string.Empty;

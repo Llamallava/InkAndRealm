@@ -3,6 +3,7 @@
 @using InkAndRealm.Client.State
 @inject HttpClient Http
 @inject UserState UserState
+@inject NavigationManager Navigation
 @implements IDisposable
 
 <PageTitle>Account settings · Ink & Realm</PageTitle>
@@ -113,6 +114,44 @@
                     </button>
                 </EditForm>
             </section>
+
+            <section class="auth-card">
+                <h2 class="account-section-title">Delete account</h2>
+                <p class="auth-card-sub" style="margin:0">
+                    Permanently deletes your account and every map you made, including published and shared ones. It can't be undone.
+                </p>
+                @if (!deleting)
+                {
+                    <button class="btn btn-outline-danger" type="button" @onclick="() => deleting = true">Delete my account…</button>
+                }
+                else
+                {
+                    <EditForm Model="this" OnSubmit="DeleteAccountAsync">
+                        <div>
+                            <label class="form-label" for="acct-delete-name">Type <strong>@info.Username</strong> to confirm</label>
+                            <input id="acct-delete-name" class="form-control" autocomplete="off" @bind="deleteUsername" @bind:event="oninput" />
+                        </div>
+                        @if (info.HasPassword)
+                        {
+                            <div>
+                                <label class="form-label" for="acct-delete-password">Password</label>
+                                <InputText id="acct-delete-password" class="form-control" type="password" autocomplete="current-password" @bind-Value="deletePassword" />
+                            </div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(deleteError))
+                        {
+                            <div class="auth-message" role="alert"><Icon Name="info" Size="16" /> @deleteError</div>
+                        }
+                        <div class="d-flex gap-2">
+                            <button class="btn btn-secondary" type="button" disabled="@busy" @onclick="CancelDelete">Cancel</button>
+                            <button class="btn btn-danger" type="submit" disabled="@(busy || deleteUsername.Trim() != info.Username)">
+                                @if (busy) { <Icon Name="loader" Size="16" Class="spin" /> }
+                                Delete forever
+                            </button>
+                        </div>
+                    </EditForm>
+                }
+            </section>
         </div>
     }
 </div>
@@ -127,6 +166,10 @@
     private string? passwordError;
     private string? passwordNotice;
     private bool busy;
+    private bool deleting;
+    private string deleteUsername = string.Empty;
+    private string deletePassword = string.Empty;
+    private string? deleteError;
 
     protected override async Task OnInitializedAsync()
     {
@@ -208,6 +251,41 @@
         catch (HttpRequestException)
         {
             passwordError = ApiErrors.Unreachable;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void CancelDelete()
+    {
+        deleting = false;
+        deleteUsername = deletePassword = string.Empty;
+        deleteError = null;
+    }
+
+    private async Task DeleteAccountAsync()
+    {
+        deleteError = null;
+        busy = true;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync("api/auth/delete-account",
+                new DeleteAccountRequest { ConfirmUsername = deleteUsername, Password = deletePassword });
+            if (response.IsSuccessStatusCode)
+            {
+                CancelDelete();
+                await UserState.SetUserAsync(null);
+                Navigation.NavigateTo("");
+                return;
+            }
+
+            deleteError = await ApiErrors.MessageAsync(response, "Couldn't delete the account. Please try again.");
+        }
+        catch (HttpRequestException)
+        {
+            deleteError = ApiErrors.Unreachable;
         }
         finally
         {

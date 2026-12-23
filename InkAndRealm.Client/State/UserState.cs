@@ -28,6 +28,10 @@ public sealed class UserState
     public AuthResponse? CurrentUser { get; private set; }
     public event Action? Changed;
 
+    // Opens the sign-in panel in the header, with a line saying what it is for.
+    public event Action<string>? SignInRequested;
+    public void RequestSignIn(string reason) => SignInRequested?.Invoke(reason);
+
     public Task InitializeAsync() => _initializing ??= InitializeCoreAsync();
 
     private async Task InitializeCoreAsync()

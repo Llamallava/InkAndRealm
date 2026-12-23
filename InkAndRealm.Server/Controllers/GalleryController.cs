@@ -1,12 +1,15 @@
+using InkAndRealm.Server.Auth;
 using InkAndRealm.Server.Data;
 using InkAndRealm.Server.Services;
 using InkAndRealm.Shared.Api;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace InkAndRealm.Server.Controllers;
 
-// Published maps: public, no sign-in needed.
+// Published maps: public, no sign-in needed except to like one.
 [ApiController]
 [Route("api/gallery")]
 public sealed class GalleryController : ControllerBase
@@ -15,11 +18,15 @@ public sealed class GalleryController : ControllerBase
 
     private readonly AppDbContext _db;
     private readonly MapQueryService _query;
+    private readonly ThumbnailService _thumbnails;
+    private readonly LikeService _likes;
 
-    public GalleryController(AppDbContext db, MapQueryService query)
+    public GalleryController(AppDbContext db, MapQueryService query, ThumbnailService thumbnails, LikeService likes)
     {
+        _likes = likes;
         _db = db;
         _query = query;
+        _thumbnails = thumbnails;
     }
 
     // sort: "recent" (default) or "popular".
@@ -39,7 +46,11 @@ public sealed class GalleryController : ControllerBase
             ViewCount = m.ViewCount,
             LikeCount = m.LikeCount,
             Width = m.Width,
-            Height = m.Height
+            Height = m.Height,
+            ThumbnailRevision = _db.MapThumbnails
+                .Where(t => t.MapId == m.Id && t.Revision == m.Revision)
+                .Select(t => (long?)t.Revision)
+                .FirstOrDefault()
         }).ToListAsync(cancel));
     }
 
@@ -55,7 +66,23 @@ public sealed class GalleryController : ControllerBase
         return snapshot is null ? NotFound() : Ok(snapshot);
     }
 
+    // Cards ask for ?v={ThumbnailRevision}, so an edited map gets a new address. Only the visitor's
+    // own browser may keep a copy: a shared cache would go on serving an unpublished map.
+    [HttpGet("{id:guid}/thumbnail")]
+    public async Task<IActionResult> Thumbnail(Guid id, CancellationToken cancel)
+    {
+        if (await _thumbnails.FindAsync(id, cancel) is not { } thumbnail)
+        {
+            return NotFound();
+        }
+
+        Response.Headers.CacheControl = "private, max-age=86400";
+        Response.Headers.XContentTypeOptions = "nosniff";
+        return File(thumbnail.Image, thumbnail.ContentType);
+    }
+
     [HttpPost("{id:guid}/view")]
+    [EnableRateLimiting(AuthRateLimits.Gallery)]
     public async Task<ActionResult<MapEngagement>> View(Guid id, CancellationToken cancel)
     {
         await _db.Maps.Where(m => m.Id == id && m.IsPublished)
@@ -63,14 +90,21 @@ public sealed class GalleryController : ControllerBase
         return await EngagementAsync(id, cancel);
     }
 
+    // One like per account.
+    [Authorize]
     [HttpPost("{id:guid}/like")]
+    [EnableRateLimiting(AuthRateLimits.Gallery)]
     public async Task<ActionResult<MapEngagement>> Like(Guid id, [FromBody] LikeRequest request, CancellationToken cancel)
     {
-        var delta = request.Like ? 1 : -1;
-        await _db.Maps.Where(m => m.Id == id && m.IsPublished && (delta > 0 || m.LikeCount > 0))
-            .ExecuteUpdateAsync(s => s.SetProperty(m => m.LikeCount, m => m.LikeCount + delta), cancel);
+        await _likes.SetAsync(User.UserId(), id, request.Like, cancel);
         return await EngagementAsync(id, cancel);
     }
+
+    // The published maps the signed-in user likes.
+    [Authorize]
+    [HttpGet("liked")]
+    public async Task<ActionResult<List<Guid>>> Liked(CancellationToken cancel) =>
+        Ok(await _likes.LikedMapsAsync(User.UserId(), cancel));
 
     [HttpGet("{id:guid}/engagement")]
     public async Task<ActionResult<MapEngagement>> Engagement(Guid id, CancellationToken cancel) =>
@@ -78,9 +112,16 @@ public sealed class GalleryController : ControllerBase
 
     private async Task<ActionResult<MapEngagement>> EngagementAsync(Guid id, CancellationToken cancel)
     {
+        var userId = User.UserIdOrNull();
         var engagement = await _db.Maps.AsNoTracking()
             .Where(m => m.Id == id && m.IsPublished)
-            .Select(m => new MapEngagement { MapId = m.Id, ViewCount = m.ViewCount, LikeCount = m.LikeCount })
+            .Select(m => new MapEngagement
+            {
+                MapId = m.Id,
+                ViewCount = m.ViewCount,
+                LikeCount = m.LikeCount,
+                Liked = userId != null && _db.MapLikes.Any(l => l.MapId == m.Id && l.UserId == userId)
+            })
             .FirstOrDefaultAsync(cancel);
         return engagement is null ? NotFound() : Ok(engagement);
     }

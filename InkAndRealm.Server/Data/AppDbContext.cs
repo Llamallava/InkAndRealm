@@ -15,6 +15,9 @@ public sealed class AppDbContext : DbContext
     public DbSet<AccountTokenRow> AccountTokens => Set<AccountTokenRow>();
     public DbSet<MapRow> Maps => Set<MapRow>();
     public DbSet<MapShareRow> MapShares => Set<MapShareRow>();
+    public DbSet<MapLikeRow> MapLikes => Set<MapLikeRow>();
+    public DbSet<MapPlayerRow> MapPlayers => Set<MapPlayerRow>();
+    public DbSet<MapThumbnailRow> MapThumbnails => Set<MapThumbnailRow>();
     public DbSet<LayerRow> Layers => Set<LayerRow>();
     public DbSet<PlacedObjectRow> PlacedObjects => Set<PlacedObjectRow>();
     public DbSet<CharacterRow> Characters => Set<CharacterRow>();
@@ -79,6 +82,32 @@ public sealed class AppDbContext : DbContext
             share.HasIndex(s => s.ShareCode).IsUnique();
             share.Property(s => s.ShareCode).HasMaxLength(16);
             share.HasOne<MapRow>().WithOne().HasForeignKey<MapShareRow>(s => s.MapId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Both go with their map. SQL Server allows only one cascade path from Users (it already runs
+        // through Maps), so deleting an account removes that user's rows itself.
+        modelBuilder.Entity<MapLikeRow>(like =>
+        {
+            like.ToTable("MapLikes");
+            like.HasKey(l => new { l.MapId, l.UserId });
+            like.HasOne(l => l.Map).WithMany().HasForeignKey(l => l.MapId).OnDelete(DeleteBehavior.Cascade);
+            like.HasOne(l => l.User).WithMany().HasForeignKey(l => l.UserId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<MapPlayerRow>(player =>
+        {
+            player.ToTable("MapPlayers");
+            player.HasKey(p => new { p.MapId, p.UserId });
+            player.HasOne(p => p.Map).WithMany().HasForeignKey(p => p.MapId).OnDelete(DeleteBehavior.Cascade);
+            player.HasOne(p => p.User).WithMany().HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        modelBuilder.Entity<MapThumbnailRow>(thumbnail =>
+        {
+            thumbnail.ToTable("MapThumbnails");
+            thumbnail.HasKey(t => t.MapId);
+            thumbnail.Property(t => t.ContentType).HasMaxLength(32);
+            thumbnail.HasOne(t => t.Map).WithOne().HasForeignKey<MapThumbnailRow>(t => t.MapId).OnDelete(DeleteBehavior.Cascade);
         });
 
         Content<LayerRow>(modelBuilder, "Layers", e => e.Property(r => r.Name).HasMaxLength(128));

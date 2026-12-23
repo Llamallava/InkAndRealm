@@ -63,7 +63,8 @@ public sealed class MapQueryService
         return list.Select(r => r.ToEntity()).ToList();
     }
 
-    // What you see is what you share: content on hidden layers is not sent to viewers.
+    // Viewers are never sent what is on a hidden or GM-only layer, nor the layer itself (its name can
+    // give a secret away).
     private static void RemoveHidden(MapSnapshot snapshot)
     {
         var layers = snapshot.Layers.ToDictionary(l => l.Id);
@@ -71,11 +72,12 @@ public sealed class MapQueryService
         {
             for (var id = (Guid?)layerId; id is not null && layers.TryGetValue(id.Value, out var layer); id = layer.ParentId)
             {
-                if (!layer.Visible) return false;
+                if (!layer.Visible || layer.GmOnly) return false;
             }
             return true;
         }
 
+        snapshot.Layers.RemoveAll(l => !Visible(l.Id));
         var removed = new HashSet<Guid>();
         void Filter<T>(List<T> list) where T : IMapEntity, ILayered
         {
@@ -93,9 +95,11 @@ public sealed class MapQueryService
         Filter(snapshot.Rivers);
         Filter(snapshot.Elevation);
         Filter(snapshot.Structures);
+        // A label goes with the thing it names, and may itself be named by a relationship.
+        removed.UnionWith(snapshot.Titles.Where(t => t.TargetId is { } target && removed.Contains(target)).Select(t => t.Id).ToList());
+        snapshot.Titles.RemoveAll(t => removed.Contains(t.Id));
         snapshot.Chunks.RemoveAll(c => removed.Contains(c.OwnerId));
         snapshot.Relationships.RemoveAll(r => removed.Contains(r.SourceId) || removed.Contains(r.TargetId));
-        snapshot.Titles.RemoveAll(t => t.TargetId is { } target && removed.Contains(target));
         snapshot.TreeNodes.RemoveAll(n => removed.Contains(n.EntityId));
     }
 }

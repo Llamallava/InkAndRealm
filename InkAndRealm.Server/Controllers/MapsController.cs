@@ -15,12 +15,14 @@ public sealed class MapsController : ControllerBase
     private readonly MapCatalogService _catalog;
     private readonly MapQueryService _query;
     private readonly MapChangeService _changes;
+    private readonly ThumbnailService _thumbnails;
 
-    public MapsController(MapCatalogService catalog, MapQueryService query, MapChangeService changes)
+    public MapsController(MapCatalogService catalog, MapQueryService query, MapChangeService changes, ThumbnailService thumbnails)
     {
         _catalog = catalog;
         _query = query;
         _changes = changes;
+        _thumbnails = thumbnails;
     }
 
     [HttpGet]
@@ -53,6 +55,22 @@ public sealed class MapsController : ControllerBase
             ChangeOutcome.NotFound => NotFound(),
             ChangeOutcome.Conflict => Conflict(new MapChangesProblem { Revision = result.Revision, Errors = result.Errors.ToList() }),
             _ => BadRequest(new MapChangesProblem { Errors = result.Errors.ToList() })
+        };
+    }
+
+    // The gallery picture of a published map: the image as the request body, and the revision it shows.
+    [HttpPut("{id:guid}/thumbnail")]
+    [RequestSizeLimit(ThumbnailService.MaxBytes)]
+    public async Task<IActionResult> Thumbnail(Guid id, [FromQuery] long revision, CancellationToken cancel)
+    {
+        using var body = new MemoryStream();
+        await Request.Body.CopyToAsync(body, cancel);
+        return await _thumbnails.SaveAsync(User.UserId(), id, revision, body.ToArray(), cancel) switch
+        {
+            ThumbnailOutcome.Saved => NoContent(),
+            ThumbnailOutcome.NotFound => NotFound(),
+            ThumbnailOutcome.Outdated => Conflict("The map has changed since this picture was drawn."),
+            _ => BadRequest("Send a WebP or JPEG image.")
         };
     }
 

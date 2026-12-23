@@ -27,6 +27,9 @@ builder.Services.AddScoped<MapQueryService>();
 builder.Services.AddScoped<MapChangeService>();
 builder.Services.AddScoped<MapCatalogService>();
 builder.Services.AddScoped<SharingService>();
+builder.Services.AddScoped<ThumbnailService>();
+builder.Services.AddScoped<LikeService>();
+builder.Services.AddScoped<PlayerService>();
 
 builder.Services
     .AddAuthentication(BearerSessionHandler.SchemeName)
@@ -59,11 +62,17 @@ builder.Services.AddResponseCompression(options =>
 builder.Services.Configure<BrotliCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
 builder.Services.Configure<GzipCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
 
+// Where the client is served from: "Cors:AllowedOrigins" (see DEPLOYMENT.md). Browsers send origins
+// without a trailing slash, and the match is exact.
+var allowedOrigins = (builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>())
+    .Select(origin => origin.Trim().TrimEnd('/'))
+    .Where(origin => origin.Length > 0)
+    .ToArray();
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("ClientCors", policy =>
     {
-        policy.WithOrigins("http://localhost:5216", "https://localhost:7276")
+        policy.WithOrigins(allowedOrigins)
             .AllowAnyHeader()
             .AllowAnyMethod();
     });
@@ -82,6 +91,11 @@ if (!emailOptions.SmtpConfigured)
     app.Logger.Log(
         app.Environment.IsDevelopment() ? LogLevel.Information : LogLevel.Error,
         "Email:Smtp:Host is not set: account emails (confirmation, password reset) are written to this log instead of sent.");
+}
+
+if (allowedOrigins.Length == 0)
+{
+    app.Logger.LogError("Cors:AllowedOrigins is empty: browsers will refuse to let the client call this server.");
 }
 
 if (app.Environment.IsDevelopment())

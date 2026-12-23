@@ -29,6 +29,7 @@
                 var active = Ctx.Session.ActiveLayerId == id;
                 var hiddenByParent = layer.Visible && !doc.IsLayerVisible(id);
                 var lockedByParent = !layer.Locked && doc.IsLayerLocked(id);
+                var gmOnlyByParent = !layer.GmOnly && doc.IsLayerGmOnly(id);
                 var counts = doc.CountsOf(id);
                 var hasChildren = doc.ChildLayers(id).Count > 0;
                 <div class="layer-panel-item @(active ? "layer-panel-item--active" : "") @(!doc.IsLayerVisible(id) ? "layer-panel-item--hidden" : "")"
@@ -57,6 +58,10 @@
                             }
                             @layer.Name
                         </span>
+                        @if (layer.GmOnly || gmOnlyByParent)
+                        {
+                            <span class="layer-panel-gm-badge" title="@(gmOnlyByParent ? "GM only, because its group is" : "GM only: players never see this layer")">GM</span>
+                        }
                         @if (counts.Total > 0)
                         {
                             <span class="layer-panel-item-badge" title="@Describe(counts)">@counts.Total.ToString("#,0")</span>
@@ -68,6 +73,9 @@
                         @if (!Ctx.ReadOnly)
                         {
                             <div class="layer-panel-item-actions">
+                                <button class="layer-panel-action-btn layer-panel-gm-btn @(layer.GmOnly ? "is-on" : "")" title="@(layer.GmOnly ? "Show to players" : "GM only: hide from players, keep it here")"
+                                        aria-label="GM only" aria-pressed="@layer.GmOnly"
+                                        @onclick:stopPropagation="true" @onclick="() => ToggleGmOnly(layer)"><Icon Name="shield" Size="13" /></button>
                                 <button class="layer-panel-action-btn" title="@(layer.Locked ? "Unlock" : "Lock")" aria-label="@(layer.Locked ? "Unlock layer" : "Lock layer")"
                                         @onclick:stopPropagation="true" @onclick="() => ToggleLocked(layer)"><Icon Name="@(layer.Locked ? "unlock" : "lock")" Size="13" /></button>
                                 <button class="layer-panel-action-btn" title="Move up" aria-label="Move layer up" disabled="@(index == siblings - 1)"
@@ -207,6 +215,16 @@
 
     private void ToggleLocked(Layer layer) =>
         Ctx.ExecuteUnrecorded(layer.Locked ? "Unlock layer" : "Lock layer", Ctx.Document.Replace(layer with { Locked = !layer.Locked }));
+
+    private void ToggleGmOnly(Layer layer)
+    {
+        var gmOnly = !layer.GmOnly;
+        Ctx.ExecuteUnrecorded(gmOnly ? "Make layer GM only" : "Show layer to players", Ctx.Document.Replace(layer with { GmOnly = gmOnly }));
+        Ctx.Status(gmOnly ? $"“{layer.Name}” is GM only: players never see it."
+            : Ctx.Document.IsLayerGmOnly(layer.Id) ? $"“{layer.Name}” is still GM only, because its group is."
+            : !Ctx.Document.IsLayerVisible(layer.Id) ? $"Players will see “{layer.Name}” once it isn't hidden."
+            : $"Players can now see “{layer.Name}”.");
+    }
 
     // Saved but not undoable, like a layer's eye and lock.
     private void ToggleCoastVisible() =>

@@ -1,144 +1,137 @@
 # Ink & Realm
 
-Ink & Realm is a fantasy map editor built for worldbuilders, dungeon masters, and anyone who wants to design detailed maps for their stories or campaigns. Users can create maps, place and paint terrain, structures, trees, water, and characters onto a canvas, save their work, and share or publish maps for others to view. The app runs in the browser using Blazor WebAssembly with a .NET backend and a SQL Server database.
+Ink & Realm is a fantasy map maker that runs in the browser. Paint coastlines, forests and rivers, raise hills and cliffs, draw castle walls, place villages, and fill them with characters who have stories and relationships. Then publish the map or share it privately.
+
+Maps are measured in real meters, so one map can hold both a wide region and the buildings of a single village. The client is Blazor WebAssembly with a TypeScript canvas renderer; the server is ASP.NET Core with SQL Server.
 
 ---
 
 ## Features
 
-### Map Editing
+### Editor tools
 
-The editor gives you a set of tools to build maps:
+| Key | Tool | What it does |
+|---|---|---|
+| `V` | Select | Click to select and open, drag to move, Shift-drag to select an area |
+| `P` | Place | Place one object or character where you click |
+| `B` | Scatter | Paint many objects at once, evenly spaced |
+| `E` | Erase | Brush over things to remove them |
+| `L` | Land & water | Paint land, or water for seas, lakes and bays |
+| `F` | Biomes | Paint forests, plains and deserts with soft edges |
+| `R` | Rivers | Draw rivers that taper and join as tributaries |
+| `W` | Walls & fences | Draw castle walls, town walls, palisades and fences to true scale, with towers and gates |
+| `H` | Raise & lower | Outline a hill, plateau or basin; steep edges are drawn as cliffs |
+| `G` | Edit elevation | Reshape raised or lowered ground and change its height and slopes |
+| `T` | Title | Add a text label to the map or name something on it |
 
-- **Point Tool** places a single feature where you click.
-- **Brush Tool** paints features across an area with controls for size, density, and tightness.
-- **Polygon Tool** draws filled shapes for things like lakes or farmland regions.
-- **Eraser Tool** removes features from the canvas.
-- **Edit Tool** lets you select and reposition existing features or change their properties.
-- **Duplicate Tool** clones selected features.
-
-The editor supports undo/redo, a toggleable grid, background color customization, and auto-save.
-
-Keyboard shortcuts in the editor:
+Other shortcuts:
 
 | Key | Action |
 |---|---|
-| `H` `P` `B` `L` `E` `V` `D` | Pointer (pan), Point, Brush, Polygon, Eraser, Edit, Duplicate |
-| `Ctrl+Z` / `Ctrl+Y` (or `Ctrl+Shift+Z`) | Undo / Redo |
-| `Ctrl+S` | Save now (the map also auto-saves) |
-| `+` `-` `0` | Zoom in, zoom out, fit map to screen |
-| `Esc` | Close the open menu or cancel the polygon in progress |
+| `Ctrl+Z` / `Ctrl+Y` (or `Ctrl+Shift+Z`) | Undo / redo |
+| `Ctrl+D` | Duplicate the selection |
+| `Ctrl+A` | Select everything visible (with the Select tool) |
+| `Delete` or `Backspace` | Delete the selection |
+| `[` `]` | Smaller / larger brush |
+| `+` `-` `0` | Zoom in, zoom out, fit the map to the screen |
+| `Ctrl+S` | Save now (changes also save on their own) |
+| `Esc` | Cancel, close or deselect |
 
-### Feature Types
+### Everything else
 
-Features are organized into categories:
-
-- **Land**: Grass, dirt, sand, rock, farmland (dry, lush, coarse, mud variants)
-- **Trees**: Oak, pine, palm, willow (with size options)
-- **Terrain**: Mountains, hills, valleys, ravines
-- **Water**: Rivers, lakes, ponds (polygon-based)
-- **Structures**: Cottages, farmhouses, taverns, inns, barns, outposts
-- **Towns**: Villages, cities, castles
-- **Bridges**
-- **Characters**: Commoner, farmer, noble, knight, mercenary
-- **Titles**: Text labels with optional descriptions placed on the map
-
-### Character System
-
-Characters placed on a map can have metadata attached: name, background, occupation, and personality. You can also define relationships between characters. The relationship viewer displays a force-directed graph where nodes are draggable and edges describe the nature of each connection.
-
-### Sharing and Publishing
-
-Maps can be shared two ways:
-
-1. **Share codes**: A 12-character code is generated that lets anyone view a read-only copy of your map. Codes expire after 7 days.
-2. **Publishing**: Maps can be published to a public gallery where other users can browse, view, and like them. Published maps show view and like counts.
-
-### Map Viewer and Gallery
-
-The viewer is a read-only canvas with pan and zoom controls. The public gallery lists published maps and lets users explore work from others.
-
-### Export
-
-Maps can be exported as PNG files directly from the editor.
+- **Layers:** groups, visibility, locking and bulk actions.
+- **Characters:** name, occupation, background and personality, plus relationships with other characters or anything on the map, shown as a draggable relationship tree.
+- **Two styles:** full colour or parchment.
+- **Sharing:** send players a private link that works until you turn it off, invite them by username, or publish to the public Explore gallery. Viewers never receive anything on a layer that is hidden or marked GM only.
+- **Viewer:** read-only pan and zoom; click a character to read their story.
+- **Export:** the whole map as a PNG, up to 8,192 px on the long side.
+- **Accounts:** email and password with confirmation and reset, or Google sign-in.
 
 ---
 
-## Tech Stack
+## How it's built
 
-| Layer | Technology |
+| Part | Technology |
 |---|---|
-| Frontend | Blazor WebAssembly (.NET 10) |
-| Backend | ASP.NET Core Web API (.NET 10) |
-| Database | SQL Server / LocalDB via Entity Framework Core 10 |
-| Auth | Session tokens with BCrypt password hashing |
-| Rendering | HTML5 Canvas (JavaScript) |
-| Styling | Bootstrap |
+| Client | Blazor WebAssembly (.NET 10), compiled ahead of time for release |
+| Renderer | TypeScript on HTML canvas, with Web Workers drawing map tiles; bundled by esbuild |
+| Server | ASP.NET Core Web API (.NET 10) |
+| Database | SQL Server through Entity Framework Core |
+| Sign-in | Session tokens, BCrypt password hashing, optional Google sign-in |
+
+A few design points:
+
+- **Editing and drawing are separate.** C# owns the map document, undo history and saving. TypeScript owns the canvas and input, so moving the pointer doesn't wait on .NET.
+- **Saves are small.** The client tracks what changed and sends only that, with a revision number that catches edits made in another tab.
+- **Large maps stay smooth.** Workers draw the map in cached tiles. The benchmark results for maps of up to 50,000 objects are in [refactor-plan.md](refactor-plan.md).
+
+```
+InkAndRealm.Client/     Blazor client: pages, editor UI, and the TypeScript renderer in ts/
+InkAndRealm.Server/     API: controllers, services, database and migrations
+InkAndRealm.Shared/     Map document, change tracking and API models used by both sides
+InkAndRealm.Tests/      .NET tests
+tools/assets/           Checks, builds and reviews the map artwork
+tools/bench/            Performance benchmarks and end-to-end browser tests
+```
 
 ---
 
-## Project Structure
+## Running locally
 
-```
-InkAndRealm/
-├── InkAndRealm.Server/     Backend API (controllers, database, migrations)
-├── InkAndRealm.Client/     Blazor WASM frontend (pages, components, canvas JS)
-└── InkAndRealm.Shared/     Shared DTOs used by both client and server
-```
-
----
-
-## Running Locally
-
-### Prerequisites
+You need:
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download)
-- [Node.js](https://nodejs.org/) (the build bundles the editor's TypeScript with esbuild)
-- SQL Server or SQL Server Express (LocalDB works)
-- For Release publishes only: the WebAssembly build tools, `dotnet workload install wasm-tools`
+- [Node.js](https://nodejs.org/) (the client build uses it to bundle the TypeScript)
+- SQL Server, SQL Server Express or LocalDB
 
-### 1. Configure the database connection
+**1. Point it at your database.** The default connection string in `InkAndRealm.Server/appsettings.json` expects SQL Server on `localhost` with Windows sign-in. The server creates the database and its tables when it first starts.
 
-In `InkAndRealm.Server/appsettings.json`, set the connection string to point at your SQL Server instance. The default expects a local server:
-
-```json
-"ConnectionStrings": {
-  "DefaultConnection": "Server=localhost;Database=InkAndRealmDB;Trusted_Connection=True;"
-}
-```
-
-The database schema is created automatically on first run via EF Core migrations.
-
-### 2. Start the backend
+**2. Start the server**, which runs at `http://localhost:5072` with Swagger at `/swagger`:
 
 ```bash
-cd InkAndRealm.Server
-dotnet run
+dotnet run --project InkAndRealm.Server --launch-profile http
 ```
 
-The API starts at `http://localhost:5072`. Swagger UI is available at `/swagger`.
-
-### 3. Start the frontend
-
-In a separate terminal:
+**3. Start the client** in a second terminal, then open `http://localhost:5216`:
 
 ```bash
-cd InkAndRealm.Client
-dotnet watch
+dotnet run --project InkAndRealm.Client --launch-profile http
 ```
 
-The client runs at `http://localhost:5216`.
+In VS Code, the `watch-all` task runs both and rebuilds as you edit.
+
+**Signing up without an email provider:** confirmation emails are written to the server's console instead of being sent. Copy the link from there. [ACCOUNTS_SETUP.md](ACCOUNTS_SETUP.md) covers real email and Google sign-in.
+
+### Tests
+
+```bash
+dotnet test InkAndRealm.Tests
+
+cd InkAndRealm.Client/ts
+npm install
+npm run typecheck
+npm test
+```
+
+End-to-end browser scripts are in `tools/bench/` and need the server and client running.
 
 ### Publishing
+
+Release builds of the client are compiled ahead of time to WebAssembly, which takes about 5 minutes and needs the WebAssembly tools (`dotnet workload install wasm-tools`):
 
 ```bash
 dotnet publish InkAndRealm.Client -c Release -o <folder>
 ```
 
-Release publishes compile the client ahead of time (AOT) to WebAssembly, which roughly halves map load times (about 5 minutes to build; it needs the `wasm-tools` workload). Pass `-p:RunAOTCompilation=false` for a quick publish without it. A publish shares `obj/Release` with ordinary Release builds: run `dotnet clean InkAndRealm.Client -c Release` before running the client from a Release build again.
+Add `-p:RunAOTCompilation=false` for a quick publish without that step. Publishing shares `obj/Release` with ordinary Release builds, so run `dotnet clean InkAndRealm.Client -c Release` before running the client from a Release build again.
+
+[DEPLOYMENT.md](DEPLOYMENT.md) lists the settings a deployed server and client need.
 
 ---
 
-## Authentication
+## More documentation
 
-Users register and log in with a username and password. Sessions are stored as tokens with a 14-day expiration. Session state is persisted in localStorage so refreshing the page does not log you out.
+- [refactor-plan.md](refactor-plan.md): the editor's architecture and performance results
+- [ASSET_GUIDE.md](ASSET_GUIDE.md): how map artwork is drawn, checked and approved
+- [ACCOUNTS_SETUP.md](ACCOUNTS_SETUP.md): email and Google sign-in
+- [DEPLOYMENT.md](DEPLOYMENT.md): production settings

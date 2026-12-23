@@ -71,6 +71,14 @@ public sealed class ChangePasswordRequest
     public string NewPassword { get; set; } = string.Empty;
 }
 
+public sealed class DeleteAccountRequest
+{
+    // Must match the account's username.
+    public string ConfirmUsername { get; set; } = string.Empty;
+    // Required when the account has a password; ignored for Google-only accounts.
+    public string? Password { get; set; }
+}
+
 public sealed class GoogleSignInRequest
 {
     // The ID token (JWT) that Google Identity Services hands the page.

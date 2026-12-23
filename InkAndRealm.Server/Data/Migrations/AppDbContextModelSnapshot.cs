@@ -17,7 +17,7 @@ namespace InkAndRealm.Server.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.1")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -197,6 +197,9 @@ namespace InkAndRealm.Server.Data.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("GmOnly")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("Locked")
                         .HasColumnType("bit");
 
@@ -226,6 +229,42 @@ namespace InkAndRealm.Server.Data.Migrations
                     SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("MapId"));
 
                     b.ToTable("Layers", (string)null);
+                });
+
+            modelBuilder.Entity("InkAndRealm.Server.Data.MapLikeRow", b =>
+                {
+                    b.Property<Guid>("MapId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("MapId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("MapLikes", (string)null);
+                });
+
+            modelBuilder.Entity("InkAndRealm.Server.Data.MapPlayerRow", b =>
+                {
+                    b.Property<Guid>("MapId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("InvitedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("MapId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("MapPlayers", (string)null);
                 });
 
             modelBuilder.Entity("InkAndRealm.Server.Data.MapRow", b =>
@@ -335,7 +374,7 @@ namespace InkAndRealm.Server.Data.Migrations
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("datetime2");
 
-                    b.Property<DateTime>("ExpiresUtc")
+                    b.Property<DateTime?>("ExpiresUtc")
                         .HasColumnType("datetime2");
 
                     b.Property<bool>("IsOpen")
@@ -355,6 +394,31 @@ namespace InkAndRealm.Server.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("MapShares", (string)null);
+                });
+
+            modelBuilder.Entity("InkAndRealm.Server.Data.MapThumbnailRow", b =>
+                {
+                    b.Property<Guid>("MapId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<byte[]>("Image")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("MapId");
+
+                    b.ToTable("MapThumbnails", (string)null);
                 });
 
             modelBuilder.Entity("InkAndRealm.Server.Data.PlacedObjectRow", b =>
@@ -764,6 +828,44 @@ namespace InkAndRealm.Server.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("InkAndRealm.Server.Data.MapLikeRow", b =>
+                {
+                    b.HasOne("InkAndRealm.Server.Data.MapRow", "Map")
+                        .WithMany()
+                        .HasForeignKey("MapId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("InkAndRealm.Server.Data.UserRow", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Map");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("InkAndRealm.Server.Data.MapPlayerRow", b =>
+                {
+                    b.HasOne("InkAndRealm.Server.Data.MapRow", "Map")
+                        .WithMany()
+                        .HasForeignKey("MapId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("InkAndRealm.Server.Data.UserRow", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Map");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("InkAndRealm.Server.Data.MapRow", b =>
                 {
                     b.HasOne("InkAndRealm.Server.Data.UserRow", "Owner")
@@ -782,6 +884,17 @@ namespace InkAndRealm.Server.Data.Migrations
                         .HasForeignKey("InkAndRealm.Server.Data.MapShareRow", "MapId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("InkAndRealm.Server.Data.MapThumbnailRow", b =>
+                {
+                    b.HasOne("InkAndRealm.Server.Data.MapRow", "Map")
+                        .WithOne()
+                        .HasForeignKey("InkAndRealm.Server.Data.MapThumbnailRow", "MapId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Map");
                 });
 
             modelBuilder.Entity("InkAndRealm.Server.Data.PlacedObjectRow", b =>

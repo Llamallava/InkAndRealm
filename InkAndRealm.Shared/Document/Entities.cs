@@ -86,8 +86,9 @@ public sealed record MapSettings(
 }
 
 // A user layer; a layer with children is a group. Order is a double so a move between two
-// siblings is one write (the midpoint). Visible/Locked changes are saved but not undoable.
-public sealed record Layer(Guid Id, Guid? ParentId, string Name, double Order, bool Visible, bool Locked) : IMapEntity
+// siblings is one write (the midpoint). Visible/Locked/GmOnly changes are saved but not undoable.
+// GmOnly: the owner sees the layer as usual, but nobody they share the map with receives it.
+public sealed record Layer(Guid Id, Guid? ParentId, string Name, double Order, bool Visible, bool Locked, bool GmOnly = false) : IMapEntity
 {
     [JsonIgnore] public EntityKind Kind => EntityKind.Layer;
 }

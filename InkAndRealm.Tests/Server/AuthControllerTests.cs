@@ -4,6 +4,7 @@ using InkAndRealm.Server.Auth;
 using InkAndRealm.Server.Controllers;
 using InkAndRealm.Server.Data;
 using InkAndRealm.Server.Email;
+using InkAndRealm.Server.Services;
 using InkAndRealm.Shared;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -16,18 +17,17 @@ namespace InkAndRealm.Tests.Server;
 public sealed partial class AuthControllerTests : IDisposable
 {
     private const string Password = "correct horse";
+    private readonly TestDatabase _data = new();
     private readonly AppDbContext _db;
     private readonly FakeEmail _email = new();
     private readonly FakeGoogle _google = new();
 
     public AuthControllerTests()
     {
-        _db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options);
+        _db = _data.Context;
     }
 
-    public void Dispose() => _db.Dispose();
+    public void Dispose() => _data.Dispose();
 
     // ── Sign-up and confirmation ────────────────────────────────────────────────
 
@@ -312,6 +312,78 @@ public sealed partial class AuthControllerTests : IDisposable
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────────
+
+    // ── Deleting the account ────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task DeletingAnAccountNeedsItsUsernameAndPassword()
+    {
+        var ada = await RegisterConfirmed("ada@example.com", "Ada");
+
+        foreach (var request in new[]
+        {
+            new DeleteAccountRequest { ConfirmUsername = "", Password = Password },
+            new DeleteAccountRequest { ConfirmUsername = "Bob", Password = Password },
+            new DeleteAccountRequest { ConfirmUsername = "Ada" },
+            new DeleteAccountRequest { ConfirmUsername = "Ada", Password = "not the password" }
+        })
+        {
+            Assert.IsType<BadRequestObjectResult>(await Controller(ada).DeleteAccount(request));
+        }
+
+        Assert.Equal(1, await _db.Users.CountAsync());
+    }
+
+    [Fact]
+    public async Task DeletingAnAccountRemovesOnlyThatAccount()
+    {
+        var ada = await RegisterConfirmed("ada@example.com", "Ada");
+        await RegisterConfirmed("bob@example.com", "Bob");
+
+        Assert.IsType<NoContentResult>(await Controller(ada).DeleteAccount(new DeleteAccountRequest { ConfirmUsername = "Ada", Password = Password }));
+
+        Assert.Equal("Bob", (await _db.Users.SingleAsync()).Username);
+        Assert.Equal("ada@example.com", _email.Sent[^1].To);
+        Assert.Contains("deleted", _email.Sent[^1].Subject);
+        // The address and username are free again.
+        await RegisterConfirmed("ada@example.com", "Ada");
+    }
+
+    [Fact]
+    public async Task DeletingAnAccountTakesItsLikesAndInvitationsWithIt()
+    {
+        var ada = await RegisterConfirmed("ada@example.com", "Ada");
+        var adaRow = await _db.Users.SingleAsync(u => u.Id == ada.UserId);
+        var carol = _data.AddUser("Carol");
+        var theirs = _data.AddMap(carol, published: true);
+        var own = _data.AddMap(adaRow, published: true);
+        var likes = new LikeService(_db);
+        await likes.SetAsync(ada.UserId, theirs.Id, like: true);
+        await likes.SetAsync(carol.Id, theirs.Id, like: true);
+        await likes.SetAsync(carol.Id, own.Id, like: true);
+        var players = new PlayerService(_db);
+        await players.InviteAsync(carol.Id, theirs.Id, "Ada");
+        await players.InviteAsync(ada.UserId, own.Id, "Carol");
+        _db.ChangeTracker.Clear(); // a request starts with nothing loaded
+
+        Assert.IsType<NoContentResult>(await Controller(ada).DeleteAccount(new DeleteAccountRequest { ConfirmUsername = "Ada", Password = Password }));
+
+        await using var db = _data.NewContext();
+        var left = await db.Maps.SingleAsync();
+        Assert.Equal((theirs.Id, 1), (left.Id, left.LikeCount));
+        Assert.Equal(carol.Id, (await db.MapLikes.SingleAsync()).UserId);
+        Assert.Empty(await db.MapPlayers.ToListAsync());
+    }
+
+    [Fact]
+    public async Task AGoogleOnlyAccountIsDeletedWithoutAPassword()
+    {
+        _google.Identity = new GoogleIdentity("google-1", "ada@gmail.com", true, null);
+        var ada = Value(await Controller().Google(new GoogleSignInRequest { Credential = "token", Username = "Ada" })).Session!;
+
+        Assert.IsType<NoContentResult>(await Controller(ada).DeleteAccount(new DeleteAccountRequest { ConfirmUsername = "Ada" }));
+        Assert.Empty(await _db.Users.ToListAsync());
+    }
 
     private AuthController Controller(AuthResponse? signedInAs = null)
     {

@@ -11,7 +11,8 @@ public enum MapAccess
     Viewer
 }
 
-// GET /api/maps/{id}, GET /api/gallery/{id}, GET /api/sharing/{code}: everything needed to show a map.
+// GET /api/maps/{id}, /api/gallery/{id}, /api/shared/{code}, /api/invited/{id}: everything needed to
+// show a map. Viewers get it without hidden and GM-only layers.
 public sealed class MapSnapshot
 {
     public long Revision { get; set; }
@@ -76,6 +77,8 @@ public sealed class MapSummary
     public float Width { get; set; }
     public float Height { get; set; }
     public bool IsPublished { get; set; }
+    // Published, and the gallery has no picture of the map as it is now.
+    public bool NeedsThumbnail { get; set; }
     public DateTime UpdatedUtc { get; set; }
 }
 
@@ -101,8 +104,10 @@ public sealed class ShareStatus
 {
     public Guid MapId { get; set; }
     public string MapName { get; set; } = string.Empty;
+    // The player link's code; also set while the link is off, since turning it on again keeps it.
     public string? ShareCode { get; set; }
     public bool IsOpen { get; set; }
+    // Null for a link that lasts until it is turned off (all but old 7-day codes).
     public DateTime? ExpiresUtc { get; set; }
     public bool IsPublished { get; set; }
     public DateTime? PublishedUtc { get; set; }
@@ -120,6 +125,9 @@ public sealed class PublishedMapSummary
     public int LikeCount { get; set; }
     public float Width { get; set; }
     public float Height { get; set; }
+    // The revision of the stored picture (GET /api/gallery/{id}/thumbnail), or null when there is
+    // no picture of the map as it is now and the card has to be drawn from the map itself.
+    public long? ThumbnailRevision { get; set; }
 }
 
 public sealed class MapEngagement
@@ -127,12 +135,36 @@ public sealed class MapEngagement
     public Guid MapId { get; set; }
     public int ViewCount { get; set; }
     public int LikeCount { get; set; }
+    // Whether the signed-in user likes it; false for visitors.
+    public bool Liked { get; set; }
 }
 
 public sealed class LikeRequest
 {
-    // false = remove a like given earlier from this browser.
+    // false = take back a like given earlier.
     public bool Like { get; set; } = true;
+}
+
+// GET /api/maps/{id}/players: someone the owner invited to view the map.
+public sealed class MapPlayer
+{
+    public int UserId { get; set; }
+    public string Username { get; set; } = string.Empty;
+    public DateTime InvitedUtc { get; set; }
+}
+
+public sealed class InvitePlayerRequest
+{
+    public string Username { get; set; } = string.Empty;
+}
+
+// GET /api/invited: a map someone else invited the signed-in user to.
+public sealed class InvitedMapSummary
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string OwnerName { get; set; } = string.Empty;
+    public DateTime InvitedUtc { get; set; }
 }
 
 public static class MapJson
@@ -166,6 +198,9 @@ public static class MapJson
 [JsonSerializable(typeof(List<PublishedMapSummary>))]
 [JsonSerializable(typeof(ShareStatus))]
 [JsonSerializable(typeof(MapEngagement))]
+[JsonSerializable(typeof(List<MapPlayer>))]
+[JsonSerializable(typeof(List<InvitedMapSummary>))]
+[JsonSerializable(typeof(List<Guid>))]
 public sealed partial class MapJsonContext : JsonSerializerContext;
 
 // Geometry travels as base64 (TypeScript decodes it into a DataView).

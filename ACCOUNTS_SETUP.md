@@ -70,8 +70,8 @@ Environment variables use `__` for each level:
 | `Email__FromAddress` / `Email__FromName` | `no-reply@inkandrealm.com` / `Ink & Realm` |
 | `Email__Smtp__Host`, `__Port`, `__Username`, `__Password` | provider values |
 
-The CORS origins in `InkAndRealm.Server/Program.cs` are still hard-coded to localhost; add the
-production client origin there when deploying.
+`DEPLOYMENT.md` lists the other settings a deployed server and client need, including the allowed CORS
+origins.
 
 ## How it works
 
@@ -84,6 +84,9 @@ production client origin there when deploying.
   send a "your password was changed" email.
 - Google sign-in links to an existing account with the same address. If that account was never
   confirmed, its password is removed, since whoever set it never proved they own the address.
+- Deleting an account (Account settings) needs the username typed out, plus the password if the account
+  has one. It is immediate and permanent: sessions, maps, shares and gallery entries go with it. A
+  confirmation email is sent.
 - "Forgot password" and "resend confirmation" give the same reply whether or not the address has an
   account. Account endpoints are rate-limited per IP (`Auth/AuthRateLimits.cs`).
 - Development only: `POST api/dev/test-user?username=…` returns a session for a confirmed user

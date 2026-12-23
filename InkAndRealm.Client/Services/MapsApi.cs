@@ -137,12 +137,31 @@ public sealed class MapsApi
 
     public async Task<ShareStatus> ShareStatusAsync(Guid id) => await Read<ShareStatus>(await _http.GetAsync($"api/maps/{id}/share"));
     public async Task<ShareStatus> OpenShareAsync(Guid id) => await Read<ShareStatus>(await _http.PostAsync($"api/maps/{id}/share/open", null));
+    // Replaces the player link; the old one stops working.
+    public async Task<ShareStatus> ResetShareAsync(Guid id) => await Read<ShareStatus>(await _http.PostAsync($"api/maps/{id}/share/reset", null));
     public async Task<ShareStatus> CloseShareAsync(Guid id) => await Read<ShareStatus>(await _http.PostAsync($"api/maps/{id}/share/close", null));
     public async Task<ShareStatus> PublishAsync(Guid id) => await Read<ShareStatus>(await _http.PostAsync($"api/maps/{id}/publish", null));
     public async Task<ShareStatus> UnpublishAsync(Guid id) => await Read<ShareStatus>(await _http.PostAsync($"api/maps/{id}/unpublish", null));
 
     public Task<byte[]> GetSharedSnapshotBytesAsync(string code, CancellationToken cancel = default) =>
         GetBytesAsync($"api/shared/{Uri.EscapeDataString(code)}", cancel);
+
+    // ---- Invited players ----
+
+    public async Task<List<MapPlayer>> PlayersAsync(Guid id) => await Read<List<MapPlayer>>(await _http.GetAsync($"api/maps/{id}/players"));
+
+    public async Task<List<MapPlayer>> InvitePlayerAsync(Guid id, string username) =>
+        await Read<List<MapPlayer>>(await _http.PostAsJsonAsync($"api/maps/{id}/players", new InvitePlayerRequest { Username = username }, MapJson.Options));
+
+    public async Task<List<MapPlayer>> RemovePlayerAsync(Guid id, int userId) =>
+        await Read<List<MapPlayer>>(await _http.DeleteAsync($"api/maps/{id}/players/{userId}"));
+
+    // Maps other people invited the signed-in user to.
+    public async Task<List<InvitedMapSummary>> InvitedAsync() => await Read<List<InvitedMapSummary>>(await _http.GetAsync("api/invited"));
+
+    public Task<byte[]> GetInvitedSnapshotBytesAsync(Guid id, CancellationToken cancel = default) => GetBytesAsync($"api/invited/{id}", cancel);
+
+    public async Task LeaveAsync(Guid id) => await Ensure(await _http.DeleteAsync($"api/invited/{id}"));
 
     // ---- Gallery ----
 
@@ -151,10 +170,23 @@ public sealed class MapsApi
 
     public Task<byte[]> GetPublishedSnapshotBytesAsync(Guid id, CancellationToken cancel = default) => GetBytesAsync($"api/gallery/{id}", cancel);
 
+    // For an <img>. The revision makes the address change when the picture does.
+    public string ThumbnailUrl(Guid id, long revision) => new Uri(_http.BaseAddress!, $"api/gallery/{id}/thumbnail?v={revision}").ToString();
+
+    public async Task SaveThumbnailAsync(Guid id, long revision, string contentType, byte[] image, CancellationToken cancel = default)
+    {
+        using var content = new ByteArrayContent(image);
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
+        await Ensure(await _http.PutAsync($"api/maps/{id}/thumbnail?revision={revision}", content, cancel));
+    }
+
     public async Task<MapEngagement> RecordViewAsync(Guid id) => await Read<MapEngagement>(await _http.PostAsync($"api/gallery/{id}/view", null));
 
     public async Task<MapEngagement> LikeAsync(Guid id, bool like) =>
         await Read<MapEngagement>(await _http.PostAsJsonAsync($"api/gallery/{id}/like", new LikeRequest { Like = like }, MapJson.Options));
+
+    // The published maps the signed-in user likes.
+    public async Task<List<Guid>> LikedAsync() => await Read<List<Guid>>(await _http.GetAsync("api/gallery/liked"));
 
     public async Task<MapEngagement> EngagementAsync(Guid id) => await Read<MapEngagement>(await _http.GetAsync($"api/gallery/{id}/engagement"));
 }

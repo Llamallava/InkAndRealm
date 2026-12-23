@@ -124,7 +124,40 @@ public sealed class MapShareRow
     public bool IsOpen { get; set; }
     public DateTime CreatedUtc { get; set; }
     public DateTime UpdatedUtc { get; set; }
-    public DateTime ExpiresUtc { get; set; }
+    // Null = until the owner turns the link off. Only codes from before links were permanent have one.
+    public DateTime? ExpiresUtc { get; set; }
+}
+
+// One account's like of a published map; MapRow.LikeCount is kept in step (see LikeService).
+public sealed class MapLikeRow
+{
+    public Guid MapId { get; set; }
+    public MapRow? Map { get; set; }
+    public int UserId { get; set; }
+    public UserRow? User { get; set; }
+    public DateTime CreatedUtc { get; set; }
+}
+
+// Someone the owner invited to view the map from their own account (see PlayerService).
+public sealed class MapPlayerRow
+{
+    public Guid MapId { get; set; }
+    public MapRow? Map { get; set; }
+    public int UserId { get; set; }
+    public UserRow? User { get; set; }
+    public DateTime InvitedUtc { get; set; }
+}
+
+// A picture of a published map for the gallery (see ThumbnailService).
+public sealed class MapThumbnailRow
+{
+    public Guid MapId { get; set; }
+    public MapRow? Map { get; set; }
+    // The map revision the picture shows; it is only used while the map is still at it.
+    public long Revision { get; set; }
+    public string ContentType { get; set; } = string.Empty;
+    public byte[] Image { get; set; } = Array.Empty<byte>();
+    public DateTime UpdatedUtc { get; set; }
 }
 
 // Base of every map content row.
@@ -147,9 +180,10 @@ public sealed class LayerRow : ContentRow, IContentRow<Layer>
     public double SortOrder { get; set; }
     public bool Visible { get; set; } = true;
     public bool Locked { get; set; }
+    public bool GmOnly { get; set; }
 
-    public void CopyFrom(Layer e) { ParentId = e.ParentId; Name = e.Name; SortOrder = e.Order; Visible = e.Visible; Locked = e.Locked; }
-    public Layer ToEntity() => new(Id, ParentId, Name, SortOrder, Visible, Locked);
+    public void CopyFrom(Layer e) { ParentId = e.ParentId; Name = e.Name; SortOrder = e.Order; Visible = e.Visible; Locked = e.Locked; GmOnly = e.GmOnly; }
+    public Layer ToEntity() => new(Id, ParentId, Name, SortOrder, Visible, Locked, GmOnly);
 }
 
 public sealed class PlacedObjectRow : ContentRow, IContentRow<PlacedObject>

@@ -30,6 +30,7 @@ public sealed class MapCatalogService
                 Width = m.Width,
                 Height = m.Height,
                 IsPublished = m.IsPublished,
+                NeedsThumbnail = m.IsPublished && !_db.MapThumbnails.Any(t => t.MapId == m.Id && t.Revision == m.Revision),
                 UpdatedUtc = m.UpdatedUtc
             })
             .ToListAsync(cancel);
@@ -103,7 +104,7 @@ public sealed class MapCatalogService
             return "Type the map's name exactly to delete it.";
         }
 
-        // Content rows and the share cascade with the map.
+        // Content rows, the share, likes and invitations cascade with the map.
         _db.Maps.Remove(map);
         await _db.SaveChangesAsync(cancel);
         return null;

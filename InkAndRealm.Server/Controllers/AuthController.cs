@@ -3,6 +3,7 @@ using System.Security.Claims;
 using InkAndRealm.Server.Auth;
 using InkAndRealm.Server.Data;
 using InkAndRealm.Server.Email;
+using InkAndRealm.Server.Services;
 using InkAndRealm.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -245,6 +246,43 @@ public sealed class AuthController : ControllerBase
                 ? "Password changed. Other devices have been signed out."
                 : "Password set. You can now sign in with your email and password as well as Google."
         });
+    }
+
+    // Deletes the account for good. Its sessions, emailed links and maps (with their content, shares
+    // and gallery entries) go with it, by cascade in the database.
+    [Authorize]
+    [HttpPost("delete-account")]
+    [EnableRateLimiting(AuthRateLimits.Default)]
+    public async Task<IActionResult> DeleteAccount([FromBody] DeleteAccountRequest request)
+    {
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == User.UserId());
+        if (user is null)
+        {
+            return NotFound("Account not found.");
+        }
+
+        if (!string.Equals(user.Username, (request.ConfirmUsername ?? string.Empty).Trim(), StringComparison.Ordinal))
+        {
+            return BadRequest("Type your username exactly to delete your account.");
+        }
+
+        if (user.PasswordHash is not null && !Passwords.Verify(request.Password ?? string.Empty, user.PasswordHash))
+        {
+            return BadRequest("Your password is incorrect.");
+        }
+
+        await using (var transaction = await _db.Database.BeginTransactionAsync())
+        {
+            // The user's likes and invitations on other people's maps; the rest goes with the user.
+            await LikeService.RemoveAllAsync(_db, user.Id);
+            await _db.MapPlayers.Where(p => p.UserId == user.Id).ExecuteDeleteAsync();
+            _db.Users.Remove(user);
+            await _db.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+
+        await TrySendAsync(AccountEmails.AccountDeleted(user.Email, user.Username));
+        return NoContent();
     }
 
     // Signs in (or signs up) with a Google ID token. An existing account with the same address is

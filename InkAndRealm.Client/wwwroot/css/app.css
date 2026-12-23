@@ -341,6 +341,15 @@ kbd,
     pointer-events: none;
 }
 
+/* Bootstrap has its own (blue) colours for these when disabled. */
+.btn-outline-primary:disabled,
+.btn-outline-success:disabled,
+.btn-outline-danger:disabled {
+    color: var(--ir-btn-color);
+    background: var(--ir-btn-bg);
+    border-color: var(--ir-btn-border);
+}
+
 .btn-sm {
     font-size: 0.86rem;
     padding: 0.34rem 0.75rem;
@@ -1323,7 +1332,8 @@ input[type="color"] {
     background: var(--ink-950);
 }
 
-.realm-card-media canvas {
+.realm-card-media canvas,
+.realm-card-media img {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -1334,12 +1344,14 @@ input[type="color"] {
     transition: opacity 500ms ease, transform 700ms var(--ease-out);
 }
 
-.realm-card-media.is-ready canvas {
+.realm-card-media.is-ready canvas,
+.realm-card-media.is-ready img {
     opacity: 1;
     transform: scale(1);
 }
 
-.realm-card:hover .realm-card-media.is-ready canvas {
+.realm-card:hover .realm-card-media.is-ready canvas,
+.realm-card:hover .realm-card-media.is-ready img {
     transform: scale(1.035);
 }
 
@@ -2388,6 +2400,73 @@ input[type="color"] {
 .share-code-closed {
     opacity: 0.45;
     text-decoration: line-through;
+}
+
+/* The player link: long, so left-aligned and cut off rather than spaced out like the old codes. */
+.share-link-display {
+    flex: 1;
+    min-width: 0;
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: 0.86rem;
+    color: var(--gold-300);
+    background: var(--ink-1000);
+    border: 1px dashed rgba(216, 173, 92, 0.4);
+    padding: 0.45rem 0.6rem;
+    border-radius: var(--radius-sm);
+    text-overflow: ellipsis;
+}
+
+.share-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.share-players {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    max-height: 10rem;
+    overflow-y: auto;
+}
+
+.share-player {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.2rem 0;
+    font-size: 0.92rem;
+    color: var(--text-1);
+}
+
+.share-player-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.share-error {
+    font-size: 0.85rem;
+    color: #e8907a;
+}
+
+.login-panel-reason {
+    margin: 0 0 0.75rem;
+    font-size: 0.92rem;
+    color: var(--gold-300);
+}
+
+.invited-maps {
+    margin: 2.5rem 0;
+}
+
+.invited-maps-title {
+    margin-bottom: 1rem;
+    font-size: 1.35rem;
+    color: var(--text-1);
 }
 
 .share-expiry {
@@ -5325,6 +5404,23 @@ html.is-number-scrubbing * {
     border-radius: 6px;
     cursor: pointer;
     transition: background 120ms ease, color 120ms ease;
+}
+
+.layer-panel-item-actions .layer-panel-gm-btn.is-on:not(.layer-panel-delete-btn) {
+    color: var(--gold-300);
+}
+
+/* Always shown, so it's clear at a glance what players can't see. */
+.layer-panel-gm-badge {
+    flex-shrink: 0;
+    padding: 0 0.35rem;
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    border-radius: 5px;
+    color: var(--gold-300);
+    background: var(--gold-tint);
+    border: 1px solid rgba(216, 173, 92, 0.28);
 }
 
 .layer-panel-rename-btn {

@@ -32,6 +32,15 @@ public static class AccountEmails
         null,
         "If this wasn't you, use \"Forgot password?\" on the sign-in screen right away to take the account back.");
 
+    public static EmailMessage AccountDeleted(string to, string username) => Build(
+        to,
+        "Your Ink & Realm account was deleted",
+        $"Goodbye, {username}",
+        "Your account and all of its maps were just deleted, as asked from your account settings.",
+        null,
+        null,
+        "This can't be undone. You're welcome to create a new account with this address at any time.");
+
     private static EmailMessage Build(string to, string subject, string heading, string body, string? buttonText, string? link, string footnote)
     {
         static string h(string value) => WebUtility.HtmlEncode(value);

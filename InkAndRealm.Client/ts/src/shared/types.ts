@@ -37,6 +37,7 @@ export interface Layer {
   order: number;
   visible: boolean;
   locked: boolean;
+  gmOnly?: boolean; // drawn as usual for the owner; never sent to viewers
 }
 
 export interface PlacedObject {

@@ -46,31 +46,50 @@ export async function createEditor(
 
 let thumbnailImages: AssetImages | null = null;
 
+const parseSnapshot = (bytes: Uint8Array) => JSON.parse(new TextDecoder().decode(bytes)) as Partial<MapSnapshot>;
+
+async function loadForThumbnail(snapshot: Partial<MapSnapshot>): Promise<{ mirror: MapMirror; registry: AssetRegistry; images: AssetImages }> {
+  const baseUri = document.baseURI;
+  const registry = new AssetRegistry(baseUri);
+  registry.set(await loadRegistry(baseUri));
+  const mirror = new MapMirror();
+  mirror.load(snapshot);
+  thumbnailImages ??= new AssetImages(baseUri);
+  return { mirror, registry, images: thumbnailImages };
+}
+
 // Draws a map (snapshot JSON bytes) into a canvas, fitted: the map cards of My Maps and Explore.
 // The canvas's width and height attributes are its CSS size; it is drawn at device resolution.
 export async function renderThumbnail(target: HTMLCanvasElement | string, bytes: Uint8Array): Promise<{ characters: number; objects: number } | null> {
   const canvas = typeof target === "string" ? (document.getElementById(target) as HTMLCanvasElement | null) : target;
   if (!canvas) return null;
-  const baseUri = document.baseURI;
-  const registryJson = await loadRegistry(baseUri);
-  const registry = new AssetRegistry(baseUri);
-  registry.set(registryJson);
-  const mirror = new MapMirror();
-  mirror.load(JSON.parse(new TextDecoder().decode(bytes)) as Partial<MapSnapshot>);
-  thumbnailImages ??= new AssetImages(baseUri);
+  const { mirror, registry, images } = await loadForThumbnail(parseSnapshot(bytes));
   const cssWidth = Number(canvas.dataset.cssWidth ?? canvas.width);
   const cssHeight = Number(canvas.dataset.cssHeight ?? canvas.height);
   canvas.dataset.cssWidth = String(cssWidth);
   canvas.dataset.cssHeight = String(cssHeight);
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const width = Math.round(cssWidth * dpr), height = Math.round(cssHeight * dpr);
-  const image = await renderMapImage(mirror, registry, thumbnailImages, { width, height, titles: true, titlePx: 9 * dpr });
+  const image = await renderMapImage(mirror, registry, images, { width, height, titles: true, titlePx: 9 * dpr });
   if (image && canvas.isConnected) {
     canvas.width = width;
     canvas.height = height;
     canvas.getContext("2d")?.drawImage(image, 0, 0);
   }
   return { characters: mirror.characters.size, objects: mirror.objects.size };
+}
+
+// The stored picture of a published map: the same drawing as renderThumbnail, encoded for upload,
+// with the revision of the map it shows. JPEG where the browser can't write WebP (Safari).
+export async function drawGalleryThumbnail(bytes: Uint8Array, width: number, height: number): Promise<{ revision: number; type: string; data: Uint8Array } | null> {
+  const snapshot = parseSnapshot(bytes);
+  if (snapshot.revision === undefined) return null;
+  const { mirror, registry, images } = await loadForThumbnail(snapshot);
+  const image = await renderMapImage(mirror, registry, images, { width, height, titles: true, titlePx: 18 });
+  if (!image) return null;
+  let blob = await image.convertToBlob({ type: "image/webp", quality: 0.85 });
+  if (blob.type !== "image/webp") blob = await image.convertToBlob({ type: "image/jpeg", quality: 0.85 });
+  return { revision: snapshot.revision, type: blob.type, data: new Uint8Array(await blob.arrayBuffer()) };
 }
 
 // Where an element is on screen (for Blazor components that convert mouse positions, e.g. the

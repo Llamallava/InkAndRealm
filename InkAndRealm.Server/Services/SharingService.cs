@@ -5,11 +5,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace InkAndRealm.Server.Services;
 
-// Share codes (private links) and publishing to the gallery.
+// The player link (a private code anyone can open the map with) and publishing to the gallery.
 public sealed class SharingService
 {
     public const int ShareCodeLength = 12;
-    public static readonly TimeSpan ShareLifetime = TimeSpan.FromDays(7);
     private static readonly char[] Alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".ToCharArray();
 
     private readonly AppDbContext _db;
@@ -28,12 +27,12 @@ public sealed class SharingService
         }
 
         var share = await _db.MapShares.AsNoTracking().FirstOrDefaultAsync(s => s.MapId == mapId, cancel);
-        var open = share is { IsOpen: true } && share.ExpiresUtc > DateTime.UtcNow;
+        var open = share is { IsOpen: true } && (share.ExpiresUtc is null || share.ExpiresUtc > DateTime.UtcNow);
         return new ShareStatus
         {
             MapId = map.Id,
             MapName = map.Name,
-            ShareCode = open ? share!.ShareCode : null,
+            ShareCode = share?.ShareCode,
             IsOpen = open,
             ExpiresUtc = open ? share!.ExpiresUtc : null,
             IsPublished = map.IsPublished,
@@ -43,8 +42,9 @@ public sealed class SharingService
         };
     }
 
-    // Opens (or renews) a 7-day share code.
-    public async Task<ShareStatus?> OpenAsync(int userId, Guid mapId, CancellationToken cancel = default)
+    // Turns the player link on until it is turned off. The code stays the same, so a link already
+    // posted to the players works again; newCode replaces it, for a link that got into the wrong hands.
+    public async Task<ShareStatus?> OpenAsync(int userId, Guid mapId, bool newCode = false, CancellationToken cancel = default)
     {
         if (!await _db.Maps.AnyAsync(m => m.Id == mapId && m.OwnerId == userId, cancel))
         {
@@ -58,14 +58,14 @@ public sealed class SharingService
             share = new MapShareRow { MapId = mapId, ShareCode = await UniqueCodeAsync(cancel), CreatedUtc = now };
             _db.MapShares.Add(share);
         }
-        else if (!share.IsOpen || share.ExpiresUtc <= now)
+        else if (newCode)
         {
             share.ShareCode = await UniqueCodeAsync(cancel);
         }
 
         share.IsOpen = true;
         share.UpdatedUtc = now;
-        share.ExpiresUtc = now + ShareLifetime;
+        share.ExpiresUtc = null;
         await _db.SaveChangesAsync(cancel);
         return await StatusAsync(userId, mapId, cancel);
     }
@@ -91,7 +91,7 @@ public sealed class SharingService
         return count == 0 ? null : await StatusAsync(userId, mapId, cancel);
     }
 
-    // The map behind an open, unexpired share code.
+    // The map behind a player link that is on.
     public async Task<Guid?> ResolveCodeAsync(string? code, CancellationToken cancel = default)
     {
         var normalized = (code ?? string.Empty).Trim().ToUpperInvariant();
@@ -102,7 +102,7 @@ public sealed class SharingService
 
         var now = DateTime.UtcNow;
         var share = await _db.MapShares.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.ShareCode == normalized && s.IsOpen && s.ExpiresUtc > now, cancel);
+            .FirstOrDefaultAsync(s => s.ShareCode == normalized && s.IsOpen && (s.ExpiresUtc == null || s.ExpiresUtc > now), cancel);
         return share?.MapId;
     }
 

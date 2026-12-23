@@ -58,6 +58,10 @@
                 @if (isLoginPanelOpen)
                 {
                     <div class="login-panel" @onclick:stopPropagation>
+                        @if (signInReason is not null && UserState.CurrentUser is null)
+                        {
+                            <p class="login-panel-reason" role="status">@signInReason</p>
+                        }
                         <AccountPanel Compact="true" OnCompleted="CloseLoginPanelAsync" />
                     </div>
                 }
@@ -72,10 +76,12 @@
 
 @code {
     private bool isLoginPanelOpen;
+    private string? signInReason;
 
     protected override async Task OnInitializedAsync()
     {
         UserState.Changed += OnUserChanged;
+        UserState.SignInRequested += OnSignInRequested;
         Navigation.LocationChanged += OnLocationChanged;
         await UserState.InitializeAsync();
     }
@@ -86,6 +92,7 @@
     private void ToggleLoginPanel()
     {
         isLoginPanelOpen = !isLoginPanelOpen;
+        signInReason = null;
     }
 
     private void CloseLoginPanel()
@@ -107,12 +114,20 @@
         _ = InvokeAsync(StateHasChanged);
     }
 
+    private void OnSignInRequested(string reason)
+    {
+        signInReason = reason;
+        isLoginPanelOpen = true;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
     // Keep the nav ("My Maps" only when signed in) in sync with sign-in/out.
     private void OnUserChanged() => _ = InvokeAsync(StateHasChanged);
 
     public void Dispose()
     {
         UserState.Changed -= OnUserChanged;
+        UserState.SignInRequested -= OnSignInRequested;
         Navigation.LocationChanged -= OnLocationChanged;
     }
 }

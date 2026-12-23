@@ -52,11 +52,12 @@ public sealed class HistoryTests
         var (doc, layer) = TestMaps.WithLayer();
         var history = new History(doc);
         history.Execute("Rename", doc.Replace(layer with { Name = "Forest" }));
-        history.Execute(ChangeSet.Of("hide", new[] { doc.Replace(doc.Layers[layer.Id] with { Visible = false, Locked = true }) }, undoable: false));
+        history.Execute(ChangeSet.Of("hide", new[] { doc.Replace(doc.Layers[layer.Id] with { Visible = false, Locked = true, GmOnly = true }) }, undoable: false));
 
         history.Undo();
 
         var now = doc.Layers[layer.Id];
+        Assert.True(now.GmOnly);
         Assert.Equal("Layer 1", now.Name);
         Assert.False(now.Visible);
         Assert.True(now.Locked);

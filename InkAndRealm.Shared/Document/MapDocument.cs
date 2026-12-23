@@ -154,6 +154,16 @@ public sealed class MapDocument
         return false;
     }
 
+    // Kept from players: the layer or any ancestor is GM-only.
+    public bool IsLayerGmOnly(Guid layerId)
+    {
+        for (var id = (Guid?)layerId; id is not null && _layers.TryGetValue(id.Value, out var layer); id = layer.ParentId)
+        {
+            if (layer.GmOnly) return true;
+        }
+        return false;
+    }
+
     public bool IsDescendantLayer(Guid layerId, Guid ancestorId)
     {
         for (var id = (Guid?)layerId; id is not null && _layers.TryGetValue(id.Value, out var layer); id = layer.ParentId)
