@@ -111,18 +111,18 @@
                         <input id="structure-height" class="form-control form-control-sm" type="number" step="0.1" disabled="@(!editable)"
                                min="@Round(style.Height.Min)" max="@Round(style.Height.Max)" value="@Round(shape.Height)"
                                @onchange="e => SetHeight(e.Value, style)" />
-                        <span class="elevation-unit">m</span>
+                        <span class="elevation-unit">@Unit</span>
                     </div>
                     <label for="structure-thickness">Thickness</label>
                     <div class="elevation-input-row">
                         <input id="structure-thickness" class="form-control form-control-sm" type="number" step="0.05" disabled="@(!editable)"
                                min="@Round(style.Thickness.Min)" max="@Round(style.Thickness.Max)" value="@Round(shape.Thickness)"
                                @onchange="e => SetThickness(e.Value, style)" />
-                        <span class="elevation-unit">m</span>
+                        <span class="elevation-unit">@Unit</span>
                     </div>
                 </div>
                 <div class="elevation-hint">
-                    True meters: a person is about 1.8 m tall. @(style.Family == StructureStyles.WallFamily ? "Height is to the walkway; battlements rise above it." : "")
+                    @(MapScale.IsImperial(Ctx.Settings.Units) ? "True scale: a person is about 6 ft tall." : "True scale: a person is about 1.8 m tall.") @(style.Family == StructureStyles.WallFamily ? "Height is to the walkway; battlements rise above it." : "")
                 </div>
             </div>
 
@@ -267,7 +267,7 @@
                             <input id="structure-run-height" class="form-control form-control-sm" type="number" step="0.1" disabled="@(!editable || seg?.Gap == true)"
                                    min="@Round(style.Height.Min)" max="@Round(style.Height.Max)" placeholder="@Round(shape.Height)" value="@(seg?.H is { } sh ? Round(sh) : "")"
                                    @onchange="e => SetRunHeight(run, e.Value, style)" />
-                            <span class="elevation-unit">m</span>
+                            <span class="elevation-unit">@Unit</span>
                         </div>
                     </div>
                     <div class="map-ribbon-control-check mt-2">
@@ -336,26 +336,31 @@
             <label>@label</label>
             <div class="elevation-input-row">
                 <input class="form-control form-control-sm" type="number" step="0.1" disabled="@(!editable)"
-                       min="@StructureRules.MinNodeSize" max="@StructureRules.MaxNodeHeight"
-                       placeholder="@Round(fallback)" value="@(value is { } x ? Round(x) : "")" aria-label="@label in meters"
+                       min="@Round(StructureRules.MinNodeSize)" max="@Round(StructureRules.MaxNodeHeight)"
+                       placeholder="@Round(fallback)" value="@(value is { } x ? Round(x) : "")" aria-label="@label in @(MapScale.IsImperial(Ctx.Settings.Units) ? "feet" : "meters")"
                        @onchange="e => SetNodeSize(vertex, with, e.Value, label)" />
-                <span class="elevation-unit">m</span>
+                <span class="elevation-unit">@Unit</span>
             </div>
         </text>;
 
-    private static float Number(object? value, float fallback) =>
-        float.TryParse(value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && float.IsFinite(v) ? v : fallback;
+    // Lengths are typed and shown in the map's units (feet or meters) and kept in meters.
+    private string Unit => MapScale.InputUnit(Ctx.Settings.Units);
 
-    private static float? OptionalNumber(object? value) =>
-        float.TryParse(value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && float.IsFinite(v) && v > 0 ? v : null;
+    private float Number(object? value, float fallbackMeters) =>
+        float.TryParse(value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && float.IsFinite(v) ? MapScale.FromInput(v, Ctx.Settings.Units) : fallbackMeters;
 
-    private static string Round(float value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+    private float? OptionalNumber(object? value) =>
+        float.TryParse(value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && float.IsFinite(v) && v > 0 ? MapScale.FromInput(v, Ctx.Settings.Units) : null;
+
+    private string Round(float meters) => MapScale.InputText(meters, Ctx.Settings.Units);
 
     private static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
-    private static string FormatLength(float meters) => meters >= 1000 ? $"{meters / 1000:0.##} km" : meters >= 100 ? $"{meters:0} m" : $"{meters:0.#} m";
+    private string FormatLength(float meters) => MapScale.IsImperial(Ctx.Settings.Units)
+        ? MapScale.FormatDistance(meters, Ctx.Settings.Units)
+        : meters >= 1000 ? $"{meters / 1000:0.##} km" : meters >= 100 ? $"{meters:0} m" : $"{meters:0.#} m";
 
-    private static string FormatArea(float m2) => m2 >= 10000 ? $"{m2 / 10000:0.##} ha" : $"{m2:#,0} m²";
+    private string FormatArea(float m2) => MapScale.FormatArea(m2, Ctx.Settings.Units);
 
     private Structure? Editable()
     {

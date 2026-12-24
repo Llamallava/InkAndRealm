@@ -64,9 +64,9 @@ public static class ElevationRules
         return maxSlope * Math.Abs(height) / Math.Tan(angleDegrees * Math.PI / 180d);
     }
 
-    public static string FormatHeight(float meters)
+    public static string FormatHeight(float meters, string? units = null)
     {
         var sign = meters < 0f ? "−" : "+";
-        return sign + MapScale.FormatDistance(MathF.Abs(meters));
+        return sign + MapScale.FormatHeight(MathF.Abs(meters), units);
     }
 }

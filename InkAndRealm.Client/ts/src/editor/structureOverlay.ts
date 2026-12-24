@@ -20,17 +20,6 @@ export function strokeStructurePlan(ctx: CanvasRenderingContext2D, scene: Scene,
   strokeWithHalo(ctx, color, widthPx, zoom, dash);
 }
 
-export function formatMeters(m: number): string {
-  if (m >= 1000) return `${(m / 1000).toFixed(2)} km`;
-  if (m >= 100) return `${Math.round(m)} m`;
-  return `${m.toFixed(1)} m`;
-}
-
-export function formatArea(m2: number): string {
-  if (m2 >= 10000) return `${(m2 / 10000).toFixed(m2 >= 1e6 ? 0 : 2)} ha`;
-  return `${Math.round(m2).toLocaleString()} m²`;
-}
-
 // A text label (screen px) at a drawn point, dyPx below it.
 export function drawLabel(ctx: CanvasRenderingContext2D, x: number, y: number, text: string, zoom: number, dyPx = 0): void {
   ctx.save();

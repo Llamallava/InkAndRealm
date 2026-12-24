@@ -77,6 +77,12 @@ public sealed record MapSettings(
     public const string Parchment = "Parchment";
     public const float DefaultCoastRoughness = 0.2f;
 
+    // The units distances are shown in (the map itself is always in meters). New maps get feet and
+    // miles, as D&D uses them; maps made before units existed stay metric.
+    public const string Metric = "Metric";
+    public const string Imperial = "Imperial";
+    public string Units { get; init; } = Metric;
+
     // The land mask's fixed "Coastline" row in the layer panel. Like a layer's visibility and lock,
     // these are saved but not undoable (History keeps them through undo and redo).
     public bool CoastVisible { get; init; } = true;
@@ -139,6 +145,8 @@ public sealed record Relationship(Guid Id, Guid SourceId, Guid TargetId, string 
 }
 
 // A map label: on a point (optionally attached to an entity, TargetId) or over an area (Area: one ring).
+// Pin: drawn as a map pin standing on the point. Note: what players can read when they click it;
+// GmNote: the owner's own notes, never sent to viewers (MapQueryService).
 public sealed record Title(
     Guid Id,
     Guid LayerId,
@@ -147,7 +155,10 @@ public sealed record Title(
     float Y,
     float Size,
     Guid? TargetId,
-    GeometryBlob? Area) : IMapEntity, ILayered
+    GeometryBlob? Area,
+    string Note = "",
+    string GmNote = "",
+    bool Pin = false) : IMapEntity, ILayered
 {
     [JsonIgnore] public EntityKind Kind => EntityKind.Title;
 }

@@ -8,11 +8,12 @@ namespace InkAndRealm.Client.Pages.Editor.Components;
 public static class ElevationText
 {
     // "Edge 14 m wide", "Sheer cliff". maxSlope: the profile's (SlopeProfile.MaxSlope).
-    public static string DescribeSlope(float height, float angle, double maxSlope = ElevationRules.ProfileMaxSlope)
+    public static string DescribeSlope(float height, float angle, double maxSlope = ElevationRules.ProfileMaxSlope, string? units = null)
     {
         if (angle >= ElevationRules.MaxSlopeAngle - 0.01f) return "Sheer cliff";
         var width = ElevationRules.SlopeWidth(MathF.Abs(height), angle, maxSlope);
-        var text = width >= 1000 ? $"{width / 1000:0.#} km" : width >= 10 ? $"{width:0} m" : $"{width:0.#} m";
+        var text = MapScale.IsImperial(units) ? MapScale.FormatDistance((float)width, units)
+            : width >= 1000 ? $"{width / 1000:0.#} km" : width >= 10 ? $"{width:0} m" : $"{width:0.#} m";
         return angle >= ElevationRules.CliffAngle ? $"Cliff, edge {text} wide" : $"Edge {text} wide";
     }
 

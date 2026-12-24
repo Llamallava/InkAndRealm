@@ -88,16 +88,16 @@
                 }
                 else
                 {
-                    @if (!_openedCharacter && _ctx.Document.Characters.Count > 0 && _character is null)
+                    @if (!_openedCharacter && _character is null && _note is null && Hint() is { } hint)
                     {
                         <div class="stage-hint stage-hint--sticky float-surface" role="note">
                             <Icon Name="scroll" Size="15" />
-                            <span class="stage-hint-text">Click any character to read their story · drag to explore · scroll to zoom</span>
+                            <span class="stage-hint-text">@hint · drag to explore · scroll to zoom</span>
                         </div>
                     }
                     <div class="zoom-controls float-surface" role="group" aria-label="Zoom">
                         <button class="zoom-btn" @onclick="() => _bridge?.ZoomBy(1f / 1.25f)" title="Zoom out" aria-label="Zoom out"><Icon Name="minus" Size="16" /></button>
-                        <button class="zoom-value" @onclick="() => _bridge?.Fit()" title="Width of the map in view. Click to see the whole map.">@(_viewWidth > 0 ? MapScale.FormatDistance(_viewWidth) : "Fit")</button>
+                        <button class="zoom-value" @onclick="() => _bridge?.Fit()" title="Width of the map in view. Click to see the whole map.">@(_viewWidth > 0 ? MapScale.FormatDistance(_viewWidth, _ctx?.Settings.Units) : "Fit")</button>
                         <button class="zoom-btn" @onclick="() => _bridge?.ZoomBy(1.25f)" title="Zoom in" aria-label="Zoom in"><Icon Name="plus" Size="16" /></button>
                         <span class="zoom-sep"></span>
                         <button class="zoom-btn" @onclick="() => _bridge?.Fit()" title="Fit map to screen" aria-label="Fit map to screen"><Icon Name="fit" Size="16" /></button>
@@ -167,6 +167,39 @@
                         </div>
                     </div>
                 }
+                else if (_ctx is not null && _note is { } noteId && _ctx.Document.Get<Title>(noteId) is { } note)
+                {
+                    @* A pin, or a title with notes: what the GM wrote for the players. *@
+                    <div class="point-feature-editor-panel" role="dialog" aria-label="@NoteName(note)">
+                        <div class="point-feature-editor-header">
+                            <div class="inspector-identity">
+                                <span class="inspector-portrait">
+                                    <span class="library-tile-art--glyph">@if (note.Pin) { <Icon Name="flag" Size="22" /> } else { <text>Aa</text> }</span>
+                                </span>
+                                <div style="min-width:0">
+                                    <div class="inspector-kicker">@(note.Pin ? "Pin" : "Place")</div>
+                                    <div class="inspector-name fw-semibold">@NoteName(note)</div>
+                                </div>
+                            </div>
+                            <button class="dialog-close" @onclick="() => _note = null" aria-label="Close"><Icon Name="x" Size="18" /></button>
+                        </div>
+                        <div class="point-feature-editor-body">
+                            <article class="story">
+                                @if (!string.IsNullOrWhiteSpace(note.Note))
+                                {
+                                    <p class="story-text">@note.Note</p>
+                                }
+                                else
+                                {
+                                    <div class="empty-hint">
+                                        <Icon Name="feather" Size="24" Stroke="1.4" />
+                                        Nothing has been written here yet.
+                                    </div>
+                                }
+                            </article>
+                        </div>
+                    </div>
+                }
             </div>
         </section>
     </div>
@@ -193,6 +226,8 @@
     private bool _treeOpen;
     private bool _exportOpen;
     private Guid? _character;
+    // The pin or title whose notes are open.
+    private Guid? _note;
     private bool _relationshipsTab;
     private bool _openedCharacter;
     private float _viewWidth;
@@ -356,6 +391,7 @@
                 break;
             case "key" when intent.Key == "Escape":
                 _character = null;
+                _note = null;
                 StateHasChanged();
                 break;
         }
@@ -364,13 +400,38 @@
 
     private void Open(Guid id)
     {
-        if (_ctx?.Document.Get(id) is Character)
+        switch (_ctx?.Document.Get(id))
         {
-            _character = id;
-            _relationshipsTab = false;
-            _openedCharacter = true;
+            case Character:
+                _character = id;
+                _note = null;
+                _relationshipsTab = false;
+                _openedCharacter = true;
+                break;
+            case Title:
+                _note = id;
+                _character = null;
+                _openedCharacter = true;
+                break;
         }
         StateHasChanged();
+    }
+
+    private static string NoteName(Title t) => string.IsNullOrWhiteSpace(t.Name) ? (t.Pin ? "Unnamed pin" : "Untitled") : t.Name;
+
+    // What there is to click on this map.
+    private string? Hint()
+    {
+        if (_ctx is null) return null;
+        var characters = _ctx.Document.Characters.Count > 0;
+        var notes = _ctx.Document.Titles.Values.Any(t => t.Pin || !string.IsNullOrWhiteSpace(t.Note));
+        return (characters, notes) switch
+        {
+            (true, true) => "Click a character or a pin to read it",
+            (true, false) => "Click any character to read their story",
+            (false, true) => "Click a pin or an underlined name to read it",
+            _ => null
+        };
     }
 
     private string Label(Character c) => string.IsNullOrWhiteSpace(c.Name)
@@ -381,6 +442,7 @@
     {
         _ready = false;
         _character = null;
+        _note = null;
         _treeOpen = false;
         if (_bridge is not null)
         {

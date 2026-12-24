@@ -28,6 +28,10 @@
                     {
                         <img src="@portrait" alt="" />
                     }
+                    else if (title is { Pin: true })
+                    {
+                        <span class="library-tile-art--glyph"><Icon Name="flag" Size="22" /></span>
+                    }
                     else if (title is not null)
                     {
                         <span class="library-tile-art--glyph">Aa</span>
@@ -104,8 +108,8 @@
             else if (title is not null)
             {
                 <div class="point-feature-editor-section">
-                    <label class="form-label" for="pfe-title">Text</label>
-                    <input id="pfe-title" class="form-control" maxlength="128" readonly="@(!editable)" placeholder="A name for this place"
+                    <label class="form-label" for="pfe-title">@(title.Pin ? "Name" : "Text")</label>
+                    <input id="pfe-title" class="form-control" maxlength="128" readonly="@(!editable)" placeholder="@(title.Pin ? "What is here?" : "A name for this place")"
                            value="@title.Name" @oninput='e => EditTitle(title, "name", t => t with { Name = Relationships.Clip(Text(e), 128) })'
                            @onkeydown="TitleKey" />
                 </div>
@@ -116,6 +120,31 @@
                                value="@title.Size" @oninput='e => EditTitle(title, "size", t => t with { Size = Math.Clamp(Number(e, t.Size), 0.5f, 3f) })'
                                @onchange="Ctx.CommitLive" />
                         <span class="inspector-size-value">@title.Size.ToString("0.0")×</span>
+                    </div>
+                </div>
+                <div class="point-feature-editor-section">
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" id="pfe-title-pin" checked="@title.Pin" disabled="@(!editable)"
+                               @onchange="e => SetPin(title, e.Value is true)" />
+                        <label class="form-check-label" for="pfe-title-pin">Show as a pin</label>
+                    </div>
+                </div>
+                <div class="point-feature-editor-section">
+                    <label class="form-label" for="pfe-title-note">Notes players can read</label>
+                    <textarea id="pfe-title-note" class="form-control" rows="4" maxlength="4000" readonly="@(!editable)"
+                              placeholder="What the party knows or sees here"
+                              value="@title.Note" @oninput='e => EditTitle(title, "note", t => t with { Note = Relationships.Clip(Text(e), 4000) })'></textarea>
+                    <div class="inspector-footnote mt-1">
+                        @(title.Pin ? "Players click the pin to read this." : "Players click the title to read this; it is underlined for them.")
+                    </div>
+                </div>
+                <div class="point-feature-editor-section">
+                    <label class="form-label" for="pfe-title-gm-note"><Icon Name="shield" Size="13" /> GM notes</label>
+                    <textarea id="pfe-title-gm-note" class="form-control" rows="4" maxlength="4000" readonly="@(!editable)"
+                              placeholder="Secrets, stat blocks, what happens if they search"
+                              value="@title.GmNote" @oninput='e => EditTitle(title, "gmnote", t => t with { GmNote = Relationships.Clip(Text(e), 4000) })'></textarea>
+                    <div class="inspector-footnote mt-1">
+                        Only you see these: players are never sent them. To hide the whole @(title.Pin ? "pin" : "title") from players, put it on a GM-only layer.
                     </div>
                 </div>
                 @if (title.TargetId is { } target)
@@ -270,7 +299,7 @@
             _lastId = EntityId;
             _tab = Tab.Story;
             // A title that was just made: select its text so typing names it.
-            _focusTitle = Ctx.Document.Get(EntityId) is Title { Name: Placement.NewTitleName } t && Ctx.CanEdit(t.LayerId);
+            _focusTitle = Ctx.Document.Get(EntityId) is Title t && Placement.IsNewName(t.Name) && Ctx.CanEdit(t.LayerId);
         }
     }
 
@@ -315,7 +344,7 @@
     private string Kicker(IMapEntity entity) => entity switch
     {
         Character => "Character",
-        Title => "Title",
+        Title t => t.Pin ? "Pin" : "Title",
         PlacedObject o => Ctx.Assets.GetType(o.AssetType)?.DisplayName is { Length: > 0 } name ? Singular(name) : "Object",
         _ => "Item"
     };
@@ -356,7 +385,15 @@
     private void EditTitle(Title before, string field, Func<Title, Title> edit)
     {
         if (Ctx.Document.Get<Title>(before.Id) is not { } current) return;
-        Ctx.Live($"{before.Id}:{field}", field == "size" ? "Resize title" : "Edit title", Ctx.Document.Replace(edit(current)));
+        var noun = Placement.Noun(current);
+        var label = field switch { "size" => $"Resize {noun}", "note" or "gmnote" => $"Edit {noun} notes", _ => $"Edit {noun}" };
+        Ctx.Live($"{before.Id}:{field}", label, Ctx.Document.Replace(edit(current)));
+    }
+
+    private void SetPin(Title before, bool pin)
+    {
+        if (Ctx.Document.Get<Title>(before.Id) is not { } current || current.Pin == pin) return;
+        Ctx.Execute(pin ? "Show as a pin" : "Show as a title", Ctx.Document.Replace(current with { Pin = pin }));
     }
 
     private void SetSize(IMapEntity entity, float size)

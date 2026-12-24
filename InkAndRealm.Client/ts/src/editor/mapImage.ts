@@ -8,6 +8,7 @@ import { GroundPainter } from "../workers/groundPainter";
 import { WorkerImages } from "../workers/images";
 import { ObjectPainter } from "../workers/objectPainter";
 import type { AssetImages } from "./images";
+import { paintTitle } from "./titleShape";
 
 export const PARCHMENT_FILTER = "sepia(50%) saturate(70%) brightness(110%) contrast(108%)";
 const PIECE = 1024;
@@ -80,20 +81,10 @@ export async function renderMapImage(mirror: MapMirror, registry: AssetRegistry,
 
 function drawTitles(ctx: OffscreenCanvasRenderingContext2D, mirror: MapMirror, k: number, viewX: number, viewY: number, basePx: number): void {
   ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.textAlign = "center";
-  ctx.textBaseline = "bottom";
-  ctx.lineJoin = "round";
-  for (const title of mirror.titles.values()) {
-    if (!mirror.isLayerVisible(title.layerId)) continue;
-    const x = (title.x - viewX) * k, y = (title.y - viewY) * k;
-    const px = Math.max(8, basePx * title.size);
-    ctx.font = `${px}px 'Segoe UI', system-ui, sans-serif`;
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.8)";
-    ctx.lineWidth = Math.max(2, px * 0.19);
-    ctx.strokeText(title.name, x, y);
-    ctx.fillStyle = "#2b3a4a";
-    ctx.fillText(title.name, x, y);
+  const titles = Array.from(mirror.titles.values()).filter((t) => mirror.isLayerVisible(t.layerId)).sort((a, b) => a.y - b.y);
+  for (const title of titles) {
+    ctx.setTransform(1, 0, 0, 1, (title.x - viewX) * k, (title.y - viewY) * k);
+    paintTitle(ctx, title, basePx);
   }
   ctx.restore();
 }

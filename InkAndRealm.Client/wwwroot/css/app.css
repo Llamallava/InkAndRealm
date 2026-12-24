@@ -2142,6 +2142,11 @@ input[type="color"] {
     font-variant-numeric: tabular-nums;
 }
 
+.map-settings-modal-select {
+    width: auto;
+    flex-shrink: 0;
+}
+
 .map-settings-modal-apply-btn {
     white-space: nowrap;
     flex-shrink: 0;

@@ -7,6 +7,7 @@ import { decode } from "../shared/geometryBlob";
 import { EMPTY_TERRAIN, TerrainModel, buildTerrain, parseRegion } from "../shared/heightField";
 import { Change, MapMirror, AnyEntity } from "../shared/mirror";
 import { bounds as riverBounds, outline as riverOutline, samplesOf } from "../shared/rivers";
+import { gridStep } from "../shared/units";
 import type { ElevationSource, MapSettings, RegionChunk, River } from "../shared/types";
 import { WorkerImages } from "./images";
 import { renderElevationTile, clearTerrainCaches, WallTexture } from "./terrainOverlay";
@@ -389,11 +390,10 @@ export class GroundPainter {
       coastShown ? maskPath : null, background);
 
     if (settings.showGrid) {
-      // A round number of meters (1, 2, 5 x 10^n) at least ~40 CSS px apart.
+      // A round distance in the map's units, at least ~40 CSS px apart: 1, 2, 5 x 10^n meters, or
+      // 5-foot squares and whole multiples of them up to miles.
       const cssK = k / this.dpr;
-      const minStep = 40 / cssK;
-      const magnitude = Math.pow(10, Math.floor(Math.log10(minStep)));
-      const step = [1, 2, 5, 10].map((m) => m * magnitude).find((s) => s >= minStep) ?? 10 * magnitude;
+      const step = gridStep(40 / cssK, settings.units);
       ctx.strokeStyle = GRID_COLOR;
       ctx.lineWidth = this.dpr / k;
       ctx.beginPath();

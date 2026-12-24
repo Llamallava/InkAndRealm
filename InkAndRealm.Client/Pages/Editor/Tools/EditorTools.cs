@@ -45,6 +45,8 @@ public static class Placement
     public const string CharacterType = "character";
     // What a new title says until it is named (the inspector selects it for typing).
     public const string NewTitleName = "New title";
+    public const string NewPinName = "New pin";
+    public static bool IsNewName(string name) => name is NewTitleName or NewPinName;
 
     public static bool IsCharacter(string type) => string.Equals(type, CharacterType, StringComparison.OrdinalIgnoreCase);
 
@@ -156,7 +158,7 @@ public static class Placement
     {
         Character => "character",
         PlacedObject o => o.AssetType switch { "tree" => "tree", "vegetation" => "plant", "house" => "building", "prop" => "prop", _ => "object" },
-        Title => "title",
+        Title t => t.Pin ? "pin" : "title",
         ElevationSource => "elevation region",
         River => "river",
         Structure st => StructureTool.Noun(st),
@@ -1381,13 +1383,16 @@ public sealed class StructureTool : EditorToolBase
 
 // ── Titles ───────────────────────────────────────────────────────────────────────────
 
+// Titles name places and things; pins (pin: true) mark a spot with notes for players and the GM.
 public sealed class TitleTool : EditorToolBase
 {
-    public TitleTool(EditorContext ctx) : base(ctx) { }
+    private readonly bool _pin;
 
-    public override ToolKind Kind => ToolKind.Title;
+    public TitleTool(EditorContext ctx, bool pin = false) : base(ctx) => _pin = pin;
 
-    public override void Activate() => Ctx.Bridge.SetTool("point", new { cursor = "text" });
+    public override ToolKind Kind => _pin ? ToolKind.Pin : ToolKind.Title;
+
+    public override void Activate() => Ctx.Bridge.SetTool("point", new { cursor = _pin ? "crosshair" : "text" });
 
     public override Task<bool> HandleAsync(CanvasIntent intent)
     {
@@ -1399,19 +1404,30 @@ public sealed class TitleTool : EditorToolBase
             return Task.FromResult(true);
         }
 
+        if (_pin)
+        {
+            // A pin marks the exact spot clicked, on whatever is there.
+            Add(new Title(Guid.NewGuid(), layer.Id, Placement.NewPinName, intent.X, intent.Y, Session.TitleSize, null, null, Pin: true), "Add pin");
+            return Task.FromResult(true);
+        }
+
         // Clicking a thing names it: the title is attached to it and goes where it goes.
         var target = intent.HitId is { } hit && Doc.Contains(hit) ? hit : (Guid?)null;
         var (x, y) = (intent.X, intent.Y);
         if (target is { } t && Doc.Get(t) is PlacedObject o) (x, y) = (o.X, o.Y + 1.5f);
         else if (target is { } tc && Doc.Get(tc) is Character c) (x, y) = (c.X, c.Y + 1f);
         var name = target is { } tt && Doc.Get(tt) is Character ch && !string.IsNullOrWhiteSpace(ch.Name) ? ch.Name : Placement.NewTitleName;
-        var title = new Title(Guid.NewGuid(), layer.Id, name, x, y, Session.TitleSize, target, null);
-        Ctx.History.Execute("Add title", EntityChange.Create(title));
+        Add(new Title(Guid.NewGuid(), layer.Id, name, x, y, Session.TitleSize, target, null), "Add title");
+        return Task.FromResult(true);
+    }
+
+    private void Add(Title title, string label)
+    {
+        Ctx.History.Execute(label, EntityChange.Create(title));
         Session.Selection.Clear();
         Session.Selection.Add(title.Id);
         Ctx.Bridge.SetSelection(Session.Selection);
         Session.OpenPanel(PanelKind.Title, title.Id);
         Ctx.RequestUi();
-        return Task.FromResult(true);
     }
 }

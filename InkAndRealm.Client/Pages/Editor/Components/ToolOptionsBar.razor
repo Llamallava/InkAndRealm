@@ -230,17 +230,17 @@
                     }
                 </select>
             </div>
-            <div class="map-ribbon-control" title="Height of new ones to the walkway or top rail, in meters (@Meters(wallStyle.Height.Min)–@Meters(wallStyle.Height.Max) m for this style). Battlements and towers rise above it.">
+            <div class="map-ribbon-control" title="Height of new ones to the walkway or top rail (@Meters(wallStyle.Height.Min)–@Meters(wallStyle.Height.Max) @Unit for this style). Battlements and towers rise above it.">
                 <span class="map-ribbon-control-label">Height</span>
                 <input class="map-ribbon-number" type="number" step="0.1" min="@Meters(wallStyle.Height.Min)" max="@Meters(wallStyle.Height.Max)"
-                       aria-label="Height in meters" value="@Meters(wallHeight)" @onchange="e => SetWallSize(e.Value, null)" />
-                <span class="map-ribbon-control-label">m</span>
+                       aria-label="Height in @UnitName" value="@Meters(wallHeight)" @onchange="e => SetWallSize(e.Value, null)" />
+                <span class="map-ribbon-control-label">@Unit</span>
             </div>
-            <div class="map-ribbon-control" title="Thickness of new ones, in meters (@Meters(wallStyle.Thickness.Min)–@Meters(wallStyle.Thickness.Max) m for this style).">
+            <div class="map-ribbon-control" title="Thickness of new ones (@Meters(wallStyle.Thickness.Min)–@Meters(wallStyle.Thickness.Max) @Unit for this style).">
                 <span class="map-ribbon-control-label">Thick</span>
                 <input class="map-ribbon-number" type="number" step="0.05" min="@Meters(wallStyle.Thickness.Min)" max="@Meters(wallStyle.Thickness.Max)"
-                       aria-label="Thickness in meters" value="@Meters(wallThickness)" @onchange="e => SetWallSize(null, e.Value)" />
-                <span class="map-ribbon-control-label">m</span>
+                       aria-label="Thickness in @UnitName" value="@Meters(wallThickness)" @onchange="e => SetWallSize(null, e.Value)" />
+                <span class="map-ribbon-control-label">@Unit</span>
             </div>
             <div class="map-ribbon-segmented" role="radiogroup" aria-label="Draw as">
                 @foreach (var (mode, label, tip) in new[]
@@ -290,10 +290,10 @@
             <div class="map-ribbon-control" title="Positive raises the ground into a hill or plateau; negative lowers it into a basin.">
                 <span class="map-ribbon-control-label">Height</span>
                 <input class="map-ribbon-number" type="number" step="1"
-                       min="@(-ElevationRules.MaxRelativeHeightMeters)" max="@ElevationRules.MaxRelativeHeightMeters"
-                       aria-label="Height in meters (negative lowers the ground)"
-                       value="@session.NewElevationHeight" @onchange="e => SetElevationHeight(e.Value)" />
-                <span class="map-ribbon-control-label">m</span>
+                       min="@Meters(-ElevationRules.MaxRelativeHeightMeters)" max="@Meters(ElevationRules.MaxRelativeHeightMeters)"
+                       aria-label="Height in @UnitName (negative lowers the ground)"
+                       value="@Meters(session.NewElevationHeight)" @onchange="e => SetElevationHeight(e.Value)" />
+                <span class="map-ribbon-control-label">@Unit</span>
             </div>
             <div class="map-ribbon-control" title="How steep the edge is at its steepest. 90° is a sheer cliff.">
                 <span class="map-ribbon-control-label">Slope @($"{session.NewElevationAngle:0}°")</span>
@@ -356,6 +356,16 @@
                        value="@session.TitleSize" @onchange="e => { session.TitleSize = ParseFloat(e.Value, session.TitleSize); Ctx.RequestUi(); }" />
             </div>
             <span class="tool-options-hint">Click the map, or click something to name it</span>
+            break;
+
+        case ToolKind.Pin:
+            <div class="map-ribbon-divider"></div>
+            <div class="map-ribbon-control">
+                <span class="map-ribbon-control-label">Pin size @($"{session.TitleSize:0.0}×")</span>
+                <input class="map-ribbon-slider" type="range" min="0.5" max="3" step="0.1" aria-label="Pin size"
+                       value="@session.TitleSize" @onchange="e => { session.TitleSize = ParseFloat(e.Value, session.TitleSize); Ctx.RequestUi(); }" />
+            </div>
+            <span class="tool-options-hint">Click where the pin goes, then write its notes</span>
             break;
     }
 </div>
@@ -448,7 +458,15 @@
         await OnToolChanged.InvokeAsync();
     }
 
-    private static string Meters(float value) => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+    // Lengths are typed and shown in the map's units (feet or meters) and kept in meters.
+    private string Meters(float meters) => MapScale.InputText(meters, Ctx.Settings.Units);
+    private string Unit => MapScale.InputUnit(Ctx.Settings.Units);
+    private string UnitName => MapScale.IsImperial(Ctx.Settings.Units) ? "feet" : "meters";
+    private float ParseLength(object? value, float fallbackMeters)
+    {
+        var typed = ParseFloat(value, float.NaN);
+        return float.IsFinite(typed) ? MapScale.FromInput(typed, Ctx.Settings.Units) : fallbackMeters;
+    }
 
     private static string WallHint(EditorSession session, bool editing)
     {
@@ -475,7 +493,7 @@
     {
         var style = StructureTool.DrawStyle(Ctx.Session);
         var (h, t) = StructureTool.SizeFor(Ctx.Session, style);
-        Ctx.Session.StructureSizes[style.Id] = (style.Height.Clamp(ParseFloat(height, h)), style.Thickness.Clamp(ParseFloat(thickness, t)));
+        Ctx.Session.StructureSizes[style.Id] = (style.Height.Clamp(ParseLength(height, h)), style.Thickness.Clamp(ParseLength(thickness, t)));
         await OnToolChanged.InvokeAsync();
     }
 
@@ -540,7 +558,7 @@
 
     private void SetElevationHeight(object? value)
     {
-        var height = ParseFloat(value, Ctx.Session.NewElevationHeight);
+        var height = ParseLength(value, Ctx.Session.NewElevationHeight);
         Ctx.Session.NewElevationHeight = height == 0f ? Ctx.Session.NewElevationHeight : ElevationRules.ClampHeight(height);
         Ctx.RequestUi();
     }

@@ -13,6 +13,7 @@
     [Parameter] public float HeightMeters { get; set; }
     [Parameter] public double WidthMeters { get; set; }
     [Parameter] public bool Editable { get; set; } = true;
+    [Parameter] public string? Units { get; set; }
     // The new points, and whether the edit is finished (false while dragging).
     [Parameter] public EventCallback<(float[] Points, bool Done)> OnEdit { get; set; }
 
@@ -29,11 +30,12 @@
         lowered = Lowered,
         heightMeters = HeightMeters,
         widthMeters = WidthMeters,
-        editable = Editable
+        editable = Editable,
+        units = Units
     };
 
     private string Signature() =>
-        $"{(Points is { IsDefault: false } p ? string.Join(",", p) : "r")}|{Lowered}|{HeightMeters}|{WidthMeters:0.###}|{Editable}";
+        $"{(Points is { IsDefault: false } p ? string.Join(",", p) : "r")}|{Lowered}|{HeightMeters}|{WidthMeters:0.###}|{Editable}|{Units}";
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

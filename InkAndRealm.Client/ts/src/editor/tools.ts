@@ -11,6 +11,8 @@ import { AssetImages } from "./images";
 import { Intent } from "./intents";
 import { Scene } from "./scene";
 import { strokeStructurePlan } from "./structureOverlay";
+import { isReadable, paintTitle, titleBox } from "./titleShape";
+import type { Title } from "../shared/types";
 
 export interface Ground {
   x: number;
@@ -45,6 +47,10 @@ export interface ToolHost {
   pick(wx: number, wy: number): Ground;
   beginPan(p: PointerInfo): void;
   setCursor(cursor: string): void;
+  // The title or pin drawn at a world point (see Scene.titleAt).
+  titleAt(wx: number, wy: number, includeLocked?: boolean, accept?: (title: Title) => boolean): Title | null;
+  measureTitle(title: Title): number;
+  setTitlesHidden(ids: string[]): void;
   onFrame(callback: () => void): void;
   geometry: GeometryClient;
   // Resolves once every visible tile shows the current document (or after a timeout).
@@ -69,6 +75,16 @@ export const HANDLE_ACTIVE = "#f6c343";
 export const INK = "#2b3a4a";
 
 const kindOf = (item: PlaceItem) => (item.p.isCharacter ? "character" : "object");
+
+// Outline of a title or pin, in world space (it is screen-sized), optionally moved by dx, dy.
+export function outlineTitle(ctx: CanvasRenderingContext2D, host: ToolHost, title: Title, color: string, dx = 0, dy = 0): void {
+  const zoom = host.camera.zoom;
+  const b = titleBox(title, host.measureTitle(title));
+  const pad = 3;
+  ctx.beginPath();
+  ctx.rect(title.x + dx + (b.x0 - pad) / zoom, title.y + dy + (b.y0 - pad) / zoom, (b.x1 - b.x0 + 2 * pad) / zoom, (b.y1 - b.y0 + 2 * pad) / zoom);
+  strokeWithHalo(ctx, color, 1.5, zoom, [4, 3]);
+}
 
 // Outline of a placed thing's image rect, in drawn world space.
 export function outlineItem(ctx: CanvasRenderingContext2D, host: ToolHost, item: PlaceItem, color: string, x?: number, drawnY?: number): void {
@@ -95,7 +111,11 @@ export class SelectTool implements Tool {
   readonly name = "select";
   private hovered: PlaceItem | null = null;
   private hoveredWall: string | null = null;
-  private press: { p: PointerInfo; hit: PlaceItem | null; ground: Ground; wall?: string } | null = null;
+  private hoveredTitle: Title | null = null;
+  private press: { p: PointerInfo; hit: PlaceItem | null; ground: Ground; wall?: string; title?: Title } | null = null;
+  // A title or pin being dragged (they move on their own, not with a selection).
+  private titleDrag: { title: Title; dx: number; dy: number } | null = null;
+  private pendingTitle: { title: Title; dx: number; dy: number } | null = null;
   private dragging = false;
   private box: { x0: number; y0: number; x1: number; y1: number } | null = null;
   private drag: { dx: number; dy: number; items: PlaceItem[] } | null = null;
@@ -106,6 +126,17 @@ export class SelectTool implements Tool {
   down(p: PointerInfo): boolean {
     if (p.button !== 0) return false;
     const tolerance = 3 / this.host.camera.zoom;
+    // Titles and pins are drawn over everything, so they are found first.
+    const title = this.host.titleAt(p.wx, p.wy);
+    if (title) {
+      this.press = { p, hit: null, ground: { x: p.wx, y: p.wy, z: 0, onWall: false }, title };
+      this.dragging = false;
+      if (p.detail >= 2) {
+        this.press = null;
+        void this.host.emit({ type: "open", id: title.id, kind: "title" });
+      }
+      return true;
+    }
     const hit = this.host.scene.hitTest(p.wx, p.wy, tolerance);
     // Walls and fences: a click selects one, a double click opens it, a drag still pans the map.
     const wall = hit ? null : this.host.scene.structureAt(p.wx, p.wy, tolerance)?.built.id ?? null;
@@ -139,6 +170,19 @@ export class SelectTool implements Tool {
     if (!this.press) return;
     const start = this.press.p;
     if (!this.dragging && Math.hypot(p.sx - start.sx, p.sy - start.sy) < DRAG_THRESHOLD_PX) return;
+    if (!this.dragging && this.press.title) {
+      this.dragging = true;
+      if (!this.host.readOnly) {
+        this.titleDrag = { title: this.press.title, dx: 0, dy: 0 };
+        this.host.setTitlesHidden([this.press.title.id]);
+      }
+    }
+    if (this.titleDrag) {
+      this.titleDrag.dx = p.wx - start.wx;
+      this.titleDrag.dy = p.wy - start.wy;
+      this.host.invalidateOverlay();
+      return;
+    }
     if (!this.dragging) {
       this.dragging = true;
       const hit = this.press.hit;
@@ -165,6 +209,27 @@ export class SelectTool implements Tool {
     const press = this.press;
     this.press = null;
     if (!press) return;
+    if (this.titleDrag) {
+      const drag = this.titleDrag;
+      this.titleDrag = null;
+      if (Math.abs(drag.dx) > 1e-6 || Math.abs(drag.dy) > 1e-6) {
+        this.pendingTitle = drag;
+        const t = drag.title;
+        void this.host.emit({ type: "move", moves: [{ id: t.id, kind: "title", x: t.x + drag.dx, y: t.y + drag.dy }] }).finally(() => {
+          this.pendingTitle = null;
+          this.host.setTitlesHidden([]);
+          this.host.invalidateOverlay();
+        });
+      } else {
+        this.host.setTitlesHidden([]);
+      }
+      this.host.invalidateOverlay();
+      return;
+    }
+    if (press.title) {
+      if (!this.dragging) void this.select([press.title.id], p.shift ? "toggle" : "replace");
+      return;
+    }
     if (this.drag) {
       const drag = this.drag;
       this.drag = null;
@@ -211,18 +276,32 @@ export class SelectTool implements Tool {
 
   hover(p: PointerInfo | null): void {
     const tolerance = 3 / this.host.camera.zoom;
-    const hit = p ? this.host.scene.hitTest(p.wx, p.wy, tolerance) : null;
-    const wall = p && !hit ? this.host.scene.structureAt(p.wx, p.wy, tolerance)?.built.id ?? null : null;
-    if (hit !== this.hovered || wall !== this.hoveredWall) {
+    const title = p ? this.host.titleAt(p.wx, p.wy) : null;
+    const hit = p && !title ? this.host.scene.hitTest(p.wx, p.wy, tolerance) : null;
+    const wall = p && !hit && !title ? this.host.scene.structureAt(p.wx, p.wy, tolerance)?.built.id ?? null : null;
+    if (hit !== this.hovered || wall !== this.hoveredWall || title?.id !== this.hoveredTitle?.id) {
       this.hovered = hit;
       this.hoveredWall = wall;
-      this.host.setCursor(hit || wall ? "pointer" : "default");
+      this.hoveredTitle = title;
+      this.host.setCursor(hit || wall || title ? "pointer" : "default");
       this.host.invalidateOverlay();
     }
   }
 
   draw(ctx: CanvasRenderingContext2D): void {
     const zoom = this.host.camera.zoom;
+    const movingTitle = this.titleDrag ?? this.pendingTitle;
+    if (movingTitle) {
+      const t = movingTitle.title;
+      ctx.save();
+      ctx.translate(t.x + movingTitle.dx, t.y + movingTitle.dy);
+      ctx.scale(1 / zoom, 1 / zoom);
+      paintTitle(ctx, t, 16, 0.9);
+      ctx.restore();
+      outlineTitle(ctx, this.host, t, HANDLE_ACTIVE, movingTitle.dx, movingTitle.dy);
+    } else if (this.hoveredTitle && !this.host.selection.has(this.hoveredTitle.id)) {
+      outlineTitle(ctx, this.host, this.hoveredTitle, "#ffffff");
+    }
     const moving = this.drag ?? this.pendingMove;
     if (moving) {
       for (const item of moving.items) {
@@ -798,6 +877,12 @@ export class PanTool implements Tool {
   down(p: PointerInfo): boolean {
     if (p.button !== 0) return false;
     if (this.clickable) {
+      // Pins, and titles with notes for players.
+      const title = this.host.titleAt(p.wx, p.wy, true, isReadable);
+      if (title) {
+        void this.host.emit({ type: "open", id: title.id, kind: "title" });
+        return true;
+      }
       const hit = this.host.scene.hitTest(p.wx, p.wy, 4 / this.host.camera.zoom, true);
       if (hit && hit.p.isCharacter) {
         void this.host.emit({ type: "open", id: hit.p.id, kind: "character" });
@@ -810,7 +895,8 @@ export class PanTool implements Tool {
 
   hover(p: PointerInfo | null): void {
     if (!this.clickable || !p) { this.host.setCursor("grab"); return; }
-    const hit = this.host.scene.hitTest(p.wx, p.wy, 4 / this.host.camera.zoom, true);
-    this.host.setCursor(hit && hit.p.isCharacter ? "pointer" : "grab");
+    const readable = this.host.titleAt(p.wx, p.wy, true, isReadable);
+    const hit = readable ? null : this.host.scene.hitTest(p.wx, p.wy, 4 / this.host.camera.zoom, true);
+    this.host.setCursor(readable || (hit && hit.p.isCharacter) ? "pointer" : "grab");
   }
 }

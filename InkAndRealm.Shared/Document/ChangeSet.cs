@@ -46,7 +46,7 @@ public sealed record ChangeSet(string Label, ImmutableArray<EntityChange> Change
         null => 0,
         RegionChunk chunk => 96 + chunk.Geometry.ByteLength,
         River river => 128 + river.Path.ByteLength,
-        Title title => 160 + (title.Area?.ByteLength ?? 0) + title.Name.Length * 2,
+        Title title => 160 + (title.Area?.ByteLength ?? 0) + (title.Name.Length + title.Note.Length + title.GmNote.Length) * 2,
         Character c => 200 + (c.Name.Length + c.Background.Length + c.Occupation.Length + c.Personality.Length) * 2,
         ElevationSource e => 96 + e.Data.Length * 2,
         _ => 128

@@ -17,7 +17,7 @@
             <span class="elevation-inspector-icon"><Icon Name="elevation" Size="18" /></span>
             <div class="elevation-inspector-title">
                 <div class="inspector-kicker">Elevation region</div>
-                <div class="elevation-inspector-name">@(isBasin ? "Basin" : "Rise") @ElevationRules.FormatHeight(region.HeightMeters)</div>
+                <div class="elevation-inspector-name">@(isBasin ? "Basin" : "Rise") @ElevationRules.FormatHeight(region.HeightMeters, Ctx.Settings.Units)</div>
             </div>
             <button class="dialog-close" @onclick="OnClose" title="Deselect (Esc)" aria-label="Deselect region"><Icon Name="x" Size="16" /></button>
         </div>
@@ -30,15 +30,15 @@
                 <label class="elevation-label" for="elev-height">Height</label>
                 <div class="elevation-input-row">
                     <input id="elev-height" class="form-control form-control-sm" type="number" step="1" disabled="@(!editable)"
-                           min="@(-ElevationRules.MaxRelativeHeightMeters)" max="@ElevationRules.MaxRelativeHeightMeters"
-                           value="@region.HeightMeters" @onchange="e => SetHeight(e.Value)" />
-                    <span class="elevation-unit">m</span>
+                           min="@In(-ElevationRules.MaxRelativeHeightMeters)" max="@In(ElevationRules.MaxRelativeHeightMeters)"
+                           value="@In(region.HeightMeters)" @onchange="e => SetHeight(e.Value)" />
+                    <span class="elevation-unit">@MapScale.InputUnit(Ctx.Settings.Units)</span>
                 </div>
                 <div class="elevation-hint">
                     Above the ground it stands on; negative lowers it.
                     @if (MathF.Abs(baseZ) > 0.001f)
                     {
-                        <span>Its top is @ElevationRules.FormatHeight(baseZ + region.HeightMeters) overall.</span>
+                        <span>Its top is @ElevationRules.FormatHeight(baseZ + region.HeightMeters, Ctx.Settings.Units) overall.</span>
                     }
                 </div>
             </div>
@@ -48,7 +48,7 @@
                 <input id="elev-angle" class="form-range" type="range" disabled="@(!editable)"
                        min="@ElevationRules.MinSlopeAngle" max="@ElevationRules.MaxSlopeAngle" step="1"
                        value="@region.SlopeAngle" @oninput='e => Edit("angle", r => r with { SlopeAngle = Number(e.Value, r.SlopeAngle) })' @onchange="Ctx.CommitLive" />
-                <div class="elevation-hint">@ElevationText.DescribeSlope(region.HeightMeters, region.SlopeAngle, region.Shape.MaxSlope). The angle is the steepest part of the edge; 90° is a sheer cliff.</div>
+                <div class="elevation-hint">@ElevationText.DescribeSlope(region.HeightMeters, region.SlopeAngle, region.Shape.MaxSlope, Ctx.Settings.Units). The angle is the steepest part of the edge; 90° is a sheer cliff.</div>
             </div>
 
             <div class="elevation-field">
@@ -70,7 +70,7 @@
                 </div>
                 <SlopeProfileEditor Points="region.Profile" Lowered="isBasin" HeightMeters="region.HeightMeters"
                                     WidthMeters="ElevationRules.SlopeWidth(region.HeightMeters, region.SlopeAngle, region.Shape.MaxSlope)"
-                                    Editable="editable" OnEdit="OnProfileEdit" />
+                                    Units="@Ctx.Settings.Units" Editable="editable" OnEdit="OnProfileEdit" />
                 <div class="elevation-hint">
                     The edge seen side-on, from the outline inward. Drag a point to reshape it; double-click to add one,
                     double-click or right-click a point to remove it. Put a point right above another for a sheer step,
@@ -94,7 +94,7 @@
                         <input id="elev-vertex-angle" class="form-range" type="range" disabled="@(!editable)"
                                min="@ElevationRules.MinSlopeAngle" max="@ElevationRules.MaxSlopeAngle" step="1"
                                value="@angle" @oninput="e => SetVertexAngle(index, Number(e.Value, angle), live: true)" @onchange="Ctx.CommitLive" />
-                        <div class="elevation-hint">@ElevationText.DescribeSlope(region.HeightMeters, angle, region.Shape.MaxSlope) here, blending smoothly into its neighbours.</div>
+                        <div class="elevation-hint">@ElevationText.DescribeSlope(region.HeightMeters, angle, region.Shape.MaxSlope, Ctx.Settings.Units) here, blending smoothly into its neighbours.</div>
                     }
                 }
                 else
@@ -161,10 +161,10 @@
                 {
                     <div class="elevation-input-row">
                         <input class="form-control form-control-sm" type="number" step="1" disabled="@(!editable)"
-                               min="@ElevationRules.MinContourIntervalMeters" max="@ElevationRules.MaxContourIntervalMeters"
-                               aria-label="Contour spacing in meters" value="@interval"
-                               @onchange='e => Commit("Change contour spacing", r => r with { ContourIntervalMeters = Number(e.Value, interval) })' />
-                        <span class="elevation-unit">m between lines</span>
+                               min="@In(ElevationRules.MinContourIntervalMeters)" max="@In(ElevationRules.MaxContourIntervalMeters)"
+                               aria-label="Contour spacing" value="@In(interval)"
+                               @onchange='e => Commit("Change contour spacing", r => r with { ContourIntervalMeters = ElevationRules.ClampContourInterval(MapScale.FromInput(Number(e.Value, MapScale.ToInput(interval, Ctx.Settings.Units)), Ctx.Settings.Units)) })' />
+                        <span class="elevation-unit">@MapScale.InputUnit(Ctx.Settings.Units) between lines</span>
                     </div>
                 }
             </div>
@@ -203,6 +203,9 @@
         }
         return Commit("Change wall style", r => r with { WallStyle = string.IsNullOrEmpty(v) ? null : v });
     }
+
+    // A length in the map's units (feet or meters) for an input.
+    private string In(float meters) => MapScale.InputText(meters, Ctx.Settings.Units);
 
     private static float Number(object? value, float fallback) =>
         float.TryParse(value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && float.IsFinite(v) ? v : fallback;
@@ -277,10 +280,10 @@
 
     private Task SetHeight(object? value)
     {
-        var height = Number(value, float.NaN);
-        if (!float.IsFinite(height) || MathF.Abs(height) < ElevationRules.MinHeightMagnitude)
+        var height = MapScale.FromInput(Number(value, float.NaN), Ctx.Settings.Units);
+        if (!float.IsFinite(height) || MathF.Abs(height) < ElevationRules.MinHeightMagnitude - 1e-4f)
         {
-            Ctx.Status($"Height must be at least {ElevationRules.MinHeightMagnitude} m up or down.");
+            Ctx.Status($"Height must be at least {MapScale.FormatHeight(ElevationRules.MinHeightMagnitude, Ctx.Settings.Units)} up or down.");
             return Task.CompletedTask;
         }
         return Commit(height >= 0 ? "Change height" : "Change depth", r => r with { HeightMeters = height });

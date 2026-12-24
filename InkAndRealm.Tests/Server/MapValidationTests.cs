@@ -44,6 +44,8 @@ public sealed class MapValidationTests
     {
         // The editor's defaults (see Placement.Create and TitleTool) must pass the server's checks.
         Assert.Empty(Check(Settings));
+        Assert.Empty(Check(Settings with { Units = MapSettings.Imperial }));
+        Assert.NotEmpty(Check(Settings with { Units = "Cubits" }));
         Assert.Empty(Check(new Layer(LayerId, null, "Layer 1", 1, true, false)));
         Assert.Empty(Check(new PlacedObject(Guid.NewGuid(), LayerId, "tree", "oak", "default", 1, 10, 10, 1f, 0f, false, 42)));
         Assert.Empty(Check(TestMaps.Person(LayerId, 10, 10)));
@@ -81,6 +83,9 @@ public sealed class MapValidationTests
         var title = TestMaps.Label(LayerId, 10, 10);
         Assert.NotEmpty(Check(title with { Size = 3.1f }));
         Assert.NotEmpty(Check(title with { Size = 0.4f }));
+        Assert.NotEmpty(Check(title with { Note = new string('x', MapValidation.MaxLongTextLength + 1) }));
+        Assert.NotEmpty(Check(title with { GmNote = new string('x', MapValidation.MaxLongTextLength + 1) }));
+        Assert.Empty(Check(title with { Pin = true, Note = new string('x', MapValidation.MaxLongTextLength), GmNote = "Trap" }));
 
         var id = Guid.NewGuid();
         Assert.NotEmpty(Check(new Relationship(Guid.NewGuid(), id, id, "self", string.Empty)));

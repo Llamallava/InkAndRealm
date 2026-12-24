@@ -13,7 +13,63 @@ documents cover specific areas:
 Status markers used below: **[decided]** the owner chose it; **[proposed]** Claude's recommendation,
 not yet approved; **[open]** a question for the owner.
 
-Last updated: 2026-12-20.
+Last updated: 2026-12-23.
+
+---
+
+## 0. Where things stand (handoff, 2026-12-23)
+
+Read this first in a new session; section 10 has the history.
+
+**Git.** All work is on branch `launch-prep-and-sharing`, made from `main` and pushed to `origin`.
+It is **not merged** and no pull request exists; merging is the owner's call. Two commits on top of
+`main`:
+1. `917ab3d` Launch fixes, GM-only layers, player links, invites and account-only likes (5.1 B4, B5,
+   B6, B9 and parts of B2 and B3; 5.3 item 1).
+2. Pins and notes; feet and miles with the 5-foot grid (5.3 items 2 and 3).
+
+The working tree was clean after that commit. Other local branches (`asset-library`,
+`high-contrast-cursors`, and so on) are older work and are not part of this.
+
+**Database.** Four migrations on this branch are not on `main`: `MapThumbnails`,
+`PlayersLikesAndGmLayers`, `PinsAndNotes`, `MapUnits`. The server applies them at startup
+(`Database.Migrate()`). Each one only adds columns or tables with defaults; existing maps keep
+meters (`Units = Metric`). They have not been applied to the owner's databases (InkAndRealmDB,
+InkRealmPrototype, InkAndRealm_AssetTest); Claude never touches those.
+
+**Tests, all passing on 2026-12-23.**
+- `dotnet test`: 168 tests. `npm run typecheck` and `npm test` in `InkAndRealm.Client/ts`: 86 tests.
+- Browser tests in `tools/bench/` (see its README): `e2e.mjs` (77+ checks, needs
+  `npm run build:drafts` in `tools/assets` first and `npm run build` afterwards), `e2e-walls.mjs`,
+  `e2e-skins.mjs`, `e2e-share.mjs`, `e2e-pins.mjs`, `e2e-gallery.mjs` (uses up the gallery rate
+  limit for a minute; run it alone).
+- How Claude runs them without touching the owner's setup: build with `--artifacts-path` in a
+  scratch folder; start the server on http://localhost:5172 with
+  `ConnectionStrings__DefaultConnection` pointing at a throwaway LocalDB database
+  (`InkAndRealm_E2E_<date>`); create `InkAndRealm.Client/wwwroot/appsettings.E2E.json` with
+  `{ "ApiBaseAddress": "http://localhost:5172" }`, build the client with
+  `-p:WasmApplicationEnvironmentName=E2E` and run it on https://localhost:7276; pass
+  `--client https://localhost:7276 --api http://localhost:5172` to each script. Afterwards delete
+  that JSON file, stop both servers, drop the database and rebuild the asset registry. The owner's
+  own ports are 5072 (API) and 5216 (client).
+
+**Done so far** (details in 5.1 and 5.3): B4, B5, B6, B9; parts of B2 and B3; 5.3 items 1–3
+(player link and GM-only layers, players invited by username, pins and notes, feet and miles with
+the 5-foot grid). U1 (except the hex grid), U2, U3 and U4 are done.
+
+**Next, and what each needs.**
+- Needs the owner's approval (marked [proposed]): 5.3 item 4, battle-map export, then item 5, a
+  phone-friendly viewer. Those finish Tier 1 and the D1 phase.
+- Needs an owner decision (section 8): question 2 (launch date and scope), 6 (hosting, which B2 and B7
+  wait on) and 7 (guest mode, which is B10).
+- Owner's own tasks: B1 (replace the placeholder art), B3's privacy policy and terms text, B7's email
+  and Google sign-in accounts.
+- Could be done without input: U13 is partly done (the landing page footer mentions dungeon masters;
+  the main copy doesn't say "for Dungeon Masters" yet). The CI workflow has never run on GitHub.
+
+**Known limits of what was just built.** Notes are plain text (no rich text, pin colours or notes on
+objects). The 5-foot grid coarsens to 10, 25, 50 ft as you zoom out; a grid fixed at 5 ft and a hex
+grid are not built. Players see changes only when they reload (live updates are 5.3 item 6).
 
 ---
 
@@ -55,7 +111,7 @@ them** (section 5.3).
 
 ---
 
-## 3. What the app is today (snapshot, 2026-12-20)
+## 3. What the app is today (snapshot, 2026-12-23)
 
 ### 3.1 Stack and architecture
 - **Client:** Blazor WebAssembly (.NET 10) for the UI, document, undo and saving; TypeScript (esbuild)
@@ -67,7 +123,7 @@ them** (section 5.3).
   ElevationSource, Structure (walls and fences), TreeNodePosition. GUID keys; changes save as small
   PATCHes; full undo/redo.
 - **Performance:** 50k objects pan and zoom at the frame cap (see `refactor-plan.md`, phases 2 and 6).
-- **Tests:** 158 .NET tests and 78 TypeScript tests, all passing on 2026-12-20. End-to-end scripts in
+- **Tests:** 168 .NET tests and 86 TypeScript tests, all passing on 2026-12-23. End-to-end scripts in
   `tools/bench/`.
 
 ### 3.2 What a user can do
@@ -77,16 +133,19 @@ them** (section 5.3).
   Erase, Land & water painting (brush, lasso, fill, starter land mass), Biomes (overlapping, soft
   edges, water styles), Rivers (tapering, tributaries, editing), Walls & fences (towers, gates, curves,
   true-scale, masonry skins), Raise & lower (elevation regions, cliffs, contours), Edit elevation, Title
-  (text labels, can be attached to an object).
+  (text labels, can be attached to an object), Pin & notes (a pin or title with a note for players and
+  GM notes).
 - **Characters:** name, occupation, background, personality; relationships between characters and
   anything on the map; a force-directed relationship tree.
 - **Layers:** groups, visibility, lock, GM only (the GM sees it, players never do), item counts, bulk
   actions.
-- **Map settings:** background colour, grid on/off, resize, Full colour or Parchment style.
+- **Map settings:** background colour, grid on/off, resize, Full colour or Parchment style, units
+  (feet and miles, the default for new maps, or meters).
 - **Sharing:** a player link (`/m/{code}`) that works until the GM turns it off or replaces it; players
   invited by username, who find the map on My Maps; publishing to the Explore gallery (views, likes from
   signed-in users, search, sort). Hidden and GM-only layers are never sent to viewers.
-- **Viewer:** read-only pan and zoom; click a character to read their story and relationships.
+- **Viewer:** read-only pan and zoom; click a character to read their story and relationships, or a pin
+  (or an underlined title) to read its note.
 - **Export:** whole-map PNG at 2,048, 4,096 or 8,192 px on the long side.
 
 ### 3.3 Art inventory (house style: ink and wash)
@@ -214,10 +273,10 @@ row). B1 is decided (placeholders go before launch) but not done; B7, B8 and B10
 
 | # | Today | What a DM expects |
 |---|---|---|
-| U1 | All distances are in **meters**; the grid steps through 1, 2, 5, 10 m as you zoom. | **Feet and miles** (D&D's units) and a **fixed 5-foot grid** (1.524 m) that lines up with the art. Optionally a hex grid at 1-mile or 6-mile size. |
+| U1 | *Done (5.3 item 3), except the hex grid.* All distances are in **meters**; the grid steps through 1, 2, 5, 10 m as you zoom. | **Feet and miles** (D&D's units) and a **fixed 5-foot grid** (1.524 m) that lines up with the art. Optionally a hex grid at 1-mile or 6-mile size. |
 | U2 | *Done (5.3 item 1).* A share code **expires after 7 days** and the dialog shows a code, not a link. | **A permanent link** to paste in Discord, that the GM can turn off. Campaigns run for months. |
 | U3 | *Done, except that players have to reload to see a change (live updates are 5.3 item 6).* Hiding a layer hides it **from the GM too**. Viewers get a snapshot when they open the page. | **GM-only layers** that the GM still sees, and a player view that updates when the GM reveals something. |
-| U4 | Titles have **no description**, and in the viewer **only characters can be clicked**. (The original spec in `Functional Requirements.txt` had title descriptions.) | **Pins and notes on places**, readable by players when not secret. |
+| U4 | *Done (5.3 item 2).* Titles have **no description**, and in the viewer **only characters can be clicked**. (The original spec in `Functional Requirements.txt` had title descriptions.) | **Pins and notes on places**, readable by players when not secret. |
 | U5 | No distance **measuring** tool, no **scale bar**, no compass or frame. | Measure travel distance in miles and days; a scale bar on exports. |
 | U6 | Export is the **whole map** at a fixed long side; the grid in the export is whatever the editor shows. | Export **a chosen area** at **N pixels per 5-foot square** (70/140/300), with or without the grid, for a VTT or for print; **Universal VTT** export with walls. |
 | U7 | Objects **can't be rotated** (the data already stores `Rotation`). | Rotate buildings to face a road. |
@@ -242,11 +301,20 @@ following a link count).
    Every player who opens a link is a potential user: this is the main growth loop.
    Possible next steps, not built: telling a player they were invited (they find the map on My Maps),
    and a "view as player" button in the editor.
-2. **Pins and notes.** A pin (or a title, or any object) can carry a note in rich text, marked
-   "GM only" or "players". Players click pins in the viewer to read them. Reuses Title and the
-   inspector; needs a note field and a pin icon set.
-3. **D&D units and the 5-foot grid.** A per-map unit setting (feet/miles or meters); a 5-foot square
-   grid option snapped to world meters; distances shown in feet and miles.
+2. **Pins and notes.** *Done 2026-12-23.* A pin is a title drawn as a map pin (`Title.Pin`), so pins
+   get placing, dragging, layers and GM-only hiding from titles. Every title or pin has a note players
+   read by clicking it in the viewer (`Title.Note`) and GM notes (`Title.GmNote`) that the player
+   view never receives (`MapQueryService`). A pin on a GM-only layer is hidden from players entirely.
+   New Pin tool (N); titles and pins can now be clicked and dragged with Select. Notes are plain text.
+   Possible next steps, not built: rich text, pin colours or icons, and notes on objects.
+3. **D&D units and the 5-foot grid.** *Done 2026-12-23.* `MapSettings.Units`: new maps are
+   Imperial (feet and miles), maps made before stay Metric, and Map settings switches between them.
+   The world stays in meters; every distance shown or typed (zoom readout, map size, wall, river and
+   elevation inputs, drawing labels, contour spacing) follows the map's units (`MapScale` in C#,
+   `shared/units.ts` in TypeScript). In feet the grid's finest step is the 5-foot square, then 10, 25,
+   50 … feet and whole miles, all lined up with the map's origin.
+   Possible next steps, not built: a hex grid (1 or 6 miles), and a grid fixed at 5 feet at every zoom
+   for battle maps (today it coarsens as you zoom out).
 4. **Battle-map export.** Pick an area, choose pixels per square (70, 140, 300), grid on or off,
    PNG out. Then **Universal VTT** (`.dd2vtt`) with walls taken from structures (castle walls
    already exist as geometry).
@@ -346,12 +414,11 @@ the link." Show the zoom from region to tavern brawl in a short video or GIF.
 
 ## 8. Open questions for the owner
 
-Questions 1, 3, 5 and 8 were answered on 2026-12-20 (section 9); the numbers are kept.
+Questions 1, 3, 5 and 8 were answered on 2026-12-20 and question 4 on 2026-12-23 (section 9); the
+numbers are kept.
 
 2. Launch: soft launch in January with L0 + D1 items 1–3, public push after D1 (section 6.0)? Or a
    different date?
-4. Units: should new maps default to feet/miles, with meters as an option? (The engine stays in
-   meters underneath; this is display only.)
 6. Hosting: undecided, and the budget is very low (owner, 2026-12-20). Until it's chosen, don't build
    anything that assumes a provider. SQL Server is the part most likely to cost money.
 7. Do you want a guest mode (try the editor without an account; sign up to save)?
@@ -361,6 +428,10 @@ Questions 1, 3, 5 and 8 were answered on 2026-12-20 (section 9); the numbers are
 ## 9. Decisions log
 
 Newest first. Add an entry whenever the owner decides something.
+
+- **2026-12-23:** Pins and notes approved as the next feature (5.3 item 2).
+- **2026-12-23:** New maps default to feet and miles, as D&D uses them, with meters as an option
+  (5.3 item 3). The engine stays in meters underneath.
 
 - **2026-12-20:** Positioning approved ("one map for your whole campaign"), with GM-only layers and a
   permanent player link as the first D&D feature. Players with an account should also be invitable
@@ -378,6 +449,12 @@ Newest first. Add an entry whenever the owner decides something.
 ## 10. Progress and session log
 
 Newest first. One or two lines per session: what was done, what's next.
+
+- **2026-12-23:** Branch `launch-prep-and-sharing` committed (not pushed). Built 5.3 item 2, pins and
+  notes (migration `PinsAndNotes`, `e2e-pins.mjs`) and 5.3 item 3, feet and miles and the 5-foot grid
+  (migration `MapUnits`). Committed as the branch's second commit and the branch pushed; section 0
+  written as a handoff. Next: 5.3 item 4 (battle-map export) and the rest of Tier 1, which are
+  [proposed] and need approval.
 
 - **2026-12-20 (evening):** Built 5.3 item 1: GM-only layers, permanent player link, players invited by
   username. Likes need an account (B5 done). New migration `PlayersLikesAndGmLayers` and

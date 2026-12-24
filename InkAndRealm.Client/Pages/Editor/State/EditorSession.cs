@@ -9,6 +9,7 @@ public enum ToolKind
     Elevation,
     ElevationEdit,
     Title,
+    Pin,
     Land,
     Biome,
     River,

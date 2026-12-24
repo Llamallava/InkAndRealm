@@ -21,7 +21,7 @@ import { Renderer } from "./renderer";
 import { Scene } from "./scene";
 import {
   BrushOptions, BrushTool, Ground, HANDLE_ACTIVE, PanTool, PlaceOptions, PlaceTool, PointTool, PointerInfo,
-  PolygonOptions, PolygonTool, SelectTool, ShapeEditOptions, ShapeEditTool, Tool, ToolHost, outlineItem,
+  PolygonOptions, PolygonTool, SelectTool, ShapeEditOptions, ShapeEditTool, Tool, ToolHost, outlineItem, outlineTitle,
 } from "./tools";
 
 export interface EditorOptions {
@@ -101,6 +101,9 @@ export class Editor {
       pick: (wx, wy) => this.pick(wx, wy),
       beginPan: (p) => this.beginPan(p),
       setCursor: (cursor) => this.setCursor(cursor),
+      titleAt: (wx, wy, includeLocked, accept) => this.scene.titleAt(wx, wy, this.camera.zoom, (t) => this.renderer.measureTitle(t), includeLocked, accept),
+      measureTitle: (title) => this.renderer.measureTitle(title),
+      setTitlesHidden: (ids) => this.renderer.setHiddenTitles(ids),
       onFrame: (callback) => {
         if (!this.frameCallbacks.includes(callback)) this.frameCallbacks.push(callback);
         this.renderer.requestFrame();
@@ -367,7 +370,7 @@ export class Editor {
           outlineItem(ctx, this.host, item, HANDLE_ACTIVE);
         } else {
           const title = this.scene.mirror.titles.get(id);
-          if (title) this.outlineTitle(ctx, title.id);
+          if (title) outlineTitle(ctx, this.host, title, HANDLE_ACTIVE);
           else if (!(this.tool instanceof StructureTool)) {
             const wall = this.scene.structures.get(id);
             if (wall) strokeStructurePlan(ctx, this.scene, wall.shape, HANDLE_ACTIVE, zoom, [4, 3]);
@@ -376,17 +379,6 @@ export class Editor {
       }
     }
     this.tool.draw?.(ctx);
-  }
-
-  private outlineTitle(ctx: CanvasRenderingContext2D, id: string): void {
-    const title = this.scene.mirror.titles.get(id);
-    if (!title) return;
-    const zoom = this.camera.zoom;
-    const width = this.renderer.measureTitle(title) / zoom;
-    const height = Math.max(8, 16 * title.size) / zoom;
-    ctx.beginPath();
-    ctx.rect(title.x - width / 2 - 3 / zoom, title.y - height - 2 / zoom, width + 6 / zoom, height + 4 / zoom);
-    strokeWithHalo(ctx, HANDLE_ACTIVE, 1.5, zoom, [4, 3]);
   }
 
   // ── Input ──────────────────────────────────────────────────────────────────────

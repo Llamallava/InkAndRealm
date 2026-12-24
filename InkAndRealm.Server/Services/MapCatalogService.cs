@@ -53,7 +53,11 @@ public sealed class MapCatalogService
             RandomNumberGenerator.GetInt32(1, int.MaxValue),
             Guid.NewGuid(),
             RegionGrid.ChunkSizeFor(width, height),
-            ElevationDisplay.Default);
+            // Contour lines every 20 feet, to go with feet.
+            ElevationDisplay.Default with { ContourIntervalMeters = 20f * MapScale.MetersPerFoot })
+        {
+            Units = MapSettings.Imperial
+        };
 
         var map = new MapRow { Id = settings.Id, OwnerId = userId, CreatedUtc = now, UpdatedUtc = now, Revision = 1 };
         map.CopyFrom(settings);

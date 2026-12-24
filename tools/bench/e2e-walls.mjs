@@ -120,6 +120,15 @@ try {
   const mapId = page.url().split("/editor/")[1];
   await page.waitForFunction(() => window.inkAndRealmEditor?.scene?.settings, { timeout: 30000 });
   await settled();
+  check(await editor(() => window.inkAndRealmEditor.scene.settings.units) === "Imperial", "a new map is in feet and miles");
+  // The walls below are checked in true meters: switch this map to meters in Map settings.
+  await page.click('.map-ribbon-tab[title^="Map settings"]');
+  await page.waitForSelector("#ms-units");
+  await page.select("#ms-units", "Metric");
+  check(await page.waitForFunction(() => window.inkAndRealmEditor.scene.settings.units === "Metric", { timeout: 10000 }).then(() => true, () => false)
+    && await page.$eval("label[for=ms-width]", (el) => el.textContent.includes("(m)")), "Map settings switches it to meters");
+  await page.click(".map-settings-modal .dialog-close");
+  await settled();
   const { w, h } = await editor(() => ({ w: window.inkAndRealmEditor.scene.settings.width, h: window.inkAndRealmEditor.scene.settings.height }));
   const cx = w / 2, cy = h / 2;
   // About 2.5 px a meter: a 150 m castle fills a good part of the screen.

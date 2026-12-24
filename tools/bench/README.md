@@ -31,5 +31,7 @@ Each script makes its own user and exits non-zero on failure; the options are at
 - `e2e-walls.mjs` and `e2e-skins.mjs`: walls and fences, and their masonry surfaces.
 - `e2e-share.mjs`: GM-only layers, the player link, invited players, and likes, as a GM, a player and a
   visitor in separate browser sessions.
+- `e2e-pins.mjs`: pins and notes: the GM drops, writes on and drags a pin; a visitor on the player link
+  reads the players' note and never receives the GM's.
 - `e2e-gallery.mjs`: gallery pictures and account deletion. It uses up the gallery rate limit for a
   minute, so run it on its own.

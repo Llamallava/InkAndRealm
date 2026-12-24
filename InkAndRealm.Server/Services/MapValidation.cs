@@ -78,6 +78,7 @@ public static class MapValidation
                     yield return "Map size is out of range.";
                 if (!IsColor(s.Background)) yield return "Background must be a #rrggbb colour.";
                 if (s.MapStyle is not (MapSettings.FullColor or MapSettings.Parchment)) yield return "Unknown map style.";
+                if (s.Units is not (MapSettings.Metric or MapSettings.Imperial)) yield return "Unknown units.";
                 if (!float.IsFinite(s.CoastRoughness) || s.CoastRoughness is < 0f or > 1f) yield return "Coast roughness must be 0-1.";
                 if (!float.IsFinite(s.Elevation.ContourIntervalMeters)
                     || s.Elevation.ContourIntervalMeters < ElevationRules.MinContourIntervalMeters
@@ -109,6 +110,7 @@ public static class MapValidation
                 break;
             case Title t:
                 if (t.Name.Length > MaxNameLength) yield return $"{Label()}: name is too long.";
+                if (t.Note.Length > MaxLongTextLength || t.GmNote.Length > MaxLongTextLength) yield return $"{Label()}: notes are too long.";
                 if (!InBounds(t.X, t.Y)) yield return $"{Label()}: position is outside the map.";
                 if (!float.IsFinite(t.Size) || t.Size < MinTitleSize || t.Size > MaxTitleSize) yield return $"{Label()}: size is out of range.";
                 if (t.Area is not null && GeometryBlob.Validate(t.Area.UnsafeBytes, minX, minY, maxX, maxY, 2) is { } areaError)

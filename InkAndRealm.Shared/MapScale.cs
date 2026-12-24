@@ -1,3 +1,5 @@
+using InkAndRealm.Shared.Document;
+
 namespace InkAndRealm.Shared;
 
 // The map's scale, shared by client and server. World units are METERS: a placed object's X/Y,
@@ -24,6 +26,47 @@ public static class MapScale
     public const float FocusZoomPixelsPerMeter = 16f;
 
     public static float ClampMapSize(float meters) => Math.Clamp(meters, MinMapSizeMeters, MaxMapSizeMeters);
+
+    public const float MetersPerFoot = 0.3048f;
+    public const float MetersPerMile = 1609.344f;
+
+    public static bool IsImperial(string? units) => units == MapSettings.Imperial;
+
+    // The unit for typed-in lengths and heights: "ft" or "m".
+    public static string InputUnit(string? units) => IsImperial(units) ? "ft" : "m";
+
+    // Meters to the number shown in an input (feet or meters), and back.
+    public static float ToInput(float meters, string? units) => IsImperial(units) ? meters / MetersPerFoot : meters;
+    public static float FromInput(float value, string? units) => IsImperial(units) ? value * MetersPerFoot : value;
+    public static string InputText(float meters, string? units) => ToInput(meters, units).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    public static string FormatArea(float squareMeters, string? units)
+    {
+        if (!IsImperial(units)) return squareMeters >= 10000 ? $"{squareMeters / 10000:0.##} ha" : $"{squareMeters:#,0} m²";
+        var squareFeet = squareMeters / (MetersPerFoot * MetersPerFoot);
+        return squareFeet >= 43560 ? $"{squareFeet / 43560:#,0.##} acres" : $"{squareFeet:#,0} sq ft";
+    }
+
+    // Map distances in the map's units: "35 cm", "800 m", "1.9 km"; or "6 in", "450 ft", "1.2 mi".
+    public static string FormatDistance(float meters, string? units)
+    {
+        if (!IsImperial(units)) return FormatDistance(meters);
+        var feet = meters / MetersPerFoot;
+        var miles = meters / MetersPerMile;
+        if (miles >= 100f) return $"{miles:#,0} mi";
+        if (miles >= 1f) return $"{miles:#,0.#} mi";
+        if (feet >= 10f) return $"{feet:#,0} ft";
+        if (feet >= 1f) return $"{feet:0.#} ft";
+        return $"{feet * 12f:0} in";
+    }
+
+    // Heights stay in feet however high (mountains are measured in feet, not miles).
+    public static string FormatHeight(float meters, string? units)
+    {
+        if (!IsImperial(units)) return FormatDistance(meters);
+        var feet = meters / MetersPerFoot;
+        return feet >= 10f ? $"{feet:#,0} ft" : $"{feet:0.#} ft";
+    }
 
     // Map distances for people: "35 cm", "800 m", "1.9 km", "1,250 km".
     public static string FormatDistance(float meters)

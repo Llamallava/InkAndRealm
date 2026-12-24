@@ -125,6 +125,7 @@ public partial class EditorPage : IAsyncDisposable
         _tools[ToolKind.Elevation] = new ElevationTool(_ctx);
         _tools[ToolKind.ElevationEdit] = new ElevationEditTool(_ctx);
         _tools[ToolKind.Title] = new TitleTool(_ctx);
+        _tools[ToolKind.Pin] = new TitleTool(_ctx, pin: true);
         _tools[ToolKind.Land] = new LandTool(_ctx);
         _tools[ToolKind.Biome] = new BiomeTool(_ctx);
         _tools[ToolKind.River] = new RiverTool(_ctx);
@@ -380,6 +381,7 @@ public partial class EditorPage : IAsyncDisposable
             "h" => ToolKind.Elevation,
             "g" => ToolKind.ElevationEdit,
             "t" => ToolKind.Title,
+            "n" => ToolKind.Pin,
             "l" => ToolKind.Land,
             "f" => ToolKind.Biome,
             "r" => ToolKind.River,
@@ -751,6 +753,7 @@ public partial class EditorPage : IAsyncDisposable
         {
             var meters = Session?.ViewWidthMeters ?? 0f;
             if (meters <= 0f) return "Fit";
+            if (InkAndRealm.Shared.MapScale.IsImperial(_ctx?.Settings.Units)) return InkAndRealm.Shared.MapScale.FormatDistance(meters, _ctx?.Settings.Units);
             return meters >= 1000f ? $"{meters / 1000f:0.#} km" : $"{meters:0} m";
         }
     }

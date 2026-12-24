@@ -28,6 +28,8 @@ export interface MapSettings {
   // The fixed "Coastline" row of the layer panel (the land mask).
   coastVisible?: boolean;
   coastLocked?: boolean;
+  // "Imperial" (feet and miles) or "Metric": how distances are shown (see shared/units.ts).
+  units?: string;
 }
 
 export interface Layer {
@@ -87,6 +89,9 @@ export interface Title {
   size: number;
   targetId: Guid | null;
   area: string | null;
+  note?: string; // players can read it
+  gmNote?: string; // the owner's only; viewers get ""
+  pin?: boolean; // drawn as a map pin standing on the point
 }
 
 export interface RegionChunk {

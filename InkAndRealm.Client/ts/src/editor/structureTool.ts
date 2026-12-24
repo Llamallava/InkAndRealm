@@ -29,7 +29,8 @@ import {
 } from "../shared/structures";
 import { StructureStyle, evalExpr, structureStyle } from "../shared/structureStyles";
 import { drawHandleDot, strokeWithHalo } from "./contrast";
-import { drawLabel, formatArea, formatMeters, strokeStructurePlan } from "./structureOverlay";
+import { drawLabel, strokeStructurePlan } from "./structureOverlay";
+import { formatArea, formatLength, inputToMeters, inputUnit } from "../shared/units";
 import { HANDLE_ACTIVE, HANDLE_FILL, INK, PointerInfo, Tool, ToolHost } from "./tools";
 
 export interface StructureToolOptions {
@@ -157,6 +158,10 @@ export class StructureTool implements Tool {
   private get zoom(): number { return this.host.camera.zoom; }
 
   private z(x: number, y: number): number { return this.host.scene.heightAt(x, y); }
+  // Lengths in the map's units; a typed length is in them too.
+  private get units(): string | undefined { return this.host.scene.settings?.units; }
+  private len(m: number): string { return formatLength(m, this.units); }
+  private typedMeters(): number { return inputToMeters(parseFloat(this.typed), this.units); }
 
   private screen(x: number, y: number): Pt { return this.host.camera.toScreen(x, y - this.z(x, y)); }
 
@@ -690,10 +695,11 @@ export class StructureTool implements Tool {
     this.host.invalidateOverlay();
   }
 
-  // The next corner exactly `typed` meters from the last one, toward the (snapped) cursor.
+  // The next corner exactly the typed length (in the map's units) from the last one, toward the
+  // (snapped) cursor.
   private placeTyped(): void {
     const d = this.drawing, last = this.lastPoint();
-    const len = parseFloat(this.typed);
+    const len = this.typedMeters();
     this.typed = "";
     const toward = this.snapped ?? this.cursor;
     if (!d || !last || !toward || !(len > 0)) { this.host.invalidateOverlay(); return; }
@@ -950,9 +956,9 @@ export class StructureTool implements Tool {
           const ax = clean[(n - 2) * 2], ay = clean[(n - 2) * 2 + 1], bx = clean[(n - 1) * 2], by = clean[(n - 1) * 2 + 1];
           const run = Math.hypot(bx - ax, by - ay);
           const mx = (ax + bx) / 2, my = (ay + by) / 2;
-          drawLabel(ctx, mx, my - this.z(mx, my), this.typed ? `${this.typed} m` : formatMeters(run), zoom, 14);
+          drawLabel(ctx, mx, my - this.z(mx, my), this.typed ? `${this.typed} ${inputUnit(this.units)}` : this.len(run), zoom, 14);
           const total = lineLength(clean);
-          if (n > 2) drawLabel(ctx, bx, by - this.z(bx, by), `total ${formatMeters(total)}`, zoom, 30);
+          if (n > 2) drawLabel(ctx, bx, by - this.z(bx, by), `total ${this.len(total)}`, zoom, 30);
         }
       }
       if (!d.freehand) for (let i = 0; i < d.pts.length; i += 2) this.dot(ctx, d.pts[i], d.pts[i + 1], i === 0 ? HANDLE_ACTIVE : HANDLE_FILL, 4.5);
@@ -967,11 +973,11 @@ export class StructureTool implements Tool {
         const b = this.box;
         if (this.options.mode === "circle") {
           const r = Math.hypot(b.x1 - b.x0, b.y1 - b.y0);
-          drawLabel(ctx, b.x0, b.y0 - this.z(b.x0, b.y0), `r ${formatMeters(r)} · ${formatMeters(2 * Math.PI * r)} round`, zoom);
+          drawLabel(ctx, b.x0, b.y0 - this.z(b.x0, b.y0), `r ${this.len(r)} · ${this.len(2 * Math.PI * r)} round`, zoom);
         } else {
           const w = Math.abs(shape.pts[2] - shape.pts[0]), h = Math.abs(shape.pts[5] - shape.pts[3]);
           const cx = (shape.pts[0] + shape.pts[4]) / 2, cy = (shape.pts[1] + shape.pts[5]) / 2;
-          drawLabel(ctx, cx, cy - this.z(cx, cy), `${formatMeters(w)} × ${formatMeters(h)} · ${formatArea(w * h)}`, zoom);
+          drawLabel(ctx, cx, cy - this.z(cx, cy), `${this.len(w)} × ${this.len(h)} · ${formatArea(w * h, this.units)}`, zoom);
         }
       }
     }
@@ -1014,7 +1020,7 @@ export class StructureTool implements Tool {
   private typedPoint(): Pt | null {
     if (!this.typed) return null;
     const last = this.lastPoint(), toward = this.snapped ?? this.cursor;
-    const len = parseFloat(this.typed);
+    const len = this.typedMeters();
     if (!last || !toward || !(len > 0)) return null;
     let dx = toward.x - last.x, dy = toward.y - last.y;
     const l = Math.hypot(dx, dy);
@@ -1064,7 +1070,7 @@ export class StructureTool implements Tool {
     const label = (seg: number) => {
       if (seg < 0 || seg >= segs) return;
       const m = this.midOf(shape, seg);
-      drawLabel(ctx, m.x, m.y - this.z(m.x, m.y), formatMeters(segmentLength(shape, seg)), zoom, 14);
+      drawLabel(ctx, m.x, m.y - this.z(m.x, m.y), this.len(segmentLength(shape, seg)), zoom, 14);
     };
     if (drag?.moved && drag.kind === "vertex") {
       const i = drag.index;

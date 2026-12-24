@@ -36,15 +36,26 @@
             </div>
         </div>
 
+        <div class="map-settings-modal-row">
+            <label class="map-settings-modal-label" for="ms-units">
+                Units
+                <span class="map-settings-modal-hint">How distances are shown and typed. Feet put a 5-foot square on the grid when you zoom in</span>
+            </label>
+            <select id="ms-units" class="form-select form-select-sm map-settings-modal-select" value="@s.Units" @onchange="e => SetUnits(e.Value?.ToString())">
+                <option value="@MapSettings.Imperial">Feet and miles</option>
+                <option value="@MapSettings.Metric">Meters and kilometers</option>
+            </select>
+        </div>
+
         <div class="map-settings-modal-section-label">Dimensions</div>
         <div class="map-settings-modal-specs">
             <div class="map-settings-modal-spec-item">
                 <span class="map-settings-modal-spec-label">Width</span>
-                <span class="map-settings-modal-spec-value">@MapScale.FormatDistance(s.Width)</span>
+                <span class="map-settings-modal-spec-value">@MapScale.FormatDistance(s.Width, s.Units)</span>
             </div>
             <div class="map-settings-modal-spec-item">
                 <span class="map-settings-modal-spec-label">Height</span>
-                <span class="map-settings-modal-spec-value">@MapScale.FormatDistance(s.Height)</span>
+                <span class="map-settings-modal-spec-value">@MapScale.FormatDistance(s.Height, s.Units)</span>
             </div>
             <div class="map-settings-modal-spec-item">
                 <span class="map-settings-modal-spec-label">Base</span>
@@ -53,21 +64,21 @@
         </div>
         <div class="map-settings-modal-resize-note">
             Resizing changes the canvas, not your content: it grows or shrinks from the bottom-right corner.
-            Sizes are in meters, from @MapScale.FormatDistance(MapScale.MinMapSizeMeters) to @MapScale.FormatDistance(MapScale.MaxMapSizeMeters) per side.
+            Sizes are in @(MapScale.IsImperial(s.Units) ? "feet" : "meters"), from @MapScale.FormatDistance(MapScale.MinMapSizeMeters, s.Units) to @MapScale.FormatDistance(MapScale.MaxMapSizeMeters, s.Units) per side.
         </div>
         <div class="map-settings-modal-resize-inputs">
             <div class="map-settings-modal-resize-field">
-                <label class="map-settings-modal-label" for="ms-width">Width (m)</label>
+                <label class="map-settings-modal-label" for="ms-width">Width (@MapScale.InputUnit(s.Units))</label>
                 <input id="ms-width" class="form-control form-control-sm map-settings-modal-number" type="number"
-                       min="@((int)MapScale.MinMapSizeMeters)" max="@((int)MapScale.MaxMapSizeMeters)" step="100" @bind="_width" />
+                       min="@Typed(MapScale.MinMapSizeMeters)" max="@Typed(MapScale.MaxMapSizeMeters)" step="100" @bind="_width" />
             </div>
             <div class="map-settings-modal-resize-field">
-                <label class="map-settings-modal-label" for="ms-height">Height (m)</label>
+                <label class="map-settings-modal-label" for="ms-height">Height (@MapScale.InputUnit(s.Units))</label>
                 <input id="ms-height" class="form-control form-control-sm map-settings-modal-number" type="number"
-                       min="@((int)MapScale.MinMapSizeMeters)" max="@((int)MapScale.MaxMapSizeMeters)" step="100" @bind="_height" />
+                       min="@Typed(MapScale.MinMapSizeMeters)" max="@Typed(MapScale.MaxMapSizeMeters)" step="100" @bind="_height" />
             </div>
             <button class="btn btn-primary btn-sm map-settings-modal-apply-btn" @onclick="Resize"
-                    disabled="@(_width == (int)s.Width && _height == (int)s.Height)">Resize</button>
+                    disabled="@(_width == Typed(s.Width) && _height == Typed(s.Height))">Resize</button>
         </div>
         @if (_problem is not null)
         {
@@ -94,10 +105,24 @@
         ("#2b2f3a", "Night")
     };
 
-    protected override void OnInitialized()
+    protected override void OnInitialized() => ShowSize();
+
+    // The size inputs are in the map's units (feet or meters); the map is in meters.
+    private int Typed(float meters) => (int)MathF.Round(MapScale.ToInput(meters, Ctx.Settings.Units));
+    private float Meters(int typed) => MapScale.FromInput(typed, Ctx.Settings.Units);
+
+    private void ShowSize()
     {
-        _width = (int)Ctx.Settings.Width;
-        _height = (int)Ctx.Settings.Height;
+        _width = Typed(Ctx.Settings.Width);
+        _height = Typed(Ctx.Settings.Height);
+    }
+
+    private void SetUnits(string? units)
+    {
+        if (units is not (MapSettings.Metric or MapSettings.Imperial) || units == Ctx.Settings.Units) return;
+        Ctx.Execute(units == MapSettings.Imperial ? "Use feet and miles" : "Use meters", Ctx.Document.Replace(Ctx.Settings with { Units = units }));
+        _problem = null;
+        ShowSize();
     }
 
     private void SetBackground(string? hex)
@@ -110,13 +135,15 @@
     private void Resize()
     {
         _problem = null;
-        var w = MapScale.ClampMapSize(_width);
-        var h = MapScale.ClampMapSize(_height);
-        if (w != _width || h != _height)
+        // Unchanged inputs keep the exact size (a typed foot is not a whole meter).
+        var w = _width == Typed(Ctx.Settings.Width) ? Ctx.Settings.Width : MapScale.ClampMapSize(Meters(_width));
+        var h = _height == Typed(Ctx.Settings.Height) ? Ctx.Settings.Height : MapScale.ClampMapSize(Meters(_height));
+        if (Typed(w) != _width || Typed(h) != _height)
         {
-            _width = (int)w;
-            _height = (int)h;
-            _problem = $"Sizes go from {MapScale.FormatDistance(MapScale.MinMapSizeMeters)} to {MapScale.FormatDistance(MapScale.MaxMapSizeMeters)}; adjusted.";
+            _width = Typed(w);
+            _height = Typed(h);
+            var units = Ctx.Settings.Units;
+            _problem = $"Sizes go from {MapScale.FormatDistance(MapScale.MinMapSizeMeters, units)} to {MapScale.FormatDistance(MapScale.MaxMapSizeMeters, units)}; adjusted.";
         }
         if (w == Ctx.Settings.Width && h == Ctx.Settings.Height) return;
         var outside = CountOutside(w, h);

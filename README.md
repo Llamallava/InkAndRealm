@@ -23,6 +23,7 @@ Maps are measured in real meters, so one map can hold both a wide region and the
 | `H` | Raise & lower | Outline a hill, plateau or basin; steep edges are drawn as cliffs |
 | `G` | Edit elevation | Reshape raised or lowered ground and change its height and slopes |
 | `T` | Title | Add a text label to the map or name something on it |
+| `N` | Pin & notes | Drop a pin with notes for players and notes only the GM sees |
 
 Other shortcuts:
 
@@ -42,8 +43,10 @@ Other shortcuts:
 - **Layers:** groups, visibility, locking and bulk actions.
 - **Characters:** name, occupation, background and personality, plus relationships with other characters or anything on the map, shown as a draggable relationship tree.
 - **Two styles:** full colour or parchment.
+- **Units:** new maps show feet and miles, with a 5-foot grid square when you zoom in; any map can switch to meters in Map settings.
 - **Sharing:** send players a private link that works until you turn it off, invite them by username, or publish to the public Explore gallery. Viewers never receive anything on a layer that is hidden or marked GM only.
-- **Viewer:** read-only pan and zoom; click a character to read their story.
+- **Pins and notes:** a pin, or any title, can carry a note players read by clicking it, and GM notes that are never sent to players.
+- **Viewer:** read-only pan and zoom; click a character to read their story, or a pin to read its note.
 - **Export:** the whole map as a PNG, up to 8,192 px on the long side.
 - **Accounts:** email and password with confirmation and reset, or Google sign-in.
 

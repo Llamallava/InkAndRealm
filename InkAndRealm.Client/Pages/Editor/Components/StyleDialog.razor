@@ -76,11 +76,11 @@
         <div class="map-settings-modal-row">
             <label class="map-settings-modal-label" for="terrain-contour-interval">
                 Contour spacing
-                <span class="map-settings-modal-hint">Meters of height between lines; every fifth is drawn heavier</span>
+                <span class="map-settings-modal-hint">@(MapScale.IsImperial(Ctx.Settings.Units) ? "Feet" : "Meters") of height between lines; every fifth is drawn heavier</span>
             </label>
             <input id="terrain-contour-interval" class="form-control form-control-sm map-settings-modal-number" type="number"
-                   min="@ElevationRules.MinContourIntervalMeters" max="@ElevationRules.MaxContourIntervalMeters" step="1"
-                   value="@e.ContourIntervalMeters" @onchange="v => SetInterval(v.Value)" />
+                   min="@MapScale.InputText(ElevationRules.MinContourIntervalMeters, Ctx.Settings.Units)" max="@MapScale.InputText(ElevationRules.MaxContourIntervalMeters, Ctx.Settings.Units)" step="1"
+                   value="@MapScale.InputText(e.ContourIntervalMeters, Ctx.Settings.Units)" @onchange="v => SetInterval(v.Value)" />
         </div>
     </div>
 </div>
@@ -104,7 +104,8 @@
 
     private void SetInterval(object? value)
     {
-        if (!float.TryParse(value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var meters) || !float.IsFinite(meters)) return;
+        if (!float.TryParse(value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var typed) || !float.IsFinite(typed)) return;
+        var meters = MapScale.FromInput(typed, Ctx.Settings.Units);
         SetDisplay(d => d with { ContourIntervalMeters = ElevationRules.ClampContourInterval(meters) });
     }
 }

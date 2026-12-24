@@ -566,7 +566,9 @@ try {
   check(!!(await page.$(".elevation-inspector[aria-label=River]")), "clicking a river selects it");
   await page.$eval("#river-mouth", (el) => { el.value = "12"; el.dispatchEvent(new Event("change", { bubbles: true })); });
   rv = await riverAfter(rv);
-  check(Math.abs(rv.find((r) => r.id === main.id).lastW - 12) < 1e-3, `the inspector sets the mouth width (${rv.find((r) => r.id === main.id).lastW})`);
+  // New maps are in feet: 12 typed is 12 ft.
+  check(Math.abs(rv.find((r) => r.id === main.id).lastW - 12 * 0.3048) < 1e-3, `the inspector sets the mouth width in feet (${rv.find((r) => r.id === main.id).lastW} m)`);
+  check(/ft|mi/.test(await page.$eval(".zoom-value", (el) => el.textContent)), `the zoom readout is in feet or miles (${await page.$eval(".zoom-value", (el) => el.textContent)})`);
 
   // Choose a point in the middle and split there: the upper part flows into the lower one.
   const vertex = await editor((id) => {

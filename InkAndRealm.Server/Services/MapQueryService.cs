@@ -64,7 +64,7 @@ public sealed class MapQueryService
     }
 
     // Viewers are never sent what is on a hidden or GM-only layer, nor the layer itself (its name can
-    // give a secret away).
+    // give a secret away), nor the GM notes on titles and pins.
     private static void RemoveHidden(MapSnapshot snapshot)
     {
         var layers = snapshot.Layers.ToDictionary(l => l.Id);
@@ -98,6 +98,11 @@ public sealed class MapQueryService
         // A label goes with the thing it names, and may itself be named by a relationship.
         removed.UnionWith(snapshot.Titles.Where(t => t.TargetId is { } target && removed.Contains(target)).Select(t => t.Id).ToList());
         snapshot.Titles.RemoveAll(t => removed.Contains(t.Id));
+        // The GM's own notes on what viewers do get.
+        for (var i = 0; i < snapshot.Titles.Count; i += 1)
+        {
+            if (snapshot.Titles[i].GmNote.Length > 0) snapshot.Titles[i] = snapshot.Titles[i] with { GmNote = string.Empty };
+        }
         snapshot.Chunks.RemoveAll(c => removed.Contains(c.OwnerId));
         snapshot.Relationships.RemoveAll(r => removed.Contains(r.SourceId) || removed.Contains(r.TargetId));
         snapshot.TreeNodes.RemoveAll(n => removed.Contains(n.EntityId));

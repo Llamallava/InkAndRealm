@@ -79,6 +79,7 @@ public sealed class MapRow
     public float ElevationContourInterval { get; set; } = 10f;
     public bool CoastVisible { get; set; } = true;
     public bool CoastLocked { get; set; }
+    public string Units { get; set; } = MapSettings.Metric;
 
     // Gallery
     public bool IsPublished { get; set; }
@@ -91,7 +92,8 @@ public sealed class MapRow
         new ElevationDisplay(ElevationShowWallFaces, ElevationShowHatching, ElevationShowContours, ElevationShowRimOutline, ElevationContourInterval))
     {
         CoastVisible = CoastVisible,
-        CoastLocked = CoastLocked
+        CoastLocked = CoastLocked,
+        Units = Units
     };
 
     public void CopyFrom(MapSettings s)
@@ -114,6 +116,7 @@ public sealed class MapRow
         ElevationContourInterval = s.Elevation.ContourIntervalMeters;
         CoastVisible = s.CoastVisible;
         CoastLocked = s.CoastLocked;
+        Units = s.Units;
     }
 }
 
@@ -252,9 +255,17 @@ public sealed class TitleRow : ContentRow, IContentRow<Title>
     public float Size { get; set; } = 1f;
     public Guid? TargetId { get; set; }
     public byte[]? Area { get; set; }
+    public string Note { get; set; } = string.Empty;
+    public string GmNote { get; set; } = string.Empty;
+    public bool Pin { get; set; }
 
-    public void CopyFrom(Title e) { LayerId = e.LayerId; Name = e.Name; X = e.X; Y = e.Y; Size = e.Size; TargetId = e.TargetId; Area = e.Area?.UnsafeBytes; }
-    public Title ToEntity() => new(Id, LayerId, Name, X, Y, Size, TargetId, Area is null ? null : new GeometryBlob(Area));
+    public void CopyFrom(Title e)
+    {
+        LayerId = e.LayerId; Name = e.Name; X = e.X; Y = e.Y; Size = e.Size; TargetId = e.TargetId; Area = e.Area?.UnsafeBytes;
+        Note = e.Note; GmNote = e.GmNote; Pin = e.Pin;
+    }
+
+    public Title ToEntity() => new(Id, LayerId, Name, X, Y, Size, TargetId, Area is null ? null : new GeometryBlob(Area), Note, GmNote, Pin);
 }
 
 public sealed class RegionChunkRow : ContentRow, IContentRow<RegionChunk>

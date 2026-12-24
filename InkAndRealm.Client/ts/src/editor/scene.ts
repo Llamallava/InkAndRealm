@@ -9,6 +9,7 @@ import { fromCharacter, fromObject, hitRectOf } from "../shared/placement";
 import { StructureCache } from "../shared/structureCache";
 import { BuiltStructure, Drawable, hitStructures } from "../shared/structures";
 import type { Character, Delta, MapSnapshot, PlacedObject, Title } from "../shared/types";
+import { titleBox } from "./titleShape";
 
 export interface Hit {
   id: string;
@@ -121,14 +122,18 @@ export class Scene {
     return result;
   }
 
-  titleAt(x: number, y: number, zoom: number, measure: (title: Title) => number): Title | null {
+  // The title or pin drawn at a point (titles are screen-sized, hence zoom); the southmost wins,
+  // as it is drawn in front.
+  titleAt(x: number, y: number, zoom: number, measure: (title: Title) => number, includeLocked = false, accept?: (title: Title) => boolean): Title | null {
     let best: Title | null = null;
+    const slack = 2 / zoom;
     for (const title of this.mirror.titles.values()) {
-      if (!this.isSelectable(title.layerId)) continue;
-      const fontPx = Math.max(8, 16 * title.size);
-      const halfWidth = measure(title) / 2 / zoom;
-      const height = fontPx / zoom;
-      if (x >= title.x - halfWidth && x <= title.x + halfWidth && y >= title.y - height && y <= title.y + 2 / zoom) best = title;
+      if (includeLocked ? !this.mirror.isLayerVisible(title.layerId) : !this.isSelectable(title.layerId)) continue;
+      if (accept && !accept(title)) continue;
+      const b = titleBox(title, measure(title));
+      if (x >= title.x + b.x0 / zoom - slack && x <= title.x + b.x1 / zoom + slack
+        && y >= title.y + b.y0 / zoom - slack && y <= title.y + b.y1 / zoom + slack
+        && (!best || title.y > best.y)) best = title;
     }
     return best;
   }

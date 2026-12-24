@@ -72,6 +72,7 @@ public sealed class AppDbContext : DbContext
             map.Property(m => m.Name).HasMaxLength(128);
             map.Property(m => m.Background).HasMaxLength(16);
             map.Property(m => m.MapStyle).HasMaxLength(16);
+            map.Property(m => m.Units).HasMaxLength(16).HasDefaultValue(InkAndRealm.Shared.Document.MapSettings.Metric);
             map.HasOne(m => m.Owner).WithMany().HasForeignKey(m => m.OwnerId).OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -130,7 +131,12 @@ public sealed class AppDbContext : DbContext
             e.Property(r => r.Type).HasMaxLength(256);
             e.Property(r => r.Description).HasMaxLength(1000);
         });
-        Content<TitleRow>(modelBuilder, "Titles", e => e.Property(r => r.Name).HasMaxLength(128));
+        Content<TitleRow>(modelBuilder, "Titles", e =>
+        {
+            e.Property(r => r.Name).HasMaxLength(128);
+            e.Property(r => r.Note).HasMaxLength(4000);
+            e.Property(r => r.GmNote).HasMaxLength(4000);
+        });
         Content<RegionChunkRow>(modelBuilder, "RegionChunks", e => e.HasIndex(r => new { r.MapId, r.OwnerId }));
         Content<BiomeRow>(modelBuilder, "Biomes", e => e.Property(r => r.Style).HasMaxLength(64));
         Content<RiverRow>(modelBuilder, "Rivers", e => e.Property(r => r.Style).HasMaxLength(64));

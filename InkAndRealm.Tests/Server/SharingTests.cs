@@ -181,6 +181,25 @@ public sealed class SharingTests : IDisposable
         Assert.Equal(2, owner.Characters.Count);
     }
 
+    [Fact]
+    public async Task ViewersReadPinNotesButNeverGmNotes()
+    {
+        var open = new Layer(Guid.NewGuid(), null, "Village", 1, true, false);
+        var pin = TestMaps.Label(open.Id, 40, 40, name: "Old well") with { Pin = true, Note = "The water smells of iron.", GmNote = "SECRET: a mimic lives at the bottom." };
+        await SaveAsync(open, pin);
+
+        var viewer = await new MapQueryService(_data.NewContext()).LoadAsync(_map.Id, MapAccess.Viewer);
+        Assert.DoesNotContain("SECRET", JsonSerializer.Serialize(viewer, MapJson.Options));
+        var seen = Assert.Single(viewer!.Titles);
+        Assert.True(seen.Pin);
+        Assert.Equal("The water smells of iron.", seen.Note);
+        Assert.Equal(string.Empty, seen.GmNote);
+
+        // The owner keeps every note, through the database and back.
+        var owner = await new MapQueryService(_data.NewContext()).LoadAsync(_map.Id, MapAccess.Owner);
+        Assert.Equal(pin, Assert.Single(owner!.Titles));
+    }
+
     // Through the same path as the editor's autosave, JSON included.
     private async Task SaveAsync(params IMapEntity[] entities)
     {

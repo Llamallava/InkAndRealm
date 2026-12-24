@@ -348,6 +348,13 @@ namespace InkAndRealm.Server.Data.Migrations
                     b.Property<bool>("ShowGrid")
                         .HasColumnType("bit");
 
+                    b.Property<string>("Units")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .HasDefaultValue("Metric");
+
                     b.Property<DateTime>("UpdatedUtc")
                         .HasColumnType("datetime2");
 
@@ -662,6 +669,11 @@ namespace InkAndRealm.Server.Data.Migrations
                     b.Property<byte[]>("Area")
                         .HasColumnType("varbinary(max)");
 
+                    b.Property<string>("GmNote")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
                     b.Property<Guid>("LayerId")
                         .HasColumnType("uniqueidentifier");
 
@@ -672,6 +684,14 @@ namespace InkAndRealm.Server.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<bool>("Pin")
+                        .HasColumnType("bit");
 
                     b.Property<float>("Size")
                         .HasColumnType("real");

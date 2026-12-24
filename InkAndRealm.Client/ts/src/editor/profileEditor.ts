@@ -10,6 +10,7 @@
 // OnProfileEdit(points, done) on the given DotNetObjectReference: done is false while dragging.
 
 import { SlopeProfile } from "../shared/slopeProfile";
+import { formatLength } from "../shared/units";
 
 export interface ProfileEditorState {
   // Stored profile points (low side to high side, flat [s, e, ...]); null: the rounded curve.
@@ -19,6 +20,7 @@ export interface ProfileEditorState {
   heightMeters: number;
   widthMeters: number;
   editable: boolean;
+  units?: string;
 }
 
 interface DotNetRef {
@@ -40,9 +42,9 @@ const el = <K extends keyof SVGElementTagNameMap>(name: K, attrs: Record<string,
   return node;
 };
 
-const fmt = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : m >= 10 ? `${Math.round(m)} m` : `${m.toFixed(1)} m`);
 
 export class ProfileEditor {
+  private fmt(m: number): string { return formatLength(m, this.state.units); }
   private readonly svg: SVGSVGElement;
   private readonly status: HTMLDivElement;
   private state: ProfileEditorState;
@@ -312,10 +314,10 @@ export class ProfileEditor {
       t.textContent = value;
       svg.append(t);
     };
-    text(PAD_L - 5, yTop + 4, fmt(h), "end");
+    text(PAD_L - 5, yTop + 4, this.fmt(h), "end");
     text(PAD_L - 5, yBottom + 3, "0", "end");
     text(x0, this.H - 8, "outline", "start");
-    text(x1, this.H - 8, sheer ? "" : fmt(widthMeters), "end");
+    text(x1, this.H - 8, sheer ? "" : formatLength(widthMeters, this.state.units), "end");
     text((x0 + x1) / 2, this.H - 8, lowered ? "down to the floor →" : "up to the top →", "middle", "profile-label profile-label--muted");
 
     // Handles.
@@ -345,7 +347,7 @@ export class ProfileEditor {
       const s = pts[focus * 2], e = pts[focus * 2 + 1];
       const across = this.sToX(s) * widthMeters;
       const up = lowered ? (1 - e) * h : e * h;
-      message = `${fmt(across)} in, ${lowered ? fmt(up) + " down" : fmt(up) + " up"}`;
+      message = `${this.fmt(across)} in, ${lowered ? this.fmt(up) + " down" : this.fmt(up) + " up"}`;
     } else if (editable && !sheer) {
       message += this.points ? " · double-click to add a point" : " · drag a point to reshape";
     }

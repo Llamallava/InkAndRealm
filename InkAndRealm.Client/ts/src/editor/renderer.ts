@@ -14,6 +14,7 @@ const DESK_COLOR = "#0c0e13";
 // A view that hasn't moved for this long has settled.
 const VIEW_SETTLE_MS = 160;
 import { PARCHMENT_FILTER } from "./mapImage";
+import { paintTitle, titleFont, titleFontPx } from "./titleShape";
 
 export interface FrameStats {
   frames: number;
@@ -227,41 +228,48 @@ export class Renderer {
     const px = Math.max(8, 16 * size);
     let font = this.titleFonts.get(px);
     if (!font) {
-      font = `${px}px 'Segoe UI', system-ui, sans-serif`;
+      font = titleFont(px);
       this.titleFonts.set(px, font);
     }
     return font;
   }
 
+  // The width of a title's text on screen (titleShape.titleBox turns it into the drawn area).
   measureTitle(title: Title): number {
     const ctx = this.mapCtx;
     ctx.font = this.titleFont(title.size);
     return ctx.measureText(title.name).width;
   }
 
-  // Titles: screen-sized text (it reads the same at any zoom), drawn flat like a label on glass.
+  // Titles and pins: screen-sized (they read the same at any zoom), drawn flat like a label on glass.
+  // A title being dragged is drawn by the select tool instead.
   private drawTitles(ctx: CanvasRenderingContext2D): void {
     const titles = this.scene.mirror.titles;
     if (titles.size === 0) return;
     const camera = this.camera;
     const dpr = camera.dpr;
     ctx.save();
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.textAlign = "center";
-    ctx.textBaseline = "bottom";
-    ctx.lineJoin = "round";
-    const sorted = Array.from(titles.values()).filter((t) => this.scene.mirror.isLayerVisible(t.layerId));
+    const sorted = Array.from(titles.values()).filter((t) => this.scene.mirror.isLayerVisible(t.layerId) && !this.hiddenTitles.has(t.id));
+    // Southern ones last, so a pin in front covers the one behind it.
+    sorted.sort((a, b) => a.y - b.y);
     for (const title of sorted) {
       const p = camera.toScreen(title.x, title.y);
       if (p.x < -400 || p.y < -100 || p.x > camera.width + 400 || p.y > camera.height + 200) continue;
-      ctx.font = this.titleFont(title.size);
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.8)";
-      ctx.lineWidth = 3;
-      ctx.strokeText(title.name, p.x, p.y);
-      ctx.fillStyle = "#2b3a4a";
-      ctx.fillText(title.name, p.x, p.y);
+      ctx.setTransform(dpr, 0, 0, dpr, p.x * dpr, p.y * dpr);
+      paintTitle(ctx, title, 16);
     }
     ctx.restore();
+  }
+
+  // Titles not to draw for now (being dragged).
+  private hiddenTitles = new Set<string>();
+  setHiddenTitles(ids: string[]): void {
+    this.hiddenTitles = new Set(ids);
+    this.invalidateMap();
+  }
+
+  titleFontPx(title: Title): number {
+    return titleFontPx(title);
   }
 
   get registry(): AssetRegistry {

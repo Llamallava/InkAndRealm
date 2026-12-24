@@ -33,16 +33,16 @@
                     <label for="river-source">At the source</label>
                     <div class="elevation-input-row">
                         <input id="river-source" class="form-control form-control-sm" type="number" step="0.1" disabled="@(!editable)"
-                               min="@RiverEdits.MinWidth" max="@RiverEdits.MaxWidth" value="@Round(source)"
+                               min="@Round(RiverEdits.MinWidth)" max="@Round(RiverEdits.MaxWidth)" value="@Round(source)"
                                @onchange="e => SetEnds(Number(e.Value, source), mouth)" />
-                        <span class="elevation-unit">m</span>
+                        <span class="elevation-unit">@Unit</span>
                     </div>
                     <label for="river-mouth">At the mouth</label>
                     <div class="elevation-input-row">
                         <input id="river-mouth" class="form-control form-control-sm" type="number" step="0.1" disabled="@(!editable)"
-                               min="@RiverEdits.MinWidth" max="@RiverEdits.MaxWidth" value="@Round(mouth)"
+                               min="@Round(RiverEdits.MinWidth)" max="@Round(RiverEdits.MaxWidth)" value="@Round(mouth)"
                                @onchange="e => SetEnds(source, Number(e.Value, mouth))" />
-                        <span class="elevation-unit">m</span>
+                        <span class="elevation-unit">@Unit</span>
                     </div>
                 </div>
                 <div class="elevation-hint">Changing either end evens out the widths in between.</div>
@@ -55,9 +55,9 @@
                     <label class="elevation-label" for="river-point-width">Width at point @(index + 1) of @count</label>
                     <div class="elevation-input-row">
                         <input id="river-point-width" class="form-control form-control-sm" type="number" step="0.1" disabled="@(!editable)"
-                               min="@RiverEdits.MinWidth" max="@RiverEdits.MaxWidth" value="@Round(width)"
+                               min="@Round(RiverEdits.MinWidth)" max="@Round(RiverEdits.MaxWidth)" value="@Round(width)"
                                @onchange="e => SetPointWidth(index, Number(e.Value, width))" />
-                        <span class="elevation-unit">m</span>
+                        <span class="elevation-unit">@Unit</span>
                     </div>
                     @if (editable && index > 0 && index < count - 1)
                     {
@@ -111,10 +111,13 @@
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback OnDelete { get; set; }
 
-    private static float Number(object? value, float fallback) =>
-        float.TryParse(value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && float.IsFinite(v) ? v : fallback;
+    // Widths are typed and shown in the map's units (feet or meters) and kept in meters.
+    private string Unit => MapScale.InputUnit(Ctx.Settings.Units);
 
-    private static string Round(float value) => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+    private float Number(object? value, float fallbackMeters) =>
+        float.TryParse(value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && float.IsFinite(v) ? MapScale.FromInput(v, Ctx.Settings.Units) : fallbackMeters;
+
+    private string Round(float meters) => MapScale.InputText(meters, Ctx.Settings.Units);
 
     private static double Length(float[] points)
     {
@@ -126,7 +129,9 @@
         return total;
     }
 
-    private static string FormatLength(double meters) => meters >= 1000 ? $"{meters / 1000:0.#} km" : $"{meters:0} m";
+    private string FormatLength(double meters) => MapScale.IsImperial(Ctx.Settings.Units)
+        ? MapScale.FormatDistance((float)meters, Ctx.Settings.Units)
+        : meters >= 1000 ? $"{meters / 1000:0.#} km" : $"{meters:0} m";
 
     private River? Editable()
     {
